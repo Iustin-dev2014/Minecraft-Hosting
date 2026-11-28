@@ -213,7 +213,10 @@ jobs:
       run: |
         set -euo pipefail
         rm -f runtime/umn-registered runtime/umn-stop.flag
-        tailscale set --hostname="$UMN_INSTANCE_ID" || true
+        # Grant the GitHub Actions runner user permission to change local Tailscale preferences.
+        # This fixes `checkprefs: access denied` on ephemeral GitHub-hosted runners.
+        sudo tailscale set --operator="$USER"
+        tailscale set --hostname="$UMN_INSTANCE_ID"
         cat > runtime/umn-agent.sh <<'UMN_AGENT'
         #!/usr/bin/env bash
         set +e
