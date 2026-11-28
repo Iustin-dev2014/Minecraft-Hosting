@@ -11,6 +11,7 @@ name: Minecraft Hosting - Ultimate Edition V1.19 (UMN Network + Bore + Colorful 
         required: false
         default: '21'
 permissions:
+  actions: write
   contents: write
   id-token: write
 concurrency:
@@ -218,6 +219,8 @@ jobs:
         echo "UMN_LOCAL_CONTROL_TOKEN=$(cat runtime/umn-local-control-token)" >> "$GITHUB_ENV"
     - name: UMN - Register instance and keep background heartbeat active
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
       shell: bash
       run: |
         set -euo pipefail
@@ -425,11 +428,15 @@ jobs:
         Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\n")
         if identity["locked"]:
           Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\n")
-          print("[UMN] ACCESS DENIED: Master policy is locked. Agent remains online for an authorized Unlock.")
+          print("[UMN] ACCESS DENIED: Master policy is locked. Refusing startup; workflow will terminate.")
         else:
           Path("runtime/umn-access-denied.flag").unlink(missing_ok=True)
         PY
               echo "[UMN] Official identity status: $(cat /tmp/umn-register-response.json)"
+              if [ -f runtime/umn-access-denied.flag ]; then
+                echo "::error::ACCESS DENIED: this runner is locked by Master Admin. Workflow startup is aborted."
+                exit 78
+              fi
             else
               HTTP_CODE="$(curl -sS --connect-timeout 4 --max-time 8 -o /tmp/umn-heartbeat-response.json -w "%{http_code}" -X POST "http://$ADMIN_IP:8787/api/v1/heartbeat" -H "Content-Type: application/json" -d "$PAYLOAD" 2>/dev/null || true)"
               if [ "$HTTP_CODE" = "403" ] && grep -q '"revoked"' /tmp/umn-heartbeat-response.json 2>/dev/null; then
@@ -437,8 +444,8 @@ jobs:
                 touch runtime/shutdown.flag runtime/umn-stop.flag
                 break
               elif [ "$HTTP_CODE" = "423" ] && grep -q '"access_denied": true' /tmp/umn-heartbeat-response.json 2>/dev/null; then
-                echo "[UMN] ACCESS DENIED: Master Admin has locked this runner. Minecraft is blocked; agent stays online for Unlock."
-                touch runtime/umn-access-denied.flag
+                echo "[UMN] ACCESS DENIED: Master Admin locked this runner. Forcing Minecraft shutdown and cancelling this workflow."
+                touch runtime/umn-access-denied.flag runtime/shutdown.flag runtime/umn-stop.flag
               elif [ "$HTTP_CODE" != "200" ]; then
                 REGISTERED=0
                 rm -f runtime/umn-registered
@@ -449,6 +456,15 @@ jobs:
             echo "[UMN] Admin peer not visible in Tailscale yet; retrying in background."
           fi
           process_commands
+          if [ -f runtime/umn-access-denied.flag ]; then
+            echo "[UMN] LOCK PERSISTED: stopping local services and cancelling this GitHub Actions run."
+            touch runtime/shutdown.flag runtime/umn-stop.flag
+            if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+              CANCEL_CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-cancel-response.json -w '%{http_code}' -X POST "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" 2>/dev/null || true)"
+              echo "[UMN] Workflow cancellation request returned HTTP ${CANCEL_CODE:-none}."
+            fi
+            exit 78
+          fi
           sleep 20
         done
         UMN_AGENT
