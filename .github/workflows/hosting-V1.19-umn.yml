@@ -2087,7 +2087,7 @@ jobs:
         pkill -f 'cloudflared tunnel' 2>/dev/null || true
         pkill -f 'python app.py' 2>/dev/null || true
     - name: Sync or purge private Owner credentials
-      if: always() && !cancelled()
+      if: always()
       shell: bash
       run: |
         set -euo pipefail
@@ -2175,6 +2175,7 @@ jobs:
         git rm --cached --ignore-unmatch runtime/users.json >/dev/null 2>&1 || true
         [ ! -f runtime/.umn-policy.jwt ] || git add -f runtime/.umn-policy.jwt
         [ ! -f runtime/.umn-policy.tampered ] || git add -f runtime/.umn-policy.tampered
+        [ ! -f runtime/umn-admin-state.json ] || git add -f runtime/umn-admin-state.json
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
