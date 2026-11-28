@@ -165,22 +165,29 @@ jobs:
         for attempt in $(seq 1 60); do
           if curl -fsS --max-time 10 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
             if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
-        import json, re, sys
+        import base64, json, re, sys
         data = json.load(open(sys.argv[1], encoding="utf-8"))
         config = data.get("tailscale", {})
         client_id = config.get("client_id", "")
         audience = config.get("audience", "")
+        public_key = data.get("policy_public_key", "")
         if not isinstance(client_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", client_id):
             raise SystemExit(1)
         if not isinstance(audience, str) or audience != f"api.tailscale.com/{client_id}":
             raise SystemExit(1)
+        if not isinstance(public_key, str) or "BEGIN PUBLIC KEY" not in public_key:
+            raise SystemExit(1)
         print(client_id)
         print(audience)
+        print(base64.b64encode(public_key.encode()).decode())
         PY
             )"; then
               CLIENT_ID="$(printf '%s\n' "$TS_VALUES" | sed -n '1p')"
               AUDIENCE="$(printf '%s\n' "$TS_VALUES" | sed -n '2p')"
-              if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ]; then
+              POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
+              if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ]; then
+                printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
+                chmod 644 runtime/umn-policy-public.pem
                 {
                   echo "client_id=$CLIENT_ID"
                   echo "audience=$AUDIENCE"
@@ -196,8 +203,8 @@ jobs:
           sleep 2
         done
         if [ "$CONFIGURED" != "true" ]; then
-          echo "configured=false" >> "$GITHUB_OUTPUT"
-          echo "::warning::Central UMN Tailscale OIDC configuration is not published yet. Minecraft will continue, but this run cannot join the UMN private network or register."
+          echo "::error::SECURITY VIOLATION: trusted UMN policy verification key or Tailscale configuration is unavailable. Refusing startup."
+          exit 78
         fi
 
     - name: UMN - Connect this instance to the private Tailscale network
@@ -465,14 +472,28 @@ jobs:
             fi
             exit 78
           fi
-          sleep 20
+          if [ -f runtime/umn-security-violation.flag ]; then
+            echo "::error::SECURITY VIOLATION: cached UMN policy was modified or failed signature verification."
+            exit 78
+          fi
+          if [ -f runtime/umn-policy-poll-failed ]; then
+            POLICY_FAILURES=$((${POLICY_FAILURES:-0}+1))
+          else
+            POLICY_FAILURES=0
+          fi
+          if [ "$POLICY_FAILURES" -ge 3 ]; then
+            echo "::error::SECURITY VIOLATION: Admin Node unreachable for three consecutive policy checks."
+            touch runtime/umn-security-violation.flag runtime/shutdown.flag runtime/umn-stop.flag
+            exit 78
+          fi
+          sleep 1
         done
         UMN_AGENT
         chmod 0755 runtime/umn-agent.sh
         nohup bash runtime/umn-agent.sh >> logs/umn-agent.log 2>&1 &
         echo $! > runtime/umn-agent.pid
         for attempt in $(seq 1 25); do
-          if [ -f runtime/umn-registered ]; then
+          if [ -f runtime/umn-registered ] && [ -f runtime/umn-policy-verified ]; then
             echo "============================================================"
             echo "[UMN] REGISTRATION COMPLETED SUCCESSFULLY"
             echo "[UMN] Instance: $UMN_INSTANCE_ID"
@@ -489,9 +510,8 @@ jobs:
           sleep 1
         done
         echo "============================================================"
-        echo "[UMN] ADMIN IS CURRENTLY OFFLINE OR UNREACHABLE"
-        echo "[UMN] Minecraft startup will continue normally."
-        echo "[UMN] Background registration retries are active (every 20 seconds)."
+        echo "::error::SECURITY VIOLATION: Admin Node did not provide a fresh signed policy within 25 seconds."
+        echo "Minecraft startup is blocked until the real Admin Node is reachable."
         echo "============================================================"
 
     - name: Install and start automatic Minecraft TCP tunnel (Bore)
@@ -549,7 +569,11 @@ jobs:
     - name: Generate credentials
       shell: bash
       run: |
-        echo "OWNER_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(20))')" >> "$GITHUB_ENV"
+        if [ -s runtime/users.json ]; then
+          echo "Existing Owner credentials will be restored from the private Admin registry before the dashboard starts."
+        else
+          echo "OWNER_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(20))')" >> "$GITHUB_ENV"
+        fi
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
@@ -1170,8 +1194,8 @@ jobs:
             global process, server_psutil, server_ready_flag, started_at, run_log_start, expected_stop, exit_processed
             global crash_event, last_tps_query, tps_log_offset, tps_value, tps_updated_at
             with lock:
-                if (RUNTIME / 'umn-access-denied.flag').exists():
-                    return (False, 'ACCESS DENIED: this runner is locked by Master Admin. Unlock it in UMN Admin.')
+                if (RUNTIME / 'umn-access-denied.flag').exists() or (RUNTIME / 'umn-security-violation.flag').exists():
+                    return (False, 'ACCESS DENIED: this runner has no valid Master Admin authorization.')
                 if process and process.poll() is None:
                     return (False, 'Server is already running')
                 observe_exit()
@@ -1709,9 +1733,26 @@ jobs:
             data = request.get_json(silent=True) or {}
             action = str(data.get('action', '')).lower()
             try:
+                if action == 'start':
+                    ok, message = start_server()
+                    return jsonify(ok=ok, result=message)
                 if action == 'stop':
                     stop_server()
                     return jsonify(ok=True, result='Minecraft server stopped')
+                command_map = {
+                    'save_all': 'save-all', 'list': 'list', 'tps': tps_command() or 'list',
+                    'help': 'help', 'whitelist_on': 'whitelist on', 'whitelist_off': 'whitelist off',
+                    'weather_clear': 'weather clear', 'time_day': 'time set day', 'time_night': 'time set night',
+                    'difficulty_peaceful': 'difficulty peaceful', 'difficulty_easy': 'difficulty easy',
+                    'difficulty_normal': 'difficulty normal', 'difficulty_hard': 'difficulty hard'
+                }
+                if action in command_map:
+                    send_command(command_map[action])
+                    return jsonify(ok=True, result='Minecraft command sent: ' + command_map[action])
+                if action == 'emergency':
+                    stop_server(force=True)
+                    (RUNTIME / 'emergency.flag').touch()
+                    return jsonify(ok=True, result='Emergency stop executed')
                 if action == 'end_session':
                     stop_server()
                     (RUNTIME / 'shutdown.flag').touch()
@@ -1898,7 +1939,8 @@ jobs:
         if [ -d runtime ]; then
           git add -u -- runtime 2>/dev/null || true
         fi
-        [ ! -f runtime/users.json ] || git add -f runtime/users.json
+        # Credential hashes live only in the private Admin repository, never in this public repository.
+        git rm --cached --ignore-unmatch runtime/users.json >/dev/null 2>&1 || true
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
