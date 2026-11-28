@@ -578,6 +578,7 @@ jobs:
         echo "::error::SECURITY VIOLATION: Admin Node did not provide a fresh signed policy within 25 seconds."
         echo "Minecraft startup is blocked until the real Admin Node is reachable."
         echo "============================================================"
+        exit 78
 
     - name: Restore Owner credentials from private Admin registry
       shell: bash
