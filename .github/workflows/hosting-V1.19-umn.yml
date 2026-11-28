@@ -423,6 +423,9 @@ jobs:
             admin_record = response.get("admin_state")
             if not isinstance(admin_record, dict) or admin_record.get("instance_id") != instance or str(admin_record.get("repository_id", "")) != os.environ.get("UMN_REPOSITORY_ID", ""):
                 raise RuntimeError("Full Admin state identity mismatch")
+            admin_state_hash = hashlib.sha256(json.dumps(admin_record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            if admin_state_hash != claims.get("admin_state_sha256"):
+                raise RuntimeError("Full Admin state failed the signed SHA-256 integrity check")
             admin_state = {
                 "verified": True,
                 "verified_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
