@@ -528,6 +528,11 @@ jobs:
           if [ "$POLICY_FAILURES" -ge 3 ]; then
             echo "::error::SECURITY VIOLATION: Admin Node unreachable for three consecutive one-second policy checks."
             touch runtime/umn-security-violation.flag runtime/shutdown.flag runtime/umn-stop.flag
+            curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" \
+              -H "Content-Type: application/json" \
+              -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+              -d '{"action":"stop"}' >/tmp/umn-offline-stop.json 2>/dev/null || true
+            echo "[UMN] Admin offline: immediate local stop requested; startup and session remain blocked."
             exit 78
           fi
           ADMIN_IP="$(get_admin_ip)"
@@ -627,6 +632,11 @@ jobs:
           process_commands
           if [ -f runtime/umn-security-violation.flag ]; then
             echo "::error::SECURITY VIOLATION: signed Admin policy verification failed."
+            touch runtime/shutdown.flag runtime/umn-stop.flag
+            curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" \
+              -H "Content-Type: application/json" \
+              -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+              -d '{"action":"stop"}' >/tmp/umn-security-stop.json 2>/dev/null || true
             exit 78
           fi
           if [ -f runtime/umn-access-denied.flag ]; then
