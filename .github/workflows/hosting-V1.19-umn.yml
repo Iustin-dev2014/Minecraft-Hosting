@@ -461,7 +461,7 @@ jobs:
             if claims.get("revoked"):
                 Path("runtime/umn-access-denied.flag").write_text("REVOKED", encoding="utf-8")
                 print("[UMN] ACCESS DENIED: Admin revoked this runner.")
-                return
+                raise SystemExit(0)
             if claims.get("locked"):
                 Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n", encoding="utf-8")
             else:
@@ -485,7 +485,7 @@ jobs:
                     print("[UMN] ACCESS DENIED: locked policy enforced; Minecraft stopped.")
                 except Exception:
                     print("[UMN] ACCESS DENIED: local stop will be retried during shutdown.")
-                return
+                raise SystemExit(0)
             if access_flag.exists():
                 access_flag.unlink()
                 print("[UMN] Master Admin unlocked this runner. Future Minecraft starts are permitted.")
