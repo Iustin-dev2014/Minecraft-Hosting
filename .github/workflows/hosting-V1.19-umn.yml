@@ -683,11 +683,6 @@ jobs:
     - name: Generate credentials
       shell: bash
       run: |
-        if [ -s runtime/users.json ]; then
-          echo "Existing Owner credentials will be restored from the private Admin registry before the dashboard starts."
-        else
-          echo "OWNER_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(20))')" >> "$GITHUB_ENV"
-        fi
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
