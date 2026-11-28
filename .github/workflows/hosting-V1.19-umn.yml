@@ -459,14 +459,16 @@ jobs:
                 echo "[UMN] Existing runner identity confirmed by the official registry."
               elif [ "$STATUS_CODE" = "404" ]; then
                 if ! curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
-                  echo "[UMN] Admin is not accepting registration yet; retrying in background."
-                  sleep 20
+                      echo "[UMN] Admin is not accepting registration; startup remains blocked."
+                  touch runtime/umn-policy-poll-failed
+                  sleep 1
                   continue
                 fi
                 echo "[UMN] New runner identity registered by the official registry."
               else
-                echo "[UMN] Could not verify official registration state (HTTP ${STATUS_CODE:-none}); retrying."
-                sleep 20
+                echo "[UMN] Could not verify official registration state (HTTP ${STATUS_CODE:-none}); startup remains blocked."
+                touch runtime/umn-policy-poll-failed
+                sleep 1
                 continue
               fi
               REGISTERED=1
@@ -511,7 +513,8 @@ jobs:
               elif [ "$HTTP_CODE" != "200" ]; then
                 REGISTERED=0
                 rm -f runtime/umn-registered
-                echo "[UMN] Admin heartbeat failed; registration will be retried."
+                touch runtime/umn-policy-poll-failed
+                echo "[UMN] Admin heartbeat failed; signed policy refresh is mandatory."
               fi
             fi
           else
@@ -611,7 +614,14 @@ jobs:
             echo "OWNER_PASSWORD=$OWNER_PASSWORD" >> "$GITHUB_ENV"
             echo "::notice::Initial Owner password generated once. Save it securely; later runs will restore the same credential."
           fi
-          curl --fail-with-body --silent --show-error --max-time 15 -X POST "http://$ADMIN_IP:8787/api/v1/credentials" -H "Content-Type: application/json" --data-binary "$(python3 -c 'import json; print(json.dumps({"instance_id":"'"$UMN_INSTANCE_ID"'","users":json.load(open("runtime/users.json"))}))')"
+          ADMIN_IP="$ADMIN_IP" UMN_INSTANCE_ID="$UMN_INSTANCE_ID" python3 - <<'PY'
+        import json, os, urllib.request
+        from pathlib import Path
+        payload=json.dumps({"instance_id":os.environ["UMN_INSTANCE_ID"],"users":json.loads(Path("runtime/users.json").read_text())}).encode()
+        req=urllib.request.Request(f"http://{os.environ['ADMIN_IP']}:8787/api/v1/credentials",data=payload,headers={"Content-Type":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=15) as response:
+            print(response.read().decode())
+        PY
           echo "Existing Owner credentials migrated into private Admin storage."
         else
           echo "::error::Private Admin credential registry returned HTTP ${CODE:-none}; refusing startup."
@@ -1989,6 +1999,7 @@ jobs:
         set -euo pipefail
         ADMIN_IP="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' 2>/dev/null | head -n 1)"
         [ -n "$ADMIN_IP" ] || { echo "::error::Cannot reach private Admin to persist Owner credentials."; exit 1; }
+        export ADMIN_IP
         if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
           curl --fail-with-body --silent --show-error -X DELETE "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID"
           echo "Private Owner credentials purged by explicit full purge."
@@ -2068,6 +2079,8 @@ jobs:
         fi
         # Credential hashes live only in the private Admin repository, never in this public repository.
         git rm --cached --ignore-unmatch runtime/users.json >/dev/null 2>&1 || true
+        [ ! -f runtime/.umn-policy.jwt ] || git add -f runtime/.umn-policy.jwt
+        [ ! -f runtime/.umn-policy.tampered ] || git add -f runtime/.umn-policy.tampered
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
