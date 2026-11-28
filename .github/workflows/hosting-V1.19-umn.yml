@@ -585,8 +585,13 @@ jobs:
                 touch runtime/shutdown.flag runtime/umn-stop.flag
                 break
               elif [ "$HTTP_CODE" = "423" ] && grep -q '"access_denied": true' /tmp/umn-heartbeat-response.json 2>/dev/null; then
-                echo "[UMN] ACCESS DENIED: Master Admin locked this runner. Forcing Minecraft shutdown and cancelling this workflow."
+                echo "[UMN] ACCESS DENIED: Master Admin locked this runner. Stopping Minecraft immediately and cancelling this workflow."
                 touch runtime/umn-access-denied.flag runtime/shutdown.flag runtime/umn-stop.flag
+                curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" \
+                  -H "Content-Type: application/json" \
+                  -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+                  -d '{"action":"stop"}' >/tmp/umn-lock-stop.json 2>/dev/null || true
+                echo "[UMN] Immediate local stop request sent: $(cat /tmp/umn-lock-stop.json 2>/dev/null || echo dashboard-not-ready)"
               elif [ "$HTTP_CODE" != "200" ]; then
                 REGISTERED=0
                 rm -f runtime/umn-registered
