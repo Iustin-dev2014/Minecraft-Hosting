@@ -57,7 +57,7 @@ jobs:
           OWNER_JSON="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/users/$UMN_ACCOUNT_LOGIN" || curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/orgs/$UMN_ACCOUNT_LOGIN")"
           UMN_ACCOUNT_ID="$(printf '%s' "$OWNER_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
         fi
-        UMN_INSTANCE_ID="umn-$UMN_REPOSITORY_ID-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        UMN_INSTANCE_ID="umn-$UMN_REPOSITORY_ID"
         {
           echo "UMN_ACCOUNT_ID=$UMN_ACCOUNT_ID"
           echo "UMN_INSTANCE_ID=$UMN_INSTANCE_ID"
@@ -358,6 +358,27 @@ jobs:
               if curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
                 REGISTERED=1
                 touch runtime/umn-registered
+                python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        response={}
+        try: response=json.loads(Path('/tmp/umn-register-response.json').read_text())
+        except Exception: pass
+        identity={"schema_version":1,"registered":True,
+          "instance_id":os.environ.get("UMN_INSTANCE_ID",""),
+          "account":os.environ.get("UMN_ACCOUNT_LOGIN",""),
+          "account_id":os.environ.get("UMN_ACCOUNT_ID",""),
+          "repository":os.environ.get("UMN_REPOSITORY",""),
+          "repository_id":os.environ.get("UMN_REPOSITORY_ID",""),
+          "registered_at":response.get("admin_time"),
+          "registration_epoch":response.get("registration_epoch",1),
+          "policy_version":response.get("policy_version",1),
+          "locked":bool(response.get("locked",False))}
+        Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\\n")
+        if identity["locked"]:
+          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n")
+          Path("runtime/shutdown.flag").touch()
+        PY
                 echo "[UMN] Registration successful: $(cat /tmp/umn-register-response.json)"
               else
                 echo "[UMN] Admin is not accepting registration yet; retrying in background."
@@ -367,6 +388,10 @@ jobs:
               if [ "$HTTP_CODE" = "403" ] && grep -q '"revoked"' /tmp/umn-heartbeat-response.json 2>/dev/null; then
                 echo "[UMN] This instance has been revoked by Super Admin. Stopping Minecraft session."
                 touch runtime/shutdown.flag runtime/umn-stop.flag
+                break
+              elif [ "$HTTP_CODE" = "423" ] && grep -q '"access_denied": true' /tmp/umn-heartbeat-response.json 2>/dev/null; then
+                echo "[UMN] ACCESS DENIED: Master Admin has locked this runner."
+                touch runtime/umn-access-denied.flag runtime/shutdown.flag
                 break
               elif [ "$HTTP_CODE" != "200" ]; then
                 REGISTERED=0
@@ -1084,6 +1109,8 @@ jobs:
             global process, server_psutil, server_ready_flag, started_at, run_log_start, expected_stop, exit_processed
             global crash_event, last_tps_query, tps_log_offset, tps_value, tps_updated_at
             with lock:
+                if (RUNTIME / 'umn-access-denied.flag').exists():
+                    return (False, 'ACCESS DENIED: this runner is locked by Master Admin. Unlock it in UMN Admin.')
                 if process and process.poll() is None:
                     return (False, 'Server is already running')
                 observe_exit()
@@ -1808,6 +1835,7 @@ jobs:
         fi
         [ ! -f runtime/users.json ] || git add -f runtime/users.json
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
+        [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         if ! git diff --cached --quiet; then
           git commit -m "Save Minecraft hosting session data"
           git push origin "HEAD:${GITHUB_REF_NAME}"
