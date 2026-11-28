@@ -215,6 +215,52 @@ jobs:
         audience: ${{ steps.umn-tailscale-config.outputs.audience }}
         tags: tag:umn-instance
         version: latest
+    - name: Verify previously persisted signed Admin policy cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p runtime
+        CACHE="runtime/.umn-policy.jwt"
+        if [ ! -s "$CACHE" ]; then
+          if git log -1 --format=%H -- "$CACHE" | grep -q .; then
+            echo "::error::SECURITY VIOLATION: a previously persisted signed Admin policy file is missing."
+            printf '%s\\n' "MISSING SIGNED POLICY CACHE" > runtime/.umn-policy.tampered
+            touch runtime/umn-security-violation.flag
+            exit 78
+          fi
+          echo "No previous signed policy exists; first registration will require a live Admin response."
+          exit 0
+        fi
+        python3 - <<'PY'
+        import base64, hashlib, json, subprocess, sys, time
+        from pathlib import Path
+        token=Path("runtime/.umn-policy.jwt").read_text(encoding="utf-8").strip()
+        try:
+            parts=token.split(".")
+            if len(parts)!=3: raise ValueError("Malformed signed policy token")
+            signed=(parts[0]+"."+parts[1]).encode()
+            signature=base64.urlsafe_b64decode(parts[2]+"="*(-len(parts[2])%4))
+            payload=base64.urlsafe_b64decode(parts[1]+"="*(-len(parts[1])%4))
+            Path("runtime/.umn-policy-preflight.data").write_bytes(signed)
+            Path("runtime/.umn-policy-preflight.sig").write_bytes(signature)
+            subprocess.run(["openssl","dgst","-sha256","-verify","runtime/umn-policy-public.pem",
+                            "-signature","runtime/.umn-policy-preflight.sig","runtime/.umn-policy-preflight.data"],
+                           check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            claims=json.loads(payload)
+            if claims.get("iss")!="umn-admin-policy" or claims.get("aud")!="umn-runner-policy":
+                raise ValueError("Unexpected policy issuer or audience")
+            if claims.get("instance_id")!=__import__("os").environ.get("UMN_INSTANCE_ID",""):
+                raise ValueError("Policy belongs to another runner")
+            if claims.get("repository_id")!=__import__("os").environ.get("UMN_REPOSITORY_ID",""):
+                raise ValueError("Policy repository identity mismatch")
+        except Exception as exc:
+            digest=hashlib.sha256(token.encode()).hexdigest()
+            Path("runtime/.umn-policy.tampered").write_text(digest+chr(10),encoding="utf-8")
+            Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION",encoding="utf-8")
+            print(f"::error::SECURITY VIOLATION: saved Admin policy failed cryptographic verification ({type(exc).__name__}).")
+            sys.exit(78)
+        print("Previously saved Admin policy signature and runner identity are intact.")
+        PY
     - name: Generate local UMN control token before starting runner agent
       shell: bash
       run: |
@@ -688,7 +734,8 @@ jobs:
     - name: Generate credentials
       shell: bash
       run: |
-        echo "OWNER_PASSWORD=" >> "$GITHUB_ENV"
+        # OWNER_PASSWORD is set only by the private credential bootstrap step.
+        # Never overwrite the first-run password or rotate it on later runs.
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
