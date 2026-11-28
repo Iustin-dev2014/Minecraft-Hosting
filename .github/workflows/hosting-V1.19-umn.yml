@@ -313,7 +313,60 @@ jobs:
                 return json.loads(raw) if raw else {}
         try:
             response = call(f"http://{admin}:8787/api/v1/commands/poll?instance_id={instance}")
+            import base64, hashlib, subprocess
             from pathlib import Path
+            def verify_policy(token):
+                parts = token.split(".")
+                if len(parts) != 3:
+                    raise RuntimeError("Malformed signed policy token")
+                signed = (parts[0] + "." + parts[1]).encode()
+                signature = base64.urlsafe_b64decode(parts[2] + "=" * (-len(parts[2]) % 4))
+                payload = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
+                Path("runtime/.umn-policy-check.data").write_bytes(signed)
+                Path("runtime/.umn-policy-check.sig").write_bytes(signature)
+                subprocess.run(["openssl", "dgst", "-sha256", "-verify", "runtime/umn-policy-public.pem",
+                                "-signature", "runtime/.umn-policy-check.sig", "runtime/.umn-policy-check.data"],
+                               check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                claims = json.loads(payload)
+                if claims.get("iss") != "umn-admin-policy" or claims.get("aud") != "umn-runner-policy":
+                    raise RuntimeError("Policy issuer or audience mismatch")
+                if claims.get("instance_id") != instance or claims.get("repository_id") != os.environ.get("UMN_REPOSITORY_ID", ""):
+                    raise RuntimeError("Signed policy identity mismatch")
+                if claims.get("registered") is not True:
+                    raise RuntimeError("Admin did not confirm runner registration")
+                return claims
+            cache = Path("runtime/.umn-policy.jwt")
+            cached_token = cache.read_text(encoding="utf-8").strip() if cache.exists() else ""
+            cache_tampered = False
+            if cached_token:
+                try:
+                    verify_policy(cached_token)
+                except Exception:
+                    cache_tampered = True
+            fresh_token = str(response.get("policy_token", ""))
+            claims = verify_policy(fresh_token)
+            if cache_tampered:
+                Path("runtime/.umn-policy.tampered").write_text(
+                    hashlib.sha256(cached_token.encode()).hexdigest() + "\\n", encoding="utf-8")
+                temp = cache.with_suffix(".tmp")
+                temp.write_text(fresh_token + "\\n", encoding="utf-8")
+                temp.replace(cache)
+                Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION\\n", encoding="utf-8")
+                print("[UMN] SECURITY VIOLATION: cached signed policy was modified. A fresh Admin-signed copy was saved; this run is refused.")
+                return
+            temp = cache.with_suffix(".tmp")
+            temp.write_text(fresh_token + "\\n", encoding="utf-8")
+            temp.replace(cache)
+            Path("runtime/umn-policy-poll-failed").unlink(missing_ok=True)
+            Path("runtime/umn-policy-verified").touch()
+            if claims.get("revoked"):
+                Path("runtime/umn-access-denied.flag").write_text("REVOKED\\n", encoding="utf-8")
+                print("[UMN] ACCESS DENIED: Admin revoked this runner.")
+                return
+            if claims.get("locked"):
+                Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n", encoding="utf-8")
+            else:
+                Path("runtime/umn-access-denied.flag").unlink(missing_ok=True)
             registration_path = Path("runtime/umn-registration.json")
             identity = {}
             try:
@@ -363,8 +416,10 @@ jobs:
                     except Exception:
                         pass
                     print(f"[UMN] Command {command_id} failed: {exc}")
-        except Exception:
-            pass
+        except Exception as exc:
+            from pathlib import Path
+            Path("runtime/umn-policy-poll-failed").touch()
+            print(f"[UMN] Admin policy poll failed: {type(exc).__name__}: {exc}")
         PY
         }
         cleanup() {
@@ -462,7 +517,14 @@ jobs:
           else
             echo "[UMN] Admin peer not visible in Tailscale yet; retrying in background."
           fi
+          if [ -z "$ADMIN_IP" ]; then
+            touch runtime/umn-policy-poll-failed
+          fi
           process_commands
+          if [ -f runtime/umn-security-violation.flag ]; then
+            echo "::error::SECURITY VIOLATION: signed Admin policy verification failed."
+            exit 78
+          fi
           if [ -f runtime/umn-access-denied.flag ]; then
             echo "[UMN] LOCK PERSISTED: stopping local services and cancelling this GitHub Actions run."
             touch runtime/shutdown.flag runtime/umn-stop.flag
@@ -513,6 +575,48 @@ jobs:
         echo "::error::SECURITY VIOLATION: Admin Node did not provide a fresh signed policy within 25 seconds."
         echo "Minecraft startup is blocked until the real Admin Node is reachable."
         echo "============================================================"
+
+    - name: Restore Owner credentials from private Admin registry
+      shell: bash
+      run: |
+        set -euo pipefail
+        ADMIN_IP="$(tailscale status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' | head -n 1)"
+        if [ -z "$ADMIN_IP" ]; then
+          echo "::error::Private Admin Node is unavailable; refusing to create or rotate Owner credentials."
+          exit 78
+        fi
+        CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-credentials.json -w '%{http_code}' "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID" || true)"
+        if [ "$CODE" = "200" ]; then
+          python3 - <<'PY'
+        import json
+        from pathlib import Path
+        data=json.load(open("/tmp/umn-credentials.json", encoding="utf-8"))
+        users=data.get("users")
+        if not isinstance(users, dict) or "owner" not in users:
+            raise SystemExit("Private Admin credential record is invalid; refusing startup.")
+        Path("runtime/users.json").write_text(json.dumps(users, indent=2)+"\\n", encoding="utf-8")
+        PY
+          echo "Owner credentials restored from the private Admin registry."
+        elif [ "$CODE" = "404" ]; then
+          if [ ! -s runtime/users.json ]; then
+            OWNER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(20))')"
+            python3 - "$OWNER_PASSWORD" <<'PY'
+        import hashlib, json, secrets, sys
+        from pathlib import Path
+        password=sys.argv[1]
+        salt=secrets.token_hex(16)
+        digest=hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 260000).hex()
+        Path("runtime/users.json").write_text(json.dumps({"owner":{"password":salt+"$"+digest,"role":"Owner"}}, indent=2)+"\\n", encoding="utf-8")
+        PY
+            echo "OWNER_PASSWORD=$OWNER_PASSWORD" >> "$GITHUB_ENV"
+            echo "::notice::Initial Owner password generated once. Save it securely; later runs will restore the same credential."
+          fi
+          curl --fail-with-body --silent --show-error --max-time 15 -X POST "http://$ADMIN_IP:8787/api/v1/credentials" -H "Content-Type: application/json" --data-binary "$(python3 -c 'import json; print(json.dumps({"instance_id":"'"$UMN_INSTANCE_ID"'","users":json.load(open("runtime/users.json"))}))')"
+          echo "Existing Owner credentials migrated into private Admin storage."
+        else
+          echo "::error::Private Admin credential registry returned HTTP ${CODE:-none}; refusing startup."
+          exit 78
+        fi
 
     - name: Install and start automatic Minecraft TCP tunnel (Bore)
       shell: bash
@@ -1878,6 +1982,29 @@ jobs:
         fi
         pkill -f 'cloudflared tunnel' 2>/dev/null || true
         pkill -f 'python app.py' 2>/dev/null || true
+    - name: Sync or purge private Owner credentials
+      if: always() && !cancelled()
+      shell: bash
+      run: |
+        set -euo pipefail
+        ADMIN_IP="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' 2>/dev/null | head -n 1)"
+        [ -n "$ADMIN_IP" ] || { echo "::error::Cannot reach private Admin to persist Owner credentials."; exit 1; }
+        if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
+          curl --fail-with-body --silent --show-error -X DELETE "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID"
+          echo "Private Owner credentials purged by explicit full purge."
+        elif [ -s runtime/users.json ]; then
+          python3 - "$UMN_INSTANCE_ID" <<'PY'
+        import json, sys, urllib.request
+        from pathlib import Path
+        admin = __import__("os").environ["ADMIN_IP"]
+        payload=json.dumps({"instance_id":sys.argv[1],"users":json.loads(Path("runtime/users.json").read_text())}).encode()
+        req=urllib.request.Request(f"http://{admin}:8787/api/v1/credentials",data=payload,headers={"Content-Type":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=15) as response:
+            print(response.read().decode())
+        PY
+          echo "Owner credentials synchronized to private Admin storage."
+        fi
+
     - name: FULL SERVER PURGE
       id: full_purge
       if: always()
