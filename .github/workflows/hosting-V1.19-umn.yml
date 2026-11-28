@@ -279,7 +279,8 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        rm -f runtime/umn-registered runtime/umn-stop.flag
+        rm -f runtime/umn-registered runtime/umn-stop.flag runtime/umn-policy-verified runtime/umn-policy-poll-failed runtime/umn-admin-offline.flag runtime/umn-admin-offline-was-online
+        # Never clear a security-violation marker here: a tamper event requires explicit investigation.
         # Grant the GitHub Actions runner user permission to change local Tailscale preferences.
         # This fixes `checkprefs: access denied` on ephemeral GitHub-hosted runners.
         sudo tailscale set --operator="$USER"
@@ -356,9 +357,15 @@ jobs:
         def call(url, method="GET", body=None, headers=None, timeout=6):
             data = None if body is None else json.dumps(body).encode()
             req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
-            with urllib.request.urlopen(req, timeout=timeout) as response:
-                raw = response.read()
-                return json.loads(raw) if raw else {}
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    raw = response.read()
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", "replace")
+                raise RuntimeError(f"HTTP {exc.code} from {url}: {detail[:500]}") from exc
+            except Exception as exc:
+                raise RuntimeError(f"{type(exc).__name__} contacting {url}: {exc}") from exc
         cache_tampered = False
         try:
             import base64, hashlib, subprocess
@@ -417,15 +424,16 @@ jobs:
                 Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION", encoding="utf-8")
                 print("[UMN] SECURITY VIOLATION: cached signed policy was modified. A fresh Admin-signed copy was saved; this run is refused.")
                 return
-            temp = cache.with_suffix(".tmp")
-            temp.write_text(fresh_token + chr(10), encoding="utf-8")
-            temp.replace(cache)
             admin_record = response.get("admin_state")
             if not isinstance(admin_record, dict) or admin_record.get("instance_id") != instance or str(admin_record.get("repository_id", "")) != os.environ.get("UMN_REPOSITORY_ID", ""):
                 raise RuntimeError("Full Admin state identity mismatch")
             admin_state_hash = hashlib.sha256(json.dumps(admin_record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             if admin_state_hash != claims.get("admin_state_sha256"):
                 raise RuntimeError("Full Admin state failed the signed SHA-256 integrity check")
+            # Persist the new token only after BOTH its signature and the full JSON digest pass.
+            temp = cache.with_suffix(".tmp")
+            temp.write_text(fresh_token + chr(10), encoding="utf-8")
+            temp.replace(cache)
             admin_state = {
                 "verified": True,
                 "verified_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
@@ -442,6 +450,7 @@ jobs:
             state_tmp.replace(Path("runtime/umn-admin-state.json"))
             Path("runtime/umn-policy-poll-failed").unlink(missing_ok=True)
             Path("runtime/umn-policy-verified").touch()
+            Path("runtime/umn-admin-offline.flag").unlink(missing_ok=True)
             if claims.get("revoked"):
                 Path("runtime/umn-access-denied.flag").write_text("REVOKED", encoding="utf-8")
                 print("[UMN] ACCESS DENIED: Admin revoked this runner.")
@@ -473,6 +482,19 @@ jobs:
             if access_flag.exists():
                 access_flag.unlink()
                 print("[UMN] Master Admin unlocked this runner. Future Minecraft starts are permitted.")
+            # If a verified Admin outage forced an already-running server to stop,
+            # resume it only after a fresh, signed, unlocked policy has been accepted.
+            recovery_flag = Path("runtime/umn-admin-offline-was-online")
+            if recovery_flag.exists():
+                resumed = call("http://127.0.0.1:8080/api/umn-control", "POST", {"action": "start"}, {
+                    "Content-Type": "application/json",
+                    "X-UMN-Control-Token": token
+                }, timeout=20)
+                if resumed.get("ok"):
+                    recovery_flag.unlink(missing_ok=True)
+                    print("[UMN] Admin connection restored; server resumed under fresh signed policy.")
+                else:
+                    print(f"[UMN] Admin policy restored; server resume was not accepted: {resumed}")
             for item in response.get("commands", []):
                 command_id = item.get("command_id", "")
                 action = item.get("command", "")
@@ -525,15 +547,24 @@ jobs:
           else
             POLICY_FAILURES=0
           fi
-          if [ "$POLICY_FAILURES" -ge 3 ]; then
-            echo "::error::SECURITY VIOLATION: Admin Node unreachable for three consecutive one-second policy checks."
-            touch runtime/umn-security-violation.flag runtime/shutdown.flag runtime/umn-stop.flag
-            curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" \
-              -H "Content-Type: application/json" \
-              -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
-              -d '{"action":"stop"}' >/tmp/umn-offline-stop.json 2>/dev/null || true
-            echo "[UMN] Admin offline: immediate local stop requested; startup and session remain blocked."
-            exit 78
+          if [ "$POLICY_FAILURES" -ge 3 ] && [ ! -f runtime/umn-admin-offline.flag ]; then
+            echo "::warning::Admin Node policy sync is temporarily unavailable; keeping the agent alive and retrying."
+            touch runtime/umn-admin-offline.flag
+            if [ -f runtime/server.pid ]; then
+              SERVER_PID="$(cat runtime/server.pid 2>/dev/null)"
+              if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
+                touch runtime/umn-admin-offline-was-online
+                curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" \
+                  -H "Content-Type: application/json" \
+                  -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+                  -d '{"action":"stop"}' >/tmp/umn-offline-stop.json 2>/dev/null || true
+                echo "[UMN] Admin offline: Minecraft stop requested; policy agent remains active for automatic recovery."
+              else
+                echo "[UMN] Admin offline during startup; Minecraft remains blocked while the agent retries."
+              fi
+            else
+              echo "[UMN] Admin offline during startup; Minecraft remains blocked while the agent retries."
+            fi
           fi
           ADMIN_IP="$(get_admin_ip)"
           TAILSCALE_IP="$(tailscale ip -4 2>/dev/null | head -n 1)"
@@ -617,10 +648,14 @@ jobs:
                   -d '{"action":"stop"}' >/tmp/umn-lock-stop.json 2>/dev/null || true
                 echo "[UMN] Immediate local stop request sent: $(cat /tmp/umn-lock-stop.json 2>/dev/null || echo dashboard-not-ready)"
               elif [ "$HTTP_CODE" != "200" ]; then
-                REGISTERED=0
-                rm -f runtime/umn-registered
                 touch runtime/umn-policy-poll-failed
-                echo "[UMN] Admin heartbeat failed; signed policy refresh is mandatory."
+                if [ "$HTTP_CODE" = "404" ] || [ "$HTTP_CODE" = "409" ]; then
+                  REGISTERED=0
+                  rm -f runtime/umn-registered
+                  echo "[UMN] Admin no longer recognizes this runner identity (HTTP $HTTP_CODE); rechecking authoritative registration."
+                else
+                  echo "[UMN] Admin heartbeat returned HTTP ${HTTP_CODE:-none}; retaining identity and attempting signed-state sync independently."
+                fi
               fi
             fi
           else
@@ -676,9 +711,22 @@ jobs:
           sleep 1
         done
         echo "============================================================"
-        echo "::error::SECURITY VIOLATION: Admin Node did not provide a fresh signed policy within 25 seconds."
-        echo "Minecraft startup is blocked until the real Admin Node is reachable."
+        echo "::warning::Admin Node has not supplied a fresh signed policy yet."
+        echo "The runner will remain blocked and continue retrying without requiring a workflow restart."
+        echo "Check logs/umn-agent.log for the exact HTTP, identity, signature, or JSON validation failure."
         echo "============================================================"
+        while kill -0 "$(cat runtime/umn-agent.pid 2>/dev/null)" 2>/dev/null; do
+          if [ -f runtime/umn-security-violation.flag ] || [ -f runtime/umn-access-denied.flag ]; then
+            echo "::error::A verified security violation or Master lock prevents startup."
+            exit 78
+          fi
+          if [ -f runtime/umn-registered ] && [ -f runtime/umn-policy-verified ] && [ ! -f runtime/umn-policy-poll-failed ]; then
+            echo "[UMN] Fresh signed Admin policy received; continuing startup without workflow restart."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "::error::UMN policy agent stopped unexpectedly; startup remains blocked."
         exit 78
 
     - name: Restore Owner credentials from private Admin registry
