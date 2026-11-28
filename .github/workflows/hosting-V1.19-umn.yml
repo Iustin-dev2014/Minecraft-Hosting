@@ -374,7 +374,7 @@ jobs:
           "registration_epoch":response.get("registration_epoch",1),
           "policy_version":response.get("policy_version",1),
           "locked":bool(response.get("locked",False))}
-        Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\\n")
+        Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\n")
         if identity["locked"]:
           Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n")
           Path("runtime/shutdown.flag").touch()
