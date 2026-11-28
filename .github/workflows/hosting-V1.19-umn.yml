@@ -1922,7 +1922,11 @@ jobs:
 
         printf '%s' "$URL" > runtime/dashboard-url.txt
         echo "DASHBOARD URL: $URL"
-        echo "OWNER PASSWORD: $OWNER_PASSWORD"
+        if [ -n "$OWNER_PASSWORD" ]; then
+          echo "OWNER PASSWORD (initial setup only): $OWNER_PASSWORD"
+        else
+          echo "OWNER PASSWORD: existing private credential retained; no rotation."
+        fi
         echo "MINECRAFT JAVA SERVER ADDRESS: $MINECRAFT_ADDRESS"
     - name: Hosting session
       shell: bash
