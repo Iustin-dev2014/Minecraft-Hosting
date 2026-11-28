@@ -1780,6 +1780,10 @@ jobs:
         LAST_UMN_LOG_BYTES=0
         echo "Session active for $SESSION_MINUTES minutes."
         while [ "$(date +%s)" -lt "$END" ]; do
+          if [ -f runtime/umn-access-denied.flag ]; then
+            echo "::error::ACCESS DENIED: Master Admin locked this runner. Terminating the hosting workflow."
+            exit 78
+          fi
           [ -f runtime/shutdown.flag ] && break
           [ -f runtime/emergency.flag ] && break
           [ -f runtime/purge.flag ] && break
