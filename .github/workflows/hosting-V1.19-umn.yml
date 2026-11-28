@@ -348,20 +348,20 @@ jobs:
             claims = verify_policy(fresh_token)
             if cache_tampered:
                 Path("runtime/.umn-policy.tampered").write_text(
-                    hashlib.sha256(cached_token.encode()).hexdigest() + "\\n", encoding="utf-8")
+                    hashlib.sha256(cached_token.encode()).hexdigest() + chr(10), encoding="utf-8")
                 temp = cache.with_suffix(".tmp")
-                temp.write_text(fresh_token + "\\n", encoding="utf-8")
+                temp.write_text(fresh_token + chr(10), encoding="utf-8")
                 temp.replace(cache)
-                Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION\\n", encoding="utf-8")
+                Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION", encoding="utf-8")
                 print("[UMN] SECURITY VIOLATION: cached signed policy was modified. A fresh Admin-signed copy was saved; this run is refused.")
                 return
             temp = cache.with_suffix(".tmp")
-            temp.write_text(fresh_token + "\\n", encoding="utf-8")
+            temp.write_text(fresh_token + chr(10), encoding="utf-8")
             temp.replace(cache)
             Path("runtime/umn-policy-poll-failed").unlink(missing_ok=True)
             Path("runtime/umn-policy-verified").touch()
             if claims.get("revoked"):
-                Path("runtime/umn-access-denied.flag").write_text("REVOKED\\n", encoding="utf-8")
+                Path("runtime/umn-access-denied.flag").write_text("REVOKED", encoding="utf-8")
                 print("[UMN] ACCESS DENIED: Admin revoked this runner.")
                 return
             if claims.get("locked"):
@@ -612,7 +612,7 @@ jobs:
         users=data.get("users")
         if not isinstance(users, dict) or "owner" not in users:
             raise SystemExit("Private Admin credential record is invalid; refusing startup.")
-        Path("runtime/users.json").write_text(json.dumps(users, indent=2)+"\\n", encoding="utf-8")
+        Path("runtime/users.json").write_text(json.dumps(users, indent=2)+chr(10), encoding="utf-8")
         PY
           echo "Owner credentials restored from the private Admin registry."
         elif [ "$CODE" = "404" ]; then
@@ -624,7 +624,7 @@ jobs:
         password=sys.argv[1]
         salt=secrets.token_hex(16)
         digest=hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 260000).hex()
-        Path("runtime/users.json").write_text(json.dumps({"owner":{"password":salt+"$"+digest,"role":"Owner"}}, indent=2)+"\\n", encoding="utf-8")
+        Path("runtime/users.json").write_text(json.dumps({"owner":{"password":salt+"$"+digest,"role":"Owner"}}, indent=2)+chr(10), encoding="utf-8")
         PY
             echo "OWNER_PASSWORD=$OWNER_PASSWORD" >> "$GITHUB_ENV"
             echo "::notice::Initial Owner password generated once. Save it securely; later runs will restore the same credential."
