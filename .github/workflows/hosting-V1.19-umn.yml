@@ -384,13 +384,13 @@ jobs:
                         "Content-Type": "application/json",
                         "X-UMN-Control-Token": token
                     }, timeout=90)
-                    print("[UMN] ACCESS DENIED: locked policy enforced; Minecraft stopped, runner agent remains available.")
+                    print("[UMN] ACCESS DENIED: locked policy enforced; Minecraft stopped.")
                 except Exception:
-                    print("[UMN] ACCESS DENIED: local server stop will be enforced when the dashboard process is available.")
-            else:
-                if access_flag.exists():
-                    access_flag.unlink()
-                    print("[UMN] Master Admin unlocked this runner. Future Minecraft starts are permitted.")
+                    print("[UMN] ACCESS DENIED: local stop will be retried during shutdown.")
+                return
+            if access_flag.exists():
+                access_flag.unlink()
+                print("[UMN] Master Admin unlocked this runner. Future Minecraft starts are permitted.")
             for item in response.get("commands", []):
                 command_id = item.get("command_id", "")
                 action = item.get("command", "")
