@@ -1930,7 +1930,6 @@ jobs:
                     'daylight_cycle_on': 'gamerule doDaylightCycle true', 'daylight_cycle_off': 'gamerule doDaylightCycle false',
                     'weather_cycle_on': 'gamerule doWeatherCycle true', 'weather_cycle_off': 'gamerule doWeatherCycle false',
                     'fire_tick_on': 'gamerule doFireTick true', 'fire_tick_off': 'gamerule doFireTick false',
-                    'pvp_on': 'gamerule pvp true', 'pvp_off': 'gamerule pvp false',
                     'mob_spawning_on': 'gamerule doMobSpawning true', 'mob_spawning_off': 'gamerule doMobSpawning false',
                     'insomnia_on': 'gamerule doInsomnia true', 'insomnia_off': 'gamerule doInsomnia false',
                     'announce_advancements_on': 'gamerule announceAdvancements true',
