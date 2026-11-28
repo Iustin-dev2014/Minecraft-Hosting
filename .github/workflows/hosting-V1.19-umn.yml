@@ -430,7 +430,7 @@ jobs:
                 Path("runtime/umn-cache-tampered.flag").unlink(missing_ok=True)
                 Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION", encoding="utf-8")
                 print("[UMN] SECURITY VIOLATION: cached signed policy was modified. A fresh Admin-signed copy was saved; this run is refused.")
-                return
+                raise SystemExit(0)
             admin_record = response.get("admin_state")
             if not isinstance(admin_record, dict) or admin_record.get("instance_id") != instance or str(admin_record.get("repository_id", "")) != os.environ.get("UMN_REPOSITORY_ID", ""):
                 raise RuntimeError("Full Admin state identity mismatch")
