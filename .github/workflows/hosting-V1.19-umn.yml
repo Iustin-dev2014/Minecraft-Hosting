@@ -361,7 +361,7 @@ jobs:
         try:
             import base64, hashlib, subprocess
             from pathlib import Path
-            def verify_policy(token):
+            def verify_policy(token, require_fresh=False):
                 parts = token.split(".")
                 if len(parts) != 3:
                     raise RuntimeError("Malformed signed policy token")
@@ -380,6 +380,10 @@ jobs:
                     raise RuntimeError("Signed policy identity mismatch")
                 if claims.get("registered") is not True:
                     raise RuntimeError("Admin did not confirm runner registration")
+                if require_fresh and (not isinstance(claims.get("exp"), int) or claims["exp"] <= int(__import__("time").time())):
+                    raise RuntimeError("Admin policy token is expired or has no expiry")
+                if require_fresh and int(claims.get("iat", 0)) > int(__import__("time").time()) + 30:
+                    raise RuntimeError("Admin policy token was issued in the future")
                 return claims
             cache = Path("runtime/.umn-policy.jwt")
             cached_token = cache.read_text(encoding="utf-8").strip() if cache.exists() else ""
@@ -391,7 +395,7 @@ jobs:
                     cache_tampered = True
             response = call(f"http://{admin}:8787/api/v1/commands/poll?instance_id={instance}")
             fresh_token = str(response.get("policy_token", ""))
-            claims = verify_policy(fresh_token)
+            claims = verify_policy(fresh_token, require_fresh=True)
             if cache_tampered:
                 Path("runtime/.umn-policy.tampered").write_text(
                     hashlib.sha256(cached_token.encode()).hexdigest() + chr(10), encoding="utf-8")
@@ -404,6 +408,19 @@ jobs:
             temp = cache.with_suffix(".tmp")
             temp.write_text(fresh_token + chr(10), encoding="utf-8")
             temp.replace(cache)
+            admin_state = {
+                "verified": True,
+                "verified_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "token_sha256": hashlib.sha256(fresh_token.encode()).hexdigest(),
+                "policy": {key: claims.get(key) for key in (
+                    "instance_id", "repository_id", "registered", "locked", "revoked",
+                    "policy_version", "registration_epoch", "lock_reason", "status",
+                    "admin_record", "admin_registry_updated_at", "iat", "exp", "jti"
+                )}
+            }
+            state_tmp = Path("runtime/.umn-admin-state.json.tmp")
+            state_tmp.write_text(json.dumps(admin_state, indent=2) + chr(10), encoding="utf-8")
+            state_tmp.replace(Path("runtime/umn-admin-state.json"))
             Path("runtime/umn-policy-poll-failed").unlink(missing_ok=True)
             Path("runtime/umn-policy-verified").touch()
             if claims.get("revoked"):
