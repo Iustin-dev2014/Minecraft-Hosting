@@ -294,6 +294,30 @@ jobs:
                 return json.loads(raw) if raw else {}
         try:
             response = call(f"http://{admin}:8787/api/v1/commands/poll?instance_id={instance}")
+            from pathlib import Path
+            registration_path = Path("runtime/umn-registration.json")
+            identity = {}
+            try:
+                identity = json.loads(registration_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+            identity.update({"locked": bool(response.get("locked")), "policy_version": int(response.get("policy_version", identity.get("policy_version", 1)))})
+            registration_path.write_text(json.dumps(identity, indent=2) + "\\n", encoding="utf-8")
+            access_flag = Path("runtime/umn-access-denied.flag")
+            if response.get("locked"):
+                access_flag.write_text("ACCESS DENIED\\n", encoding="utf-8")
+                try:
+                    call("http://127.0.0.1:8080/api/umn-control", "POST", {"action": "stop"}, {
+                        "Content-Type": "application/json",
+                        "X-UMN-Control-Token": token
+                    }, timeout=90)
+                    print("[UMN] ACCESS DENIED: locked policy enforced; Minecraft stopped, runner agent remains available.")
+                except Exception:
+                    print("[UMN] ACCESS DENIED: local server stop will be enforced when the dashboard process is available.")
+            else:
+                if access_flag.exists():
+                    access_flag.unlink()
+                    print("[UMN] Master Admin unlocked this runner. Future Minecraft starts are permitted.")
             for item in response.get("commands", []):
                 command_id = item.get("command_id", "")
                 action = item.get("command", "")
@@ -391,8 +415,10 @@ jobs:
           "locked":bool(response.get("locked",False))}
         Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\n")
         if identity["locked"]:
-          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\n")
-          Path("runtime/shutdown.flag").touch()
+          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n")
+          print("[UMN] ACCESS DENIED: Master policy is locked. Agent remains online for an authorized Unlock.")
+        else:
+          Path("runtime/umn-access-denied.flag").unlink(missing_ok=True)
         PY
               echo "[UMN] Official identity status: $(cat /tmp/umn-register-response.json)"
             else
@@ -402,9 +428,8 @@ jobs:
                 touch runtime/shutdown.flag runtime/umn-stop.flag
                 break
               elif [ "$HTTP_CODE" = "423" ] && grep -q '"access_denied": true' /tmp/umn-heartbeat-response.json 2>/dev/null; then
-                echo "[UMN] ACCESS DENIED: Master Admin has locked this runner."
-                touch runtime/umn-access-denied.flag runtime/shutdown.flag
-                break
+                echo "[UMN] ACCESS DENIED: Master Admin has locked this runner. Minecraft is blocked; agent stays online for Unlock."
+                touch runtime/umn-access-denied.flag
               elif [ "$HTTP_CODE" != "200" ]; then
                 REGISTERED=0
                 rm -f runtime/umn-registered
@@ -1848,6 +1873,7 @@ jobs:
         [ ! -f runtime/users.json ] || git add -f runtime/users.json
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
+        [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
         if ! git diff --cached --quiet; then
           git commit -m "Save Minecraft hosting session data"
           git push origin "HEAD:${GITHUB_REF_NAME}"
