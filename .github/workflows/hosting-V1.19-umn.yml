@@ -673,6 +673,8 @@ jobs:
 
     - name: Restore Owner credentials from private Admin registry
       shell: bash
+      env:
+        UMN_OWNER_PASSWORD: ${{ secrets.UMN_OWNER_PASSWORD }}
       run: |
         set -euo pipefail
         ADMIN_IP="$(tailscale status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' | head -n 1)"
@@ -694,17 +696,19 @@ jobs:
           echo "Owner credentials restored from the private Admin registry."
         elif [ "$CODE" = "404" ]; then
           if [ ! -s runtime/users.json ]; then
-            OWNER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(20))')"
-            python3 - "$OWNER_PASSWORD" <<'PY'
-        import hashlib, json, secrets, sys
+            if [ -z "${UMN_OWNER_PASSWORD:-}" ]; then
+              echo "::error::No existing Owner credential hash was found. Set the private Actions secret UMN_OWNER_PASSWORD for one-time bootstrap; plaintext passwords are never printed to public workflow logs."
+              exit 78
+            fi
+            OWNER_PASSWORD="$UMN_OWNER_PASSWORD" python3 - <<'PY'
+        import hashlib, json, os, secrets
         from pathlib import Path
-        password=sys.argv[1]
+        password=os.environ["OWNER_PASSWORD"]
         salt=secrets.token_hex(16)
         digest=hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 260000).hex()
         Path("runtime/users.json").write_text(json.dumps({"owner":{"password":salt+"$"+digest,"role":"Owner"}}, indent=2)+chr(10), encoding="utf-8")
         PY
-            echo "OWNER_PASSWORD=$OWNER_PASSWORD" >> "$GITHUB_ENV"
-            echo "::notice::Initial Owner password generated once. Save it securely; later runs will restore the same credential."
+            echo "::notice::Owner credential initialized from the private UMN_OWNER_PASSWORD secret and saved to the private Admin registry."
           fi
           ADMIN_IP="$ADMIN_IP" UMN_INSTANCE_ID="$UMN_INSTANCE_ID" python3 - <<'PY'
         import json, os, urllib.request
@@ -2040,11 +2044,7 @@ jobs:
 
         printf '%s' "$URL" > runtime/dashboard-url.txt
         echo "DASHBOARD URL: $URL"
-        if [ -n "$OWNER_PASSWORD" ]; then
-          echo "OWNER PASSWORD (initial setup only): $OWNER_PASSWORD"
-        else
-          echo "OWNER PASSWORD: existing private credential retained; no rotation."
-        fi
+        echo "OWNER PASSWORD: retained in the private Admin credential registry; never printed to public workflow logs."
         echo "MINECRAFT JAVA SERVER ADDRESS: $MINECRAFT_ADDRESS"
     - name: Hosting session
       shell: bash
