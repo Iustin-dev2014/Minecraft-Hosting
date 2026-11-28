@@ -355,10 +355,25 @@ jobs:
             fi
             PAYLOAD="$(make_payload "$TAILSCALE_IP" "$STATUS")"
             if [ "$REGISTERED" -eq 0 ]; then
-              if curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
-                REGISTERED=1
-                touch runtime/umn-registered
-                python3 - <<'PY'
+              STATUS_CODE="$(curl -sS --connect-timeout 4 --max-time 8 -o /tmp/umn-registration-status.json -w "%{http_code}" -G --data-urlencode "instance_id=$UMN_INSTANCE_ID" --data-urlencode "repository_id=$UMN_REPOSITORY_ID" "http://$ADMIN_IP:8787/api/v1/registration/status" 2>/dev/null || true)"
+              if [ "$STATUS_CODE" = "200" ]; then
+                cp /tmp/umn-registration-status.json /tmp/umn-register-response.json
+                echo "[UMN] Existing runner identity confirmed by the official registry."
+              elif [ "$STATUS_CODE" = "404" ]; then
+                if ! curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
+                  echo "[UMN] Admin is not accepting registration yet; retrying in background."
+                  sleep 20
+                  continue
+                fi
+                echo "[UMN] New runner identity registered by the official registry."
+              else
+                echo "[UMN] Could not verify official registration state (HTTP \${STATUS_CODE:-none}); retrying."
+                sleep 20
+                continue
+              fi
+              REGISTERED=1
+              touch runtime/umn-registered
+              python3 - <<'PY'
         import json, os
         from pathlib import Path
         response={}
@@ -376,13 +391,10 @@ jobs:
           "locked":bool(response.get("locked",False))}
         Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\n")
         if identity["locked"]:
-          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n")
+          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\n")
           Path("runtime/shutdown.flag").touch()
         PY
-                echo "[UMN] Registration successful: $(cat /tmp/umn-register-response.json)"
-              else
-                echo "[UMN] Admin is not accepting registration yet; retrying in background."
-              fi
+              echo "[UMN] Official identity status: $(cat /tmp/umn-register-response.json)"
             else
               HTTP_CODE="$(curl -sS --connect-timeout 4 --max-time 8 -o /tmp/umn-heartbeat-response.json -w "%{http_code}" -X POST "http://$ADMIN_IP:8787/api/v1/heartbeat" -H "Content-Type: application/json" -d "$PAYLOAD" 2>/dev/null || true)"
               if [ "$HTTP_CODE" = "403" ] && grep -q '"revoked"' /tmp/umn-heartbeat-response.json 2>/dev/null; then
