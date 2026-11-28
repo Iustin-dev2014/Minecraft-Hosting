@@ -207,6 +207,15 @@ jobs:
         audience: ${{ steps.umn-tailscale-config.outputs.audience }}
         tags: tag:umn-instance
         version: latest
+    - name: Generate local UMN control token before starting runner agent
+      shell: bash
+      run: |
+        mkdir -p runtime
+        if [ ! -s runtime/umn-local-control-token ]; then
+          python3 -c 'import secrets; print(secrets.token_hex(32))' > runtime/umn-local-control-token
+        fi
+        chmod 600 runtime/umn-local-control-token
+        echo "UMN_LOCAL_CONTROL_TOKEN=$(cat runtime/umn-local-control-token)" >> "$GITHUB_ENV"
     - name: UMN - Register instance and keep background heartbeat active
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       shell: bash
@@ -526,7 +535,6 @@ jobs:
       run: |
         echo "OWNER_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(20))')" >> "$GITHUB_ENV"
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
-        echo "UMN_LOCAL_CONTROL_TOKEN=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
       run: |-
