@@ -684,6 +684,7 @@ jobs:
     - name: Generate credentials
       shell: bash
       run: |
+        echo "OWNER_PASSWORD=" >> "$GITHUB_ENV"
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
