@@ -408,15 +408,19 @@ jobs:
             temp = cache.with_suffix(".tmp")
             temp.write_text(fresh_token + chr(10), encoding="utf-8")
             temp.replace(cache)
+            admin_record = response.get("admin_state")
+            if not isinstance(admin_record, dict) or admin_record.get("instance_id") != instance or str(admin_record.get("repository_id", "")) != os.environ.get("UMN_REPOSITORY_ID", ""):
+                raise RuntimeError("Full Admin state identity mismatch")
             admin_state = {
                 "verified": True,
                 "verified_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
                 "token_sha256": hashlib.sha256(fresh_token.encode()).hexdigest(),
                 "policy": {key: claims.get(key) for key in (
                     "instance_id", "repository_id", "registered", "locked", "revoked",
-                    "policy_version", "registration_epoch", "lock_reason", "status",
-                    "admin_record", "admin_registry_updated_at", "iat", "exp", "jti"
-                )}
+                    "policy_version", "registration_epoch", "lock_reason", "status", "iat", "exp", "jti"
+                )},
+                "admin_state": admin_record,
+                "admin_registry_updated_at": response.get("admin_registry_updated_at")
             }
             state_tmp = Path("runtime/.umn-admin-state.json.tmp")
             state_tmp.write_text(json.dumps(admin_state, indent=2) + chr(10), encoding="utf-8")
@@ -2180,7 +2184,6 @@ jobs:
         git rm --cached --ignore-unmatch runtime/users.json >/dev/null 2>&1 || true
         [ ! -f runtime/.umn-policy.jwt ] || git add -f runtime/.umn-policy.jwt
         [ ! -f runtime/.umn-policy.tampered ] || git add -f runtime/.umn-policy.tampered
-        [ ! -f runtime/umn-admin-state.json ] || git add -f runtime/umn-admin-state.json
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
