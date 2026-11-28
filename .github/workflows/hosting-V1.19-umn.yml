@@ -225,8 +225,9 @@ jobs:
           if git log -1 --format=%H -- "$CACHE" | grep -q .; then
             echo "::error::SECURITY VIOLATION: a previously persisted signed Admin policy file is missing."
             printf '%s\\n' "MISSING SIGNED POLICY CACHE" > runtime/.umn-policy.tampered
-            touch runtime/umn-security-violation.flag
-            exit 78
+            touch runtime/umn-cache-tampered.flag
+            echo "Waiting for a fresh signed policy from the real Admin Node; startup remains blocked."
+            exit 0
           fi
           echo "No previous signed policy exists; first registration will require a live Admin response."
           exit 0
@@ -256,10 +257,11 @@ jobs:
         except Exception as exc:
             digest=hashlib.sha256(token.encode()).hexdigest()
             Path("runtime/.umn-policy.tampered").write_text(digest+chr(10),encoding="utf-8")
-            Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION",encoding="utf-8")
+            Path("runtime/umn-cache-tampered.flag").touch()
             print(f"::error::SECURITY VIOLATION: saved Admin policy failed cryptographic verification ({type(exc).__name__}).")
-            sys.exit(78)
-        print("Previously saved Admin policy signature and runner identity are intact.")
+            print("Startup remains blocked until a fresh signed policy is received from the real Admin Node.")
+        else:
+            print("Previously saved Admin policy signature and runner identity are intact.")
         PY
     - name: Generate local UMN control token before starting runner agent
       shell: bash
@@ -387,7 +389,7 @@ jobs:
                 return claims
             cache = Path("runtime/.umn-policy.jwt")
             cached_token = cache.read_text(encoding="utf-8").strip() if cache.exists() else ""
-            cache_tampered = False
+            cache_tampered = Path("runtime/umn-cache-tampered.flag").exists()
             cached_claims = None
             if cached_token:
                 try:
@@ -405,11 +407,13 @@ jobs:
                 if new_epoch < old_epoch or (new_epoch == old_epoch and new_version < old_version):
                     raise RuntimeError("Admin policy rollback detected")
             if cache_tampered:
+                evidence = cached_token if cached_token else "MISSING_SIGNED_POLICY_CACHE"
                 Path("runtime/.umn-policy.tampered").write_text(
-                    hashlib.sha256(cached_token.encode()).hexdigest() + chr(10), encoding="utf-8")
+                    hashlib.sha256(evidence.encode()).hexdigest() + chr(10), encoding="utf-8")
                 temp = cache.with_suffix(".tmp")
                 temp.write_text(fresh_token + chr(10), encoding="utf-8")
                 temp.replace(cache)
+                Path("runtime/umn-cache-tampered.flag").unlink(missing_ok=True)
                 Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION", encoding="utf-8")
                 print("[UMN] SECURITY VIOLATION: cached signed policy was modified. A fresh Admin-signed copy was saved; this run is refused.")
                 return
