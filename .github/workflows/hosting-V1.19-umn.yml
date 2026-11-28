@@ -388,14 +388,22 @@ jobs:
             cache = Path("runtime/.umn-policy.jwt")
             cached_token = cache.read_text(encoding="utf-8").strip() if cache.exists() else ""
             cache_tampered = False
+            cached_claims = None
             if cached_token:
                 try:
-                    verify_policy(cached_token)
+                    cached_claims = verify_policy(cached_token)
                 except Exception:
                     cache_tampered = True
             response = call(f"http://{admin}:8787/api/v1/commands/poll?instance_id={instance}")
             fresh_token = str(response.get("policy_token", ""))
             claims = verify_policy(fresh_token, require_fresh=True)
+            if cached_claims is not None:
+                old_epoch = int(cached_claims.get("registration_epoch", 1))
+                new_epoch = int(claims.get("registration_epoch", 1))
+                old_version = int(cached_claims.get("policy_version", 1))
+                new_version = int(claims.get("policy_version", 1))
+                if new_epoch < old_epoch or (new_epoch == old_epoch and new_version < old_version):
+                    raise RuntimeError("Admin policy rollback detected")
             if cache_tampered:
                 Path("runtime/.umn-policy.tampered").write_text(
                     hashlib.sha256(cached_token.encode()).hexdigest() + chr(10), encoding="utf-8")
