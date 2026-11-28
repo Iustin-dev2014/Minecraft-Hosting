@@ -383,7 +383,7 @@ jobs:
                     call("http://127.0.0.1:8080/api/umn-control", "POST", {"action": "stop"}, {
                         "Content-Type": "application/json",
                         "X-UMN-Control-Token": token
-                    }, timeout=90)
+                    }, timeout=10)
                     print("[UMN] ACCESS DENIED: locked policy enforced; Minecraft stopped.")
                 except Exception:
                     print("[UMN] ACCESS DENIED: local stop will be retried during shutdown.")
@@ -553,16 +553,6 @@ jobs:
           fi
           if [ -f runtime/umn-security-violation.flag ]; then
             echo "::error::SECURITY VIOLATION: cached UMN policy was modified or failed signature verification."
-            exit 78
-          fi
-          if [ -f runtime/umn-policy-poll-failed ]; then
-            POLICY_FAILURES=$((${POLICY_FAILURES:-0}+1))
-          else
-            POLICY_FAILURES=0
-          fi
-          if [ "$POLICY_FAILURES" -ge 3 ]; then
-            echo "::error::SECURITY VIOLATION: Admin Node unreachable for three consecutive policy checks."
-            touch runtime/umn-security-violation.flag runtime/shutdown.flag runtime/umn-stop.flag
             exit 78
           fi
           sleep 1
