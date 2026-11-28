@@ -367,7 +367,7 @@ jobs:
                 fi
                 echo "[UMN] New runner identity registered by the official registry."
               else
-                echo "[UMN] Could not verify official registration state (HTTP \${STATUS_CODE:-none}); retrying."
+                echo "[UMN] Could not verify official registration state (HTTP ${STATUS_CODE:-none}); retrying."
                 sleep 20
                 continue
               fi
