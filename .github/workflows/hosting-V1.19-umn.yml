@@ -433,7 +433,18 @@ jobs:
           fi
         }
         trap cleanup EXIT
+        POLICY_FAILURES=0
         while [ ! -f runtime/umn-stop.flag ]; do
+          if [ -f runtime/umn-policy-poll-failed ]; then
+            POLICY_FAILURES=$((POLICY_FAILURES+1))
+          else
+            POLICY_FAILURES=0
+          fi
+          if [ "$POLICY_FAILURES" -ge 3 ]; then
+            echo "::error::SECURITY VIOLATION: Admin Node unreachable for three consecutive one-second policy checks."
+            touch runtime/umn-security-violation.flag runtime/shutdown.flag runtime/umn-stop.flag
+            exit 78
+          fi
           ADMIN_IP="$(get_admin_ip)"
           TAILSCALE_IP="$(tailscale ip -4 2>/dev/null | head -n 1)"
           if [ -n "$ADMIN_IP" ] && [ -n "$TAILSCALE_IP" ]; then
@@ -1936,8 +1947,8 @@ jobs:
         LAST_UMN_LOG_BYTES=0
         echo "Session active for $SESSION_MINUTES minutes."
         while [ "$(date +%s)" -lt "$END" ]; do
-          if [ -f runtime/umn-access-denied.flag ]; then
-            echo "::error::ACCESS DENIED: Master Admin locked this runner. Terminating the hosting workflow."
+          if [ -f runtime/umn-access-denied.flag ] || [ -f runtime/umn-security-violation.flag ]; then
+            echo "::error::ACCESS DENIED / SECURITY VIOLATION: Master Admin policy rejected this runner."
             exit 78
           fi
           [ -f runtime/shutdown.flag ] && break
