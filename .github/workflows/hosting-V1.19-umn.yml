@@ -162,8 +162,14 @@ jobs:
         mkdir -p runtime
         DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
         CONFIGURED=false
-        for attempt in $(seq 1 60); do
-          if curl -fsS --max-time 10 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
+        ATTEMPT=0
+        LAST_DISCOVERY_REPORT=0
+        # The Admin Node may publish/update this document after this runner starts.
+        # Retry indefinitely with a unique cache-buster so a cached 404/stale JSON
+        # cannot pin the runner to the previous discovery document.
+        while [ "$CONFIGURED" != "true" ]; do
+          ATTEMPT=$((ATTEMPT+1))
+          if curl -fsS --connect-timeout 5 --max-time 10 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
             if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
         import base64, json, re, sys
         data = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -199,13 +205,14 @@ jobs:
               fi
             fi
           fi
-          echo "Waiting for the central UMN Tailscale configuration to be published (attempt $attempt/60)."
+          NOW="$(date +%s)"
+          if [ $((NOW - LAST_DISCOVERY_REPORT)) -ge 15 ]; then
+            echo "[UMN] Waiting for a valid central discovery JSON (attempt $ATTEMPT); retrying automatically."
+            LAST_DISCOVERY_REPORT="$NOW"
+          fi
           sleep 2
         done
-        if [ "$CONFIGURED" != "true" ]; then
-          echo "::error::SECURITY VIOLATION: trusted UMN policy verification key or Tailscale configuration is unavailable. Refusing startup."
-          exit 78
-        fi
+        echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
 
     - name: UMN - Connect this instance to the private Tailscale network
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
