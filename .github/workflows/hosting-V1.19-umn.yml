@@ -715,6 +715,7 @@ jobs:
         echo "The runner will remain blocked and continue retrying without requiring a workflow restart."
         echo "Check logs/umn-agent.log for the exact HTTP, identity, signature, or JSON validation failure."
         echo "============================================================"
+        LAST_AGENT_REPORT=0
         while kill -0 "$(cat runtime/umn-agent.pid 2>/dev/null)" 2>/dev/null; do
           if [ -f runtime/umn-security-violation.flag ] || [ -f runtime/umn-access-denied.flag ]; then
             echo "::error::A verified security violation or Master lock prevents startup."
@@ -723,6 +724,12 @@ jobs:
           if [ -f runtime/umn-registered ] && [ -f runtime/umn-policy-verified ] && [ ! -f runtime/umn-policy-poll-failed ]; then
             echo "[UMN] Fresh signed Admin policy received; continuing startup without workflow restart."
             exit 0
+          fi
+          NOW="$(date +%s)"
+          if [ $((NOW - LAST_AGENT_REPORT)) -ge 15 ]; then
+            echo "[UMN] Waiting for a verified Admin policy; latest agent diagnostics:"
+            tail -n 12 logs/umn-agent.log 2>/dev/null || true
+            LAST_AGENT_REPORT="$NOW"
           fi
           sleep 2
         done
