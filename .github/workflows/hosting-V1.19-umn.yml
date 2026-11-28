@@ -302,10 +302,10 @@ jobs:
             except Exception:
                 pass
             identity.update({"locked": bool(response.get("locked")), "policy_version": int(response.get("policy_version", identity.get("policy_version", 1)))})
-            registration_path.write_text(json.dumps(identity, indent=2) + "\\n", encoding="utf-8")
+            registration_path.write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
             access_flag = Path("runtime/umn-access-denied.flag")
             if response.get("locked"):
-                access_flag.write_text("ACCESS DENIED\\n", encoding="utf-8")
+                access_flag.write_text("ACCESS DENIED\n", encoding="utf-8")
                 try:
                     call("http://127.0.0.1:8080/api/umn-control", "POST", {"action": "stop"}, {
                         "Content-Type": "application/json",
@@ -415,7 +415,7 @@ jobs:
           "locked":bool(response.get("locked",False))}
         Path("runtime/umn-registration.json").write_text(json.dumps(identity,indent=2)+"\n")
         if identity["locked"]:
-          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n")
+          Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\n")
           print("[UMN] ACCESS DENIED: Master policy is locked. Agent remains online for an authorized Unlock.")
         else:
           Path("runtime/umn-access-denied.flag").unlink(missing_ok=True)
