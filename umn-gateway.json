@@ -1,11 +1,7 @@
 {
-  "gateway_url": "https://training-transcripts-cincinnati-representations.trycloudflare.com",
-  "audience": "umn-gateway",
-  "workflow": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
   "tailscale": {
     "client_id": "TtSot4uEY921CNTRL-k7wosMABUe11CNTRL",
     "audience": "api.tailscale.com/TtSot4uEY921CNTRL-k7wosMABUe11CNTRL"
   },
-  "policy_public_key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt2oGCjgaBp6pyk/0ohAw\nXp69Qx7kD1ArDTJ8l7GWF1/P/sjgABApwRZWC0fZv0nufDYXSC/mU6XdKZQ2MEYJ\nYG4NeY9TtDrmKEFsSSCM94cdiOAx+hgBjZL2auswL1gJPAsp2l1A4P6NQ268clRo\nwRjdowgQAhigfx9TMZkPvfIpoLCcNWhv41KVAEKqVvE0N6+1TJcHjcn4LnkcmAAb\nRwo+tYU/L39B3JDHKEm4b1Z9REbAi+Uh0ClY9gjWk4HM7V7KQXm4I6XhhodNd8Fw\nEKOsdD+dYizD3kFI5Ie3X2W4OsT6yTxv19yb4MOLYp9AYr14B/KR45D29Pda7+bo\niQIDAQAB\n-----END PUBLIC KEY-----\n",
-  "updated_at": "2026-11-29T12:09:59.978Z"
+  "policy_public_key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt2oGCjgaBp6pyk/0ohAw\nXp69Qx7kD1ArDTJ8l7GWF1/P/sjgABApwRZWC0fZv0nufDYXSC/mU6XdKZQ2MEYJ\nYG4NeY9TtDrmKEFsSSCM94cdiOAx+hgBjZL2auswL1gJPAsp2l1A4P6NQ268clRo\nwRjdowgQAhigfx9TMZkPvfIpoLCcNWhv41KVAEKqVvE0N6+1TJcHjcn4LnkcmAAb\nRwo+tYU/L39B3JDHKEm4b1Z9REbAi+Uh0ClY9gjWk4HM7V7KQXm4I6XhhodNd8Fw\nEKOsdD+dYizD3kFI5Ie3X2W4OsT6yTxv19yb4MOLYp9AYr14B/KR45D29Pda7+bo\niQIDAQAB\n-----END PUBLIC KEY-----\n"
 }
