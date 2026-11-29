@@ -152,7 +152,7 @@ The dashboard URL opens your web control panel. The Minecraft address is used by
 
 ### Owner password
 
-The Owner password is not printed in the public Minecraft-Hosting Actions logs. The first-run Owner account is initialized from the private `UMN_OWNER_PASSWORD` Actions secret. The private Admin repository stores only its password hash. After the Owner record exists, use the private DASHBIRD Admin Dashboard's **Reset password** action to create a one-time link and set a custom Owner password.
+The Owner password is generated automatically by the private Admin Node during first registration. Minecraft Hosting does not require an Owner-password secret or manually configured variable, and plaintext credentials are never printed in public Actions logs. The private Admin repository stores only the password hash. Use the private DASHBIRD Admin Dashboard's **Reset password** action to create a one-time link and set a custom Owner password.
 
 The default username is `owner`.
 
@@ -178,7 +178,7 @@ If the page does not load, make sure the GitHub Actions workflow is still runnin
 
    `owner`
 
-3. Enter the Owner password initialized from the private `UMN_OWNER_PASSWORD` secret, or the custom password most recently set through DASHBIRD's Reset password link.
+3. Enter the custom Owner password most recently set through DASHBIRD's Reset password link. If no custom password has been set, use the secure credential delivery method provided by the private Admin Node.
 4. Submit the login form.
 5. Wait for the dashboard to open.
 
