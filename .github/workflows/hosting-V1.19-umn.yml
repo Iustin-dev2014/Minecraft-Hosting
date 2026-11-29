@@ -179,6 +179,37 @@ jobs:
       env:
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
+    - name: Commit persistent Tailscale device metadata immediately
+      if: steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add .github/umn-tailscale-device.json
+        if git diff --cached --quiet; then
+          echo "[UMN] Persistent Tailscale device metadata is already committed."
+          exit 0
+        fi
+        git commit -m "UMN: persist stable Tailscale device metadata"
+        PUSHED=0
+        for attempt in 1 2 3; do
+          if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+            PUSHED=1
+            break
+          fi
+          echo "[UMN] Metadata push attempt $attempt failed; refreshing branch before retry."
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+        done
+        if [ "$PUSHED" -ne 1 ]; then
+          echo "::error::Could not publish persistent Tailscale device metadata."
+          exit 1
+        fi
+        echo "[UMN] Stable Tailscale Device ID and IP metadata committed to the repository."
+        
     - name: Verify previously persisted signed Admin policy cache
       shell: bash
       run: |
