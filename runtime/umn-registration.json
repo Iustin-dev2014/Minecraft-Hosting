@@ -8,6 +8,6 @@
   "repository_id": "1473573546",
   "registered_at": null,
   "registration_epoch": 4,
-  "policy_version": 4,
-  "locked": true
+  "policy_version": 5,
+  "locked": false
 }
