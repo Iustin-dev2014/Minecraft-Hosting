@@ -606,7 +606,7 @@ jobs:
                 sleep 1
                 continue
               fi
-              printf '%s\\n' "$REGISTRATION_RESULT" > runtime/umn-registration-result
+              printf '%s\n' "$REGISTRATION_RESULT" > runtime/umn-registration-result
               REGISTERED=1
               touch runtime/umn-registered
               python3 - <<'PY'
