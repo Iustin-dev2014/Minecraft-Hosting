@@ -45,7 +45,7 @@ for attempt in $(seq 1 12); do
   fi
 
   RESTORE_CODE="$(curl -sS --connect-timeout 10 --max-time 45 -o runtime/umn-state-restore.json -w '%{http_code}' -X POST "$UMN_STATE_BOOTSTRAP_URL/get/tailscale-state/$UMN_INSTANCE_ID/restore" -H "Authorization: Bearer $STATE_OIDC_TOKEN" -H "Content-Type: application/json" -d "$RESTORE_PAYLOAD" 2>/dev/null || true)"
-  if [ "$RESTORE_CODE" = "200" ] && jq -e 'type == "object" and (.instance_id | type == "string") and (.wrapped_key | type == "string") and (.nonce | type == "string") and (.ciphertext | type == "string")' runtime/umn-state-restore.json >/dev/null 2>&1; then
+  if [ "$RESTORE_CODE" = "200" ] && jq -e --arg instance "$UMN_INSTANCE_ID" '.ok == true and .instance_id == $instance and (.wrapped_key | type == "string") and (.nonce | type == "string") and (.ciphertext | type == "string")' runtime/umn-state-restore.json >/dev/null 2>&1; then
     VALID_RESTORE_RESPONSE=true
     break
   fi
