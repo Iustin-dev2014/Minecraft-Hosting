@@ -1,10 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 STATE_PATH="${UMN_TAILSCALE_STATE_PATH:-/var/lib/tailscale/tailscaled.state}"
-if ! sudo test -s "$STATE_PATH"; then
-  echo "::error::Persistent Tailscale state file is missing; refusing to finish without saving device identity."
+# tailscaled persists state asynchronously after first registration. Wait for the
+# daemon's configured state file rather than racing the initial disk flush.
+STATE_FOUND=false
+for attempt in $(seq 1 30); do
+  if sudo test -s "$STATE_PATH"; then
+    STATE_FOUND=true
+    break
+  fi
+  sleep 1
+done
+if [ "$STATE_FOUND" != true ]; then
+  echo "::error::Tailscale connected, but its persistent state file was not created at $STATE_PATH."
+  echo "[UMN] tailscaled systemd configuration:"
+  sudo systemctl show tailscaled --property=ExecStart --value 2>&1 || true
+  echo "[UMN] Tailscale state directory:"
+  sudo find /var/lib/tailscale /var/cache/tailscale /run/tailscale -maxdepth 3 -type f -printf '%p (%s bytes)\\n' 2>/dev/null || true
+  echo "[UMN] tailscaled service status:"
+  sudo systemctl status tailscaled --no-pager 2>&1 | tail -n 35 || true
   exit 1
 fi
+echo "[UMN] Confirmed persistent Tailscale state file exists at $STATE_PATH."
 OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 OIDC_TOKEN="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$OIDC_URL" | jq -er .value)"
 STATE_B64="$(sudo base64 -w0 "$STATE_PATH")"
