@@ -104,8 +104,9 @@ jobs:
         ATTEMPT=0
         MAX_ATTEMPTS=120
         LAST_DISCOVERY_REPORT=0
-        # Admin publishes this public, non-secret document at the start of each
-        # Admin session. Retry briefly for publication/cache propagation, never forever.
+        WAIT_REASON="Admin has not published the complete schema-v2 discovery document yet"
+        # Admin publishes discovery only after its authenticated bootstrap relay is
+        # live. Retry briefly for publication/cache propagation, never forever.
         while [ "$CONFIGURED" != "true" ]; do
           ATTEMPT=$((ATTEMPT+1))
           if curl -fsS --connect-timeout 2 --max-time 3 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
@@ -113,10 +114,19 @@ jobs:
         import base64, json, re, sys
         data = json.load(open(sys.argv[1], encoding="utf-8"))
         config = data.get("tailscale", {})
+        bootstrap_config = data.get("bootstrap", {})
         client_id = config.get("client_id", "")
         audience = config.get("audience", "")
         public_key = data.get("policy_public_key", "")
-        bootstrap = data.get("bootstrap", {}).get("url", "")
+        bootstrap = bootstrap_config.get("url", "")
+        if data.get("schema_version") != 2:
+            raise SystemExit(1)
+        if bootstrap_config.get("path") != "/get/tailscale-state":
+            raise SystemExit(1)
+        if bootstrap_config.get("oidc_audience") != "urn:umn-tailscale-state-v1":
+            raise SystemExit(1)
+        if bootstrap_config.get("transport") != "https":
+            raise SystemExit(1)
         if not isinstance(client_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", client_id):
             raise SystemExit(1)
         if not isinstance(audience, str) or audience != f"api.tailscale.com/{client_id}":
@@ -152,14 +162,15 @@ jobs:
                   echo "[UMN] Central discovery JSON validated and the active Admin bootstrap relay passed its live health check."
                   break
                 else
-                  echo "[UMN] Discovery document is valid, but its bootstrap URL is stale or not ready; re-fetching discovery."
+                  WAIT_REASON="Complete discovery JSON is published, but its Admin bootstrap relay is not healthy yet"
+                  echo "[UMN] $WAIT_REASON; re-fetching discovery and retrying the live health check."
                 fi
               fi
             fi
           fi
           NOW="$(date +%s)"
           if [ $((NOW - LAST_DISCOVERY_REPORT)) -ge 15 ]; then
-            echo "[UMN] Waiting for Admin to publish a valid central discovery JSON (attempt $ATTEMPT/$MAX_ATTEMPTS)."
+            echo "[UMN] $WAIT_REASON (attempt $ATTEMPT/$MAX_ATTEMPTS)."
             LAST_DISCOVERY_REPORT="$NOW"
           fi
           if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
