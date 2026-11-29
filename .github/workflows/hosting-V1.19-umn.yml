@@ -2233,7 +2233,8 @@ jobs:
         echo "Session active for $SESSION_MINUTES minutes."
 
     - name: Start UMN live log relay after Minecraft is ready
-      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      if: ${{ always() && steps.umn-tailscale-config.outputs.configured == 'true' }}
+      continue-on-error: true
       shell: bash
       run: |
         set -euo pipefail
@@ -2307,38 +2308,47 @@ jobs:
                     try:
                         if not path.is_file():
                             continue
-                        size = path.stat().st_size
-                        offset = offsets.get(str(path), 0)
-                        if size < offset:
-                            offset = 0
-                        with path.open("rb") as handle:
-                            handle.seek(offset)
-                            chunk = handle.read(12000)
-                        if not chunk:
-                            continue
-                        payload = json.dumps({
-                            "instance_id": instance,
-                            "repository_id": repository_id,
-                            "run_id": run_id,
-                            "source": source,
-                            "text": chunk.decode("utf-8", "replace")
-                        }).encode("utf-8")
-                        req = urllib.request.Request(
-                            f"http://{admin_ip}:8787/api/v1/logs",
-                            data=payload,
-                            headers={"Content-Type": "application/json"},
-                            method="POST"
-                        )
-                        try:
-                            with urllib.request.urlopen(req, timeout=5) as response:
-                                if response.status in (200, 201):
-                                    offsets[str(path)] = offset + len(chunk)
-                                    connected_marker.touch()
-                        except urllib.error.HTTPError as exc:
-                            detail = exc.read(400).decode("utf-8", "replace").replace("\n", " ")
-                            report(f"http-{exc.code}", f"Admin log endpoint returned HTTP {exc.code}: {detail}")
-                        except Exception as exc:
-                            report("post-"+type(exc).__name__, f"log POST failed: {type(exc).__name__}: {exc}")
+                        # Drain the already-captured startup backlog immediately,
+                        # then return to the outer loop to pick up newly appended data.
+                        while not Path("runtime/umn-log-relay-stop.flag").exists():
+                            size = path.stat().st_size
+                            offset = offsets.get(str(path), 0)
+                            if size < offset:
+                                offset = 0
+                            if offset >= size:
+                                break
+                            with path.open("rb") as handle:
+                                handle.seek(offset)
+                                chunk = handle.read(12000)
+                            if not chunk:
+                                break
+                            payload = json.dumps({
+                                "instance_id": instance,
+                                "repository_id": repository_id,
+                                "run_id": run_id,
+                                "source": source,
+                                "text": chunk.decode("utf-8", "replace")
+                            }).encode("utf-8")
+                            req = urllib.request.Request(
+                                f"http://{admin_ip}:8787/api/v1/logs",
+                                data=payload,
+                                headers={"Content-Type": "application/json"},
+                                method="POST"
+                            )
+                            try:
+                                with urllib.request.urlopen(req, timeout=5) as response:
+                                    if response.status in (200, 201):
+                                        offsets[str(path)] = offset + len(chunk)
+                                        connected_marker.touch()
+                                    else:
+                                        break
+                            except urllib.error.HTTPError as exc:
+                                detail = exc.read(400).decode("utf-8", "replace").replace("\n", " ")
+                                report(f"http-{exc.code}", f"Admin log endpoint returned HTTP {exc.code}: {detail}")
+                                break
+                            except Exception as exc:
+                                report("post-"+type(exc).__name__, f"log POST failed: {type(exc).__name__}: {exc}")
+                                break
                     except Exception as exc:
                         report("read-"+type(exc).__name__, f"could not read {path}: {type(exc).__name__}: {exc}")
             time.sleep(1)
