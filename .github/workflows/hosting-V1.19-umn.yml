@@ -102,10 +102,10 @@ jobs:
         DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
         CONFIGURED=false
         ATTEMPT=0
+        MAX_ATTEMPTS=60
         LAST_DISCOVERY_REPORT=0
-        # The Admin Node may publish/update this document after this runner starts.
-        # Retry indefinitely with a unique cache-buster so a cached 404/stale JSON
-        # cannot pin the runner to the previous discovery document.
+        # Admin publishes this public, non-secret document at the start of each
+        # Admin session. Retry briefly for publication/cache propagation, never forever.
         while [ "$CONFIGURED" != "true" ]; do
           ATTEMPT=$((ATTEMPT+1))
           if curl -fsS --connect-timeout 5 --max-time 10 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
@@ -139,15 +139,20 @@ jobs:
                   echo "configured=true"
                 } >> "$GITHUB_OUTPUT"
                 CONFIGURED=true
-                echo "UMN Tailscale federation configuration loaded from the central public discovery document."
+                echo "[UMN] Central discovery JSON validated; Tailscale federation configuration loaded."
                 break
               fi
             fi
           fi
           NOW="$(date +%s)"
           if [ $((NOW - LAST_DISCOVERY_REPORT)) -ge 15 ]; then
-            echo "[UMN] Waiting for a valid central discovery JSON (attempt $ATTEMPT); retrying automatically."
+            echo "[UMN] Waiting for Admin to publish a valid central discovery JSON (attempt $ATTEMPT/$MAX_ATTEMPTS)."
             LAST_DISCOVERY_REPORT="$NOW"
+          fi
+          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error::Central discovery JSON is missing or invalid after 120 seconds."
+            echo "::error::Start/restart the UMN Admin Node and check its 'Publish central Minecraft Hosting discovery document' step."
+            exit 1
           fi
           sleep 2
         done
@@ -581,15 +586,20 @@ jobs:
               STATUS_CODE="$(curl -sS --connect-timeout 4 --max-time 8 -o /tmp/umn-registration-status.json -w "%{http_code}" -G --data-urlencode "instance_id=$UMN_INSTANCE_ID" --data-urlencode "repository_id=$UMN_REPOSITORY_ID" --data-urlencode "account_id=$UMN_ACCOUNT_ID" --data-urlencode "run_id=$GITHUB_RUN_ID" --data-urlencode "run_attempt=$GITHUB_RUN_ATTEMPT" "http://$ADMIN_IP:8787/api/v1/registration/status" 2>/dev/null || true)"
               if [ "$STATUS_CODE" = "200" ]; then
                 cp /tmp/umn-registration-status.json /tmp/umn-register-response.json
-                echo "[UMN] Existing runner identity confirmed by the official registry."
+                REGISTRATION_RESULT="already-registered"
+                echo "[UMN] CENTRAL REGISTRY CONFIRMED: this Minecraft Hosting instance is ALREADY REGISTERED."
+                echo "[UMN] REGISTRATION SKIPPED: reusing the existing central registry record; no duplicate registration request will be sent."
               elif [ "$STATUS_CODE" = "404" ]; then
+                REGISTRATION_RESULT="new-registration"
+                echo "[UMN] CENTRAL REGISTRY: this Minecraft Hosting instance is NOT REGISTERED."
+                echo "[UMN] REGISTRATION STARTED: sending a new registration request to the central Admin Node..."
                 if ! curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
-                      echo "[UMN] Admin is not accepting registration; startup remains blocked."
+                  echo "[UMN] Admin is not accepting registration; startup remains blocked."
                   touch runtime/umn-policy-poll-failed
                   sleep 1
                   continue
                 fi
-                echo "[UMN] New runner identity registered by the official registry."
+                echo "[UMN] REGISTRATION SUCCESSFUL: the central Admin Node accepted this new instance."
               else
                 echo "[UMN] Could not verify official registration state (HTTP ${STATUS_CODE:-none}); startup remains blocked."
                 touch runtime/umn-policy-poll-failed
@@ -705,7 +715,11 @@ jobs:
         for attempt in $(seq 1 25); do
           if [ -f runtime/umn-registered ] && [ -f runtime/umn-policy-verified ]; then
             echo "============================================================"
-            echo "[UMN] REGISTRATION COMPLETED SUCCESSFULLY"
+            if [ "${REGISTRATION_RESULT:-already-registered}" = "new-registration" ]; then
+              echo "[UMN] REGISTRATION COMPLETED SUCCESSFULLY — new instance saved in the central registry."
+            else
+              echo "[UMN] CENTRAL REGISTRY CONFIRMATION SUCCESSFUL — existing registration reused; registration process was skipped."
+            fi
             echo "[UMN] Instance: $UMN_INSTANCE_ID"
             if [ -f /tmp/umn-register-response.json ]; then
               UMN_DNS_NAME="$(python3 -c 'import json; print(json.load(open("/tmp/umn-register-response.json"))["dns_name"])' 2>/dev/null || true)"
@@ -2476,7 +2490,7 @@ jobs:
         # Preserve Git metadata, the complete .github folder, README files and LICENSE files.
         for item in list(root.iterdir()):
             upper = item.name.upper()
-            if item.name in ('.git', '.github'):
+            if item.name in ('.git', '.github', 'umn-gateway.json'):
                 continue
             if upper.startswith('README') or upper == 'LICENSE' or upper.startswith('LICENSE.'):
                 continue
