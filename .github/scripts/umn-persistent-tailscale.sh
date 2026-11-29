@@ -33,7 +33,7 @@ PY
   sudo install -d -m 0700 /var/lib/tailscale
   sudo install -m 0600 runtime/tailscaled.state.restored "$STATE_PATH"
   sudo systemctl start tailscaled
-  sudo tailscale set --operator="$USER" --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false
+  sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false
   echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
 elif [ "$RESTORE_CODE" = "404" ]; then
   echo "[UMN] No previous persistent device state exists; creating the first non-ephemeral identity."
