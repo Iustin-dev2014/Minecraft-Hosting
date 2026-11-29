@@ -601,7 +601,7 @@ jobs:
                 REGISTRATION_RESULT="already-registered"
                 echo "[UMN] CENTRAL REGISTRY CONFIRMED: this Minecraft Hosting instance is ALREADY REGISTERED."
                 echo "[UMN] REGISTRATION SKIPPED: reusing the existing central registry record; no duplicate registration request will be sent."
-              elif [ "$STATUS_CODE" = "404" ] || [ "$STATUS_CONFIRMED" = "false" ]; then
+              elif [ "$STATUS_CODE" = "404" ] || { [ "$STATUS_CODE" = "200" ] && [ "$STATUS_CONFIRMED" = "false" ]; }; then
                 REGISTRATION_RESULT="new-registration"
                 echo "[UMN] CENTRAL REGISTRY: this Minecraft Hosting instance is NOT REGISTERED."
                 echo "[UMN] REGISTRATION STARTED: sending a new registration request to the central Admin Node..."
