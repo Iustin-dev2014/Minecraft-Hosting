@@ -348,7 +348,9 @@ jobs:
                 # the runner alive long enough to receive one safe end_session.
                 # This exception never authorizes normal Minecraft operations.
                 if claims.get("registered") is not True and not (
-                    claims.get("resetted") is True and claims.get("unregistered") is True
+                    claims.get("registered") is False
+                    and claims.get("resetted") is True
+                    and claims.get("unregistered") is True
                 ):
                     raise RuntimeError("Admin did not confirm runner registration")
                 if require_fresh and (not isinstance(claims.get("exp"), int) or claims["exp"] <= int(__import__("time").time())):
@@ -369,7 +371,7 @@ jobs:
             fresh_token = str(response.get("policy_token", ""))
             claims = verify_policy(fresh_token, require_fresh=True)
             reset_policy = (
-                claims.get("registered") is not True
+                claims.get("registered") is False
                 and claims.get("resetted") is True
                 and claims.get("unregistered") is True
             )
@@ -773,7 +775,7 @@ jobs:
               [ -z "$UMN_DNS_NAME" ] || echo "[UMN] Private DNS: $UMN_DNS_NAME"
             fi
             echo "[UMN] Admin acknowledged this instance."
-            echo "[UMN] Continuing Minecraft startup in 2 seconds..."
+            echo "[UMN] Continuing hosting infrastructure setup in 2 seconds..."
             echo "============================================================"
             sleep 2
             exit 0
@@ -2353,7 +2355,7 @@ jobs:
         rm -f runtime/umn-log-relay-connected runtime/umn-log-relay-stop.flag
         nohup python3 runtime/umn-log-relay.py >> logs/umn-log-relay.log 2>&1 &
         echo $! > runtime/umn-log-relay.pid
-        echo "[UMN] Live log relay launched in the background after Minecraft READY."
+        echo "[UMN] Live log relay launched in the background after hosting infrastructure is ready."
         echo "[UMN] Replaying logs/umn-workflow.log from byte zero, then streaming all new process logs."
         echo "[UMN] Relay acknowledgement is asynchronous and cannot delay or fail Minecraft startup."
     - name: Hosting session
