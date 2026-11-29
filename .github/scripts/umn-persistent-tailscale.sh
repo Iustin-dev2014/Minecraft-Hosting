@@ -58,7 +58,6 @@ elif [ "$RESTORE_CODE" = "404" ]; then
   TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
   TS_OIDC_TOKEN="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$TS_OIDC_URL" | jq -er .value)"
   sudo systemctl start tailscaled
-  sudo tailscale set --operator="$USER" --accept-dns=false
   sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false
   unset TS_OIDC_TOKEN
   echo "[UMN] First persistent Tailscale device registration completed."
