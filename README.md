@@ -867,7 +867,7 @@ Then:
 Check that you are using:
 
 - Username: `owner`
-- The bootstrap password from the private `UMN_OWNER_PASSWORD` secret, or the custom password most recently set through DASHBIRD Reset password.
+- The custom password most recently set through DASHBIRD Reset password. If you have not set one, follow the private Admin Node's secure Owner credential delivery process.
 
 Make sure you are not using credentials from an older session.
 
