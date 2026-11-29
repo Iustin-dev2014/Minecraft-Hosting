@@ -2246,6 +2246,7 @@ jobs:
                 break
             time.sleep(1)
         PY
+        python3 -m py_compile runtime/umn-log-relay.py
         nohup python3 runtime/umn-log-relay.py >/tmp/umn-log-relay.log 2>&1 &
         echo $! > runtime/umn-log-relay.pid
         echo "UMN live log relay started for instance $UMN_INSTANCE_ID (run $GITHUB_RUN_ID)."
