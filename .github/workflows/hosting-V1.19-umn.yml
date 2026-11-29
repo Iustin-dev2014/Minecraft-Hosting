@@ -750,12 +750,25 @@ jobs:
         UMN_OWNER_PASSWORD: ${{ secrets.UMN_OWNER_PASSWORD }}
       run: |
         set -euo pipefail
-        ADMIN_IP="$(tailscale status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' | head -n 1)"
-        if [ -z "$ADMIN_IP" ]; then
-          echo "::error::Private Admin Node is unavailable; refusing to create or rotate Owner credentials."
-          exit 78
-        fi
-        CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-credentials.json -w '%{http_code}' "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID" || true)"
+        CODE=""
+        LAST_NOTICE=0
+        while true; do
+          ADMIN_IP="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' 2>/dev/null | head -n 1)"
+          if [ -n "$ADMIN_IP" ]; then
+            CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-credentials.json -w '%{http_code}' "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID" 2>/dev/null || true)"
+            if [ "$CODE" = "200" ] || [ "$CODE" = "404" ]; then
+              break
+            fi
+          else
+            CODE="000"
+          fi
+          NOW="$(date +%s)"
+          if [ $((NOW - LAST_NOTICE)) -ge 30 ]; then
+            echo "[UMN] Waiting for private Admin to restore Owner credentials (HTTP ${CODE:-none}); retrying automatically."
+            LAST_NOTICE="$NOW"
+          fi
+          sleep 5
+        done
         if [ "$CODE" = "200" ]; then
           python3 - <<'PY'
         import json
