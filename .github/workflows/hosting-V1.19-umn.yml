@@ -787,10 +787,8 @@ jobs:
         .venv/bin/pip install --upgrade pip
         .venv/bin/pip install flask psutil requests
 
-    - name: Restore Owner credentials from private Admin registry
+    - name: Restore Owner credentials from private Admin
       shell: bash
-      env:
-        UMN_OWNER_PASSWORD: ${{ secrets.UMN_OWNER_PASSWORD }}
       run: |
         set -euo pipefail
         mkdir -p logs runtime
@@ -801,7 +799,7 @@ jobs:
           ADMIN_IP="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' 2>/dev/null | head -n 1)"
           if [ -n "$ADMIN_IP" ]; then
             CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-credentials.json -w '%{http_code}' "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID" 2>/dev/null || true)"
-            if [ "$CODE" = "200" ] || [ "$CODE" = "404" ]; then
+            if [ "$CODE" = "200" ]; then
               break
             fi
           else
@@ -809,52 +807,23 @@ jobs:
           fi
           NOW="$(date +%s)"
           if [ $((NOW - LAST_NOTICE)) -ge 30 ]; then
-            echo "[UMN] Waiting for private Admin to restore Owner credentials (HTTP ${CODE:-none}); retrying automatically."
+            echo "[UMN] Waiting for private Admin to provide the automatically provisioned Owner credential record (HTTP ${CODE:-none}); retrying."
             LAST_NOTICE="$NOW"
           fi
           sleep 5
         done
-        if [ "$CODE" = "200" ]; then
-          python3 - <<'PY'
-        import json
+        python3 - <<'PY'
+        import json, re
         from pathlib import Path
-        data=json.load(open("/tmp/umn-credentials.json", encoding="utf-8"))
+        data=json.loads(Path("/tmp/umn-credentials.json").read_text(encoding="utf-8"))
         users=data.get("users")
-        if not isinstance(users, dict) or "owner" not in users:
-            raise SystemExit("Private Admin credential record is invalid; refusing startup.")
-        Path("runtime/users.json").write_text(json.dumps(users, indent=2)+chr(10), encoding="utf-8")
+        owner=users.get("owner") if isinstance(users,dict) else None
+        if (not isinstance(owner,dict) or owner.get("role")!="Owner"
+            or not re.fullmatch(r"[a-f0-9]{32}\\$[a-f0-9]{64}",str(owner.get("password","")))):
+            raise SystemExit("Private Admin returned an invalid Owner credential record; refusing startup.")
+        Path("runtime/users.json").write_text(json.dumps(users,indent=2)+chr(10),encoding="utf-8")
         PY
-          echo "Owner credentials restored from the private Admin registry."
-        elif [ "$CODE" = "404" ]; then
-          if [ ! -s runtime/users.json ]; then
-            if [ -z "${UMN_OWNER_PASSWORD:-}" ]; then
-              echo "::error::No existing Owner credential hash was found. Set the private Actions secret UMN_OWNER_PASSWORD for one-time bootstrap; plaintext passwords are never printed to public workflow logs."
-              exit 78
-            fi
-            OWNER_PASSWORD="$UMN_OWNER_PASSWORD" python3 - <<'PY'
-        import hashlib, json, os, secrets
-        from pathlib import Path
-        password=os.environ["OWNER_PASSWORD"]
-        salt=secrets.token_hex(16)
-        digest=hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 260000).hex()
-        Path("runtime/users.json").write_text(json.dumps({"owner":{"password":salt+"$"+digest,"role":"Owner"}}, indent=2)+chr(10), encoding="utf-8")
-        PY
-            echo "::notice::Owner credential initialized from the private UMN_OWNER_PASSWORD secret and saved to the private Admin registry."
-          fi
-          ADMIN_IP="$ADMIN_IP" UMN_INSTANCE_ID="$UMN_INSTANCE_ID" python3 - <<'PY'
-        import json, os, urllib.request
-        from pathlib import Path
-        payload=json.dumps({"instance_id":os.environ["UMN_INSTANCE_ID"],"users":json.loads(Path("runtime/users.json").read_text())}).encode()
-        req=urllib.request.Request(f"http://{os.environ['ADMIN_IP']}:8787/api/v1/credentials",data=payload,headers={"Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=15) as response:
-            print(response.read().decode())
-        PY
-          echo "Existing Owner credentials migrated into private Admin storage."
-        else
-          echo "::error::Private Admin credential registry returned HTTP ${CODE:-none}; refusing startup."
-          exit 78
-        fi
-
+        echo "[UMN] Owner credentials restored from private Admin. No repository secret or fork-specific variable is required."
     - name: Install and start automatic Minecraft TCP tunnel (Bore)
       shell: bash
       run: |
