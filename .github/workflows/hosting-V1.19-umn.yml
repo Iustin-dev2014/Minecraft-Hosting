@@ -959,7 +959,7 @@ jobs:
             except Exception:
                 return False
         if not USERS.exists():
-            write_json(USERS, {'owner': {'password': hash_password(os.environ['OWNER_PASSWORD']), 'role': 'Owner'}})
+            raise RuntimeError('Private Admin Owner credentials were not restored before application startup; no repository secret or environment variable is required.')
         cfg = read_json(CONFIG, {'installed': False, 'type': '', 'version': '', 'loader_version': '', 'memory': '4G', 'max_players': 20})
 
         def safe_path(relative):
