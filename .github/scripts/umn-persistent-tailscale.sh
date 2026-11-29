@@ -2,6 +2,19 @@
 set -euo pipefail
 mkdir -p logs runtime .github
 STATE_PATH="/var/lib/tailscale/tailscaled.state"
+if [ -f .github/umn-tailscale-device.json ]; then
+  python3 - "$UMN_INSTANCE_ID" <<'PY'
+import json, sys
+from pathlib import Path
+record=json.loads(Path(".github/umn-tailscale-device.json").read_text())
+if record.get("schema_version") != 1 or record.get("instance_id") != sys.argv[1]:
+    raise SystemExit("Saved UMN Tailscale device metadata does not match this repository instance.")
+if record.get("tag") != "tag:umn-instance" or record.get("identity") != "persistent-non-ephemeral":
+    raise SystemExit("Saved UMN Tailscale device metadata is invalid; refusing to create a replacement device.")
+if not record.get("device_id") or not record.get("tailscale_ip"):
+    raise SystemExit("Saved UMN Tailscale device identity is incomplete.")
+PY
+fi
 STATE_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 STATE_OIDC_TOKEN="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$STATE_OIDC_URL" | jq -er .value)"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out runtime/umn-state-session.key >/dev/null 2>&1
@@ -36,6 +49,10 @@ PY
   sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false
   echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
 elif [ "$RESTORE_CODE" = "404" ]; then
+  if [ -f .github/umn-tailscale-device.json ]; then
+    echo "::error::Repository metadata identifies an existing Tailscale device, but Admin has no encrypted state. Refusing to register a duplicate device."
+    exit 1
+  fi
   echo "[UMN] No previous persistent device state exists; creating the first non-ephemeral identity."
   curl -fsSL https://tailscale.com/install.sh | sh
   TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
@@ -81,7 +98,12 @@ record={
 }
 if not record["device_id"]:
   raise SystemExit("Tailscale did not report a stable device ID.")
-Path(".github/umn-tailscale-device.json").write_text(json.dumps(record,indent=2)+"\n")
+metadata_path=Path(".github/umn-tailscale-device.json")
+if metadata_path.exists():
+  previous=json.loads(metadata_path.read_text())
+  if previous.get("device_id") != record["device_id"] or previous.get("tailscale_ip") != record["tailscale_ip"]:
+    raise SystemExit("Restored Tailscale identity does not match the repository device record; refusing a replacement device.")
+metadata_path.write_text(json.dumps(record,indent=2)+"\n")
 print("UMN persistent device metadata updated (no private state or keys included).")
 PY
 echo "UMN_STATE_BOOTSTRAP_URL=$UMN_STATE_BOOTSTRAP_URL" >> "$GITHUB_ENV"
