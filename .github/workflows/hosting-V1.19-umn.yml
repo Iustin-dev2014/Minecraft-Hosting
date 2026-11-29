@@ -2186,7 +2186,7 @@ jobs:
         echo "DASHBOARD URL: $URL"
         echo "OWNER PASSWORD: retained in the private Admin credential registry; never printed to public workflow logs."
         echo "MINECRAFT JAVA SERVER ADDRESS: $MINECRAFT_ADDRESS"
-    - name: Start Minecraft server and verify readiness
+    - name: Prepare hosting session without starting Minecraft
       shell: bash
       run: |
         set -euo pipefail
@@ -2196,49 +2196,13 @@ jobs:
         export UMN_SESSION_END_EPOCH="$END"
         echo "UMN_SESSION_END_EPOCH=$END" >> "$GITHUB_ENV"
         echo "[UMN] Admin registration, Java/Python setup, application, dashboard and Cloudflare Quick Tunnel are ready."
-        echo "[UMN] Starting the Minecraft server before launching the live log relay."
-        echo "[UMN] DASHBIRD START requested: asking the local Minecraft controller to start the server."
-        START_RESPONSE="$(curl -sS --connect-timeout 3 --max-time 10 -X POST "http://127.0.0.1:8080/api/umn-control" \
-          -H "Content-Type: application/json" \
-          -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
-          -d '{"action":"start"}')"
-        echo "[UMN] Minecraft start response: $START_RESPONSE"
-        START_OK="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; print("true" if json.load(sys.stdin).get("ok") else "false")' 2>/dev/null || echo false)"
-        if [ "$START_OK" != "true" ]; then
-          START_ERROR="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("result") or d.get("error") or "Invalid response")' 2>/dev/null || echo "Local Minecraft controller did not return valid JSON")"
-          echo "::error::DASHBIRD START failed at the Minecraft controller: $START_ERROR"
-          exit 1
-        fi
+        echo "[UMN] Minecraft server startup is intentionally deferred."
+        echo "[UMN] The server remains STOPPED until the user presses START in DASHBIRD or the Minecraft dashboard."
+        echo "[UMN] The runner agent is active and will deliver an explicit START command to the local controller."
+        echo "[UMN] Hosting infrastructure session is active for up to $SESSION_MINUTES minutes."
+        echo "[UMN] No Minecraft process is launched by this workflow step."
 
-        echo "[UMN] GitHub workflow accepted the request; waiting for Minecraft server readiness."
-        READY=0
-        for attempt in $(seq 1 120); do
-          STATUS_RESPONSE="$(curl -sS --connect-timeout 2 --max-time 4 -X POST "http://127.0.0.1:8080/api/umn-control" \
-            -H "Content-Type: application/json" \
-            -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
-            -d '{"action":"status"}' 2>/dev/null || true)"
-          SERVER_STATE="$(printf '%s' "$STATUS_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result","unknown"))' 2>/dev/null || echo unknown)"
-          if [ "$SERVER_STATE" = "ready" ]; then
-            READY=1
-            echo "✓ MINECRAFT SERVER READY: $UMN_INSTANCE_ID"
-            break
-          fi
-          if [ "$SERVER_STATE" = "stopped" ]; then
-            echo "::error::Minecraft server process exited before becoming ready. Check logs/minecraft.log."
-            tail -n 80 logs/minecraft.log 2>/dev/null || true
-            exit 1
-          fi
-          echo "[UMN] Minecraft server state: $SERVER_STATE (attempt $attempt/120)."
-          sleep 3
-        done
-        if [ "$READY" -ne 1 ]; then
-          echo "::error::Minecraft did not report READY within 6 minutes. Check logs/minecraft.log and the instance configuration."
-          tail -n 120 logs/minecraft.log 2>/dev/null || true
-          exit 1
-        fi
-        echo "Session active for $SESSION_MINUTES minutes."
-
-    - name: Start UMN live log relay after Minecraft is ready
+    - name: Start UMN live log relay after hosting infrastructure is ready
       if: ${{ always() && steps.umn-tailscale-config.outputs.configured == 'true' }}
       continue-on-error: true
       shell: bash
@@ -2379,7 +2343,7 @@ jobs:
           echo "::error::Minecraft session end time was not preserved by the startup step."
           exit 1
         fi
-        echo "[UMN] Minecraft is READY; live log relay is running and the hosting session is active."
+        echo "[UMN] Hosting infrastructure and live log relay are active; Minecraft stays stopped until an explicit START command."
         while [ "$(date +%s)" -lt "$END" ]; do
           if [ -f runtime/umn-access-denied.flag ] || [ -f runtime/umn-security-violation.flag ]; then
             echo "::error::ACCESS DENIED / SECURITY VIOLATION: Master Admin policy rejected this runner."
