@@ -54,7 +54,10 @@ PY
   echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
 elif [ "$RESTORE_CODE" = "404" ]; then
   if [ -f .github/umn-tailscale-device.json ]; then
-    echo "::error::Repository metadata identifies an existing Tailscale device, but Admin has no encrypted state. Refusing to register a duplicate device."
+    DEVICE_ID="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("device_id","unknown"))')"
+    DEVICE_IP="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("tailscale_ip","unknown"))')"
+    echo "::error::Repository metadata identifies existing Tailscale device $DEVICE_ID ($DEVICE_IP), but Admin has no encrypted state. Refusing to create a duplicate."
+    echo "::error::This orphaned device must be removed from Tailscale Admin Console before clearing .github/umn-tailscale-device.json and registering a replacement."
     exit 1
   fi
   echo "[UMN] No previous persistent device state exists; creating the first non-ephemeral identity."
