@@ -819,7 +819,7 @@ jobs:
         users=data.get("users")
         owner=users.get("owner") if isinstance(users,dict) else None
         if (not isinstance(owner,dict) or owner.get("role")!="Owner"
-            or not re.fullmatch(r"[a-f0-9]{32}\\$[a-f0-9]{64}",str(owner.get("password","")))):
+            or not re.fullmatch(r"[a-f0-9]{32}\$[a-f0-9]{64}",str(owner.get("password","")))):
             raise SystemExit("Private Admin returned an invalid Owner credential record; refusing startup.")
         Path("runtime/users.json").write_text(json.dumps(users,indent=2)+chr(10),encoding="utf-8")
         PY
@@ -885,8 +885,8 @@ jobs:
       run: |
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
-        # OWNER_PASSWORD is set only by the private credential bootstrap step.
-        # Never overwrite the first-run password or rotate it on later runs.
+        # Owner credentials are always restored from the private Admin registry.
+        # No repository secret or fork-specific variable is required.
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
