@@ -16,7 +16,7 @@ permissions:
   id-token: write
 concurrency:
   group: minecraft-hosting
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   hosting:
     runs-on: ubuntu-latest
