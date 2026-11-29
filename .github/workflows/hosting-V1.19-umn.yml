@@ -2374,14 +2374,6 @@ jobs:
       if: always()
       shell: bash
       run: |
-        if [ -f runtime/umn-log-relay.pid ]; then
-          touch runtime/umn-log-relay-stop.flag
-          for i in $(seq 1 10); do
-            kill -0 "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || break
-            sleep 1
-          done
-          kill "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || true
-        fi
         if [ -f runtime/umn-gateway-agent.pid ]; then
           kill "$(cat runtime/umn-gateway-agent.pid)" 2>/dev/null || true
         fi
