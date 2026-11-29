@@ -2351,7 +2351,7 @@ jobs:
         echo $! > runtime/umn-log-relay.pid
         echo "[UMN] Live log relay launched in the background after Minecraft READY."
         echo "[UMN] Replaying logs/umn-workflow.log from byte zero, then streaming all new process logs."
-        echo "[UMN] Relay acknowledgement is asynchronous and cannot delay or fail Minecraft startup.
+        echo "[UMN] Relay acknowledgement is asynchronous and cannot delay or fail Minecraft startup."
     - name: Hosting session
       shell: bash
       run: |
