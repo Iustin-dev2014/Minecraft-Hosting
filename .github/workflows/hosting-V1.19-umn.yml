@@ -102,7 +102,7 @@ jobs:
         DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
         CONFIGURED=false
         ATTEMPT=0
-        MAX_ATTEMPTS=30
+        MAX_ATTEMPTS=120
         LAST_DISCOVERY_REPORT=0
         # Admin publishes this public, non-secret document at the start of each
         # Admin session. Retry briefly for publication/cache propagation, never forever.
@@ -116,6 +116,7 @@ jobs:
         client_id = config.get("client_id", "")
         audience = config.get("audience", "")
         public_key = data.get("policy_public_key", "")
+        bootstrap = data.get("bootstrap", {}).get("url", "")
         if not isinstance(client_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", client_id):
             raise SystemExit(1)
         if not isinstance(audience, str) or audience != f"api.tailscale.com/{client_id}":
@@ -124,18 +125,23 @@ jobs:
             raise SystemExit(1)
         print(client_id)
         print(audience)
+        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", bootstrap):
+            raise SystemExit(1)
         print(base64.b64encode(public_key.encode()).decode())
+        print(bootstrap)
         PY
             )"; then
               CLIENT_ID="$(printf '%s\n' "$TS_VALUES" | sed -n '1p')"
               AUDIENCE="$(printf '%s\n' "$TS_VALUES" | sed -n '2p')"
               POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
-              if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ]; then
+              BOOTSTRAP_URL="$(echo "$TS_VALUES" | sed -n 4p)"
+              if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
                 printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
                 chmod 644 runtime/umn-policy-public.pem
                 {
                   echo "client_id=$CLIENT_ID"
                   echo "audience=$AUDIENCE"
+                  echo "bootstrap_url=$BOOTSTRAP_URL"
                   echo "configured=true"
                 } >> "$GITHUB_OUTPUT"
                 CONFIGURED=true
@@ -158,14 +164,15 @@ jobs:
         done
         echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
 
-    - name: UMN - Connect this instance to the private Tailscale network
+    - name: UMN - Restore or create the persistent Tailscale device identity
+      id: umn-tailscale-device
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
-      uses: tailscale/github-action@v4
-      with:
-        oauth-client-id: ${{ steps.umn-tailscale-config.outputs.client_id }}
-        audience: ${{ steps.umn-tailscale-config.outputs.audience }}
-        tags: tag:umn-instance
-        version: latest
+      shell: bash
+      env:
+        TS_CLIENT_ID: ${{ steps.umn-tailscale-config.outputs.client_id }}
+        TS_AUDIENCE: ${{ steps.umn-tailscale-config.outputs.audience }}
+        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+      run: bash .github/scripts/umn-persistent-tailscale.sh
     - name: Verify previously persisted signed Admin policy cache
       shell: bash
       run: |
@@ -2433,6 +2440,12 @@ jobs:
         fi
         pkill -f 'cloudflared tunnel' 2>/dev/null || true
         pkill -f 'python app.py' 2>/dev/null || true
+    - name: UMN - Save encrypted persistent Tailscale device state
+      if: always() && steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      env:
+        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+      run: bash .github/scripts/umn-save-tailscale-state.sh
     - name: Sync or purge private Owner credentials
       if: always()
       shell: bash
@@ -2531,6 +2544,7 @@ jobs:
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
+        [ ! -f .github/umn-tailscale-device.json ] || git add -f .github/umn-tailscale-device.json
         if ! git diff --cached --quiet; then
           git commit -m "Save Minecraft hosting session data"
           PUSH_SUCCEEDED=0
