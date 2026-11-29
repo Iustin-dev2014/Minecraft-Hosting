@@ -49,6 +49,7 @@ jobs:
       run: |
         set -euo pipefail
         mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         UMN_ACCOUNT_LOGIN="${UMN_ACCOUNT_LOGIN:-$GITHUB_REPOSITORY_OWNER}"
         UMN_ACTOR_LOGIN="${UMN_ACTOR_LOGIN:-$GITHUB_ACTOR}"
         UMN_ACTOR_ID="${UMN_ACTOR_ID:-$GITHUB_ACTOR_ID}"
@@ -91,29 +92,13 @@ jobs:
         echo "Java                 : $UMN_JAVA_VERSION"
         echo "============================================================"
 
-    - name: Setup Java
-      uses: actions/setup-java@v4
-      with:
-        distribution: temurin
-        java-version: ${{ inputs.java_version }}
-    - name: Setup Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y curl wget jq unzip zip git gnupg
-        python -m venv .venv
-        .venv/bin/pip install --upgrade pip
-        .venv/bin/pip install flask psutil requests
-
     - name: UMN - Load centrally published Tailscale OIDC configuration
       id: umn-tailscale-config
       shell: bash
       run: |
         set -euo pipefail
-        mkdir -p runtime
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
         CONFIGURED=false
         ATTEMPT=0
@@ -180,7 +165,8 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        mkdir -p runtime
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         CACHE="runtime/.umn-policy.jwt"
         if [ ! -s "$CACHE" ]; then
           if git log -1 --format=%H -- "$CACHE" | grep -q .; then
@@ -227,7 +213,8 @@ jobs:
     - name: Generate local UMN control token before starting runner agent
       shell: bash
       run: |
-        mkdir -p runtime
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         if [ ! -s runtime/umn-local-control-token ]; then
           python3 -c 'import secrets; print(secrets.token_hex(32))' > runtime/umn-local-control-token
         fi
@@ -240,6 +227,8 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         rm -f runtime/umn-registered runtime/umn-stop.flag runtime/umn-policy-verified runtime/umn-policy-poll-failed runtime/umn-admin-offline.flag runtime/umn-admin-offline-was-online
         # Never clear a security-violation marker here: a tamper event requires explicit investigation.
         # Grant the GitHub Actions runner user permission to change local Tailscale preferences.
@@ -756,12 +745,162 @@ jobs:
         echo "::error::UMN policy agent stopped unexpectedly; startup remains blocked."
         exit 78
 
+    - name: Start UMN live log relay after Admin registration
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
+        cat > runtime/umn-log-relay.py <<'PY'
+        import json
+        import subprocess
+        import time
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+        instance = __import__("os").environ.get("UMN_INSTANCE_ID", "")
+        repository_id = __import__("os").environ.get("UMN_REPOSITORY_ID", "")
+        run_id = __import__("os").environ.get("GITHUB_RUN_ID", "")
+        if not (instance and repository_id.isdigit() and run_id.isdigit()):
+            raise SystemExit("UMN live log relay: runner identity is incomplete.")
+
+        sources = [
+            ("agent", Path("logs/umn-agent.log")),
+            ("dashboard", Path("logs/dashboard.log")),
+            ("tunnel", Path("logs/cloudflared.log")),
+            ("minecraft", Path("logs/minecraft.log")),
+            ("minecraft", Path("server-data/logs/latest.log")),
+            ("minecraft", Path("logs/latest.log")),
+            ("workflow", Path("logs/umn-workflow.log")),
+            ("relay", Path("logs/umn-log-relay.log")),
+        ]
+        offsets = {}
+        cached_admin_ip = ""
+        admin_checked_at = 0.0
+        last_report = {}
+
+        def report(key, message):
+            now = time.time()
+            if now - last_report.get(key, 0) < 15:
+                return
+            last_report[key] = now
+            line = f"[UMN relay] {message}"
+            print(line, flush=True)
+
+        def get_admin_ip():
+            global cached_admin_ip, admin_checked_at
+            if cached_admin_ip and time.time() - admin_checked_at < 10:
+                return cached_admin_ip
+            admin_checked_at = time.time()
+            try:
+                result = subprocess.run(
+                    ["tailscale", "status", "--json"], capture_output=True,
+                    text=True, timeout=5, check=True
+                )
+                peers = json.loads(result.stdout).get("Peer", {})
+                for peer in peers.values():
+                    if str(peer.get("HostName", "")).split(".")[0] == "umn-admin":
+                        addresses = peer.get("TailscaleIPs", [])
+                        if addresses:
+                            cached_admin_ip = str(addresses[0])
+                            return cached_admin_ip
+            except Exception as exc:
+                report("tailscale", f"could not discover Admin Tailscale peer: {type(exc).__name__}: {exc}")
+            cached_admin_ip = ""
+            report("admin-peer", "Admin peer is not visible yet; log delivery will retry.")
+            return ""
+
+        connected_marker = Path("runtime/umn-log-relay-connected")
+        while not Path("runtime/umn-log-relay-stop.flag").exists():
+            admin_ip = get_admin_ip()
+            if admin_ip:
+                for source, path in sources:
+                    try:
+                        if not path.is_file():
+                            continue
+                        size = path.stat().st_size
+                        offset = offsets.get(str(path), 0)
+                        if size < offset:
+                            offset = 0
+                        with path.open("rb") as handle:
+                            handle.seek(offset)
+                            chunk = handle.read(12000)
+                        if not chunk:
+                            continue
+                        payload = json.dumps({
+                            "instance_id": instance,
+                            "repository_id": repository_id,
+                            "run_id": run_id,
+                            "source": source,
+                            "text": chunk.decode("utf-8", "replace")
+                        }).encode("utf-8")
+                        req = urllib.request.Request(
+                            f"http://{admin_ip}:8787/api/v1/logs",
+                            data=payload,
+                            headers={"Content-Type": "application/json"},
+                            method="POST"
+                        )
+                        try:
+                            with urllib.request.urlopen(req, timeout=5) as response:
+                                if response.status in (200, 201):
+                                    offsets[str(path)] = offset + len(chunk)
+                                    connected_marker.touch()
+                        except urllib.error.HTTPError as exc:
+                            detail = exc.read(400).decode("utf-8", "replace").replace("\n", " ")
+                            report(f"http-{exc.code}", f"Admin log endpoint returned HTTP {exc.code}: {detail}")
+                        except Exception as exc:
+                            report("post-"+type(exc).__name__, f"log POST failed: {type(exc).__name__}: {exc}")
+                    except Exception as exc:
+                        report("read-"+type(exc).__name__, f"could not read {path}: {type(exc).__name__}: {exc}")
+            time.sleep(1)
+        # One final pass is performed by the normal loop before the stop flag is observed.
+        report("stopped", "log relay stopped cleanly.")
+        PY
+        python3 -m py_compile runtime/umn-log-relay.py
+        rm -f runtime/umn-log-relay-connected runtime/umn-log-relay-stop.flag
+        nohup python3 runtime/umn-log-relay.py >> logs/umn-log-relay.log 2>&1 &
+        echo $! > runtime/umn-log-relay.pid
+        echo "[UMN] Live log relay started immediately after verified Admin registration."
+        for attempt in $(seq 1 45); do
+          [ -f runtime/umn-log-relay-connected ] && break
+          sleep 1
+        done
+        if [ -f runtime/umn-log-relay-connected ]; then
+          echo "[UMN] LIVE LOG RELAY CONNECTED: Admin accepted the first log batch."
+        else
+          echo "::warning::Live log relay has not received an Admin acknowledgement yet; it remains active and will keep retrying. See logs/umn-log-relay.log."
+        fi
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java_version }}
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
+        sudo apt-get update
+        sudo apt-get install -y curl wget jq unzip zip git gnupg
+        python -m venv .venv
+        .venv/bin/pip install --upgrade pip
+        .venv/bin/pip install flask psutil requests
+
     - name: Restore Owner credentials from private Admin registry
       shell: bash
       env:
         UMN_OWNER_PASSWORD: ${{ secrets.UMN_OWNER_PASSWORD }}
       run: |
         set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         CODE=""
         LAST_NOTICE=0
         while true; do
@@ -827,6 +966,7 @@ jobs:
       run: |
         set -euo pipefail
         mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         BORE_VERSION="v0.6.0"
         BORE_URL="https://github.com/ekzhang/bore/releases/download/${BORE_VERSION}/bore-${BORE_VERSION}-x86_64-unknown-linux-musl.tar.gz"
         curl -fL --retry 3 --retry-delay 2 "$BORE_URL" -o /tmp/bore.tar.gz
@@ -872,17 +1012,25 @@ jobs:
         echo "The public port is temporary and changes on each workflow run."
         echo "============================================================"
     - name: Restore directories
+      shell: bash
       run: |
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         mkdir -p server-data backups logs runtime
     - name: Generate credentials
       shell: bash
       run: |
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         # OWNER_PASSWORD is set only by the private credential bootstrap step.
         # Never overwrite the first-run password or rotate it on later runs.
         echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
       run: |-
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         cat > app.py <<'PY'
         import os, re, io, json, time, uuid, shutil, zipfile, queue, shlex
         import hashlib, hmac, secrets, threading, subprocess, urllib.request, urllib.error, signal
@@ -998,7 +1146,9 @@ jobs:
         @app.before_request
         def csrf_guard():
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
-                if request.endpoint == 'login':
+                # The local runner controller is protected by its own high-entropy
+                # token and loopback-only check inside umn_control().
+                if request.endpoint in ('login', 'umn_control'):
                     return None
                 if not session.get('username'):
                     return (jsonify(error='Login required'), 401)
@@ -2114,6 +2264,8 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         .venv/bin/python -m py_compile app.py
         nohup .venv/bin/python app.py > logs/dashboard.log 2>&1 &
         echo $! > runtime/dashboard.pid
@@ -2129,6 +2281,9 @@ jobs:
     - name: Start Cloudflare Quick Tunnel
       shell: bash
       run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         curl -L --fail --retry 3 \
           https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
           -o cloudflared
@@ -2160,109 +2315,8 @@ jobs:
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         END=$(( $(date +%s) + SESSION_MINUTES * 60 ))
         export UMN_SESSION_END_EPOCH="$END"
-        cat > runtime/umn-log-relay.py <<'PY'
-        import json
-        import os
-        import subprocess
-        import time
-        import urllib.error
-        import urllib.request
-        from pathlib import Path
+        echo "[UMN] Live log relay is already running from the verified Admin startup stage."
 
-        instance = os.environ.get("UMN_INSTANCE_ID", "")
-        repository_id = os.environ.get("UMN_REPOSITORY_ID", "")
-        run_id = os.environ.get("GITHUB_RUN_ID", "")
-        end_epoch = int(os.environ.get("UMN_SESSION_END_EPOCH", "0") or 0)
-        if not (instance and repository_id.isdigit() and run_id.isdigit()):
-            raise SystemExit("UMN live log relay: runner identity is incomplete.")
-
-        sources = [
-            ("agent", Path("logs/umn-agent.log")),
-            ("dashboard", Path("logs/dashboard.log")),
-            ("tunnel", Path("logs/cloudflared.log")),
-            ("minecraft", Path("logs/minecraft.log")),
-            ("minecraft", Path("server-data/logs/latest.log")),
-            ("minecraft", Path("logs/latest.log")),
-            ("workflow", Path("logs/umn-workflow.log")),
-        ]
-        offsets = {}
-        cached_admin_ip = ""
-        admin_checked_at = 0.0
-
-        def get_admin_ip():
-            global cached_admin_ip, admin_checked_at
-            if cached_admin_ip and time.time() - admin_checked_at < 10:
-                return cached_admin_ip
-            admin_checked_at = time.time()
-            try:
-                result = subprocess.run(
-                    ["tailscale", "status", "--json"], capture_output=True,
-                    text=True, timeout=5, check=True
-                )
-                peers = json.loads(result.stdout).get("Peer", {})
-                for peer in peers.values():
-                    if str(peer.get("HostName", "")).split(".")[0] == "umn-admin":
-                        addresses = peer.get("TailscaleIPs", [])
-                        if addresses:
-                            cached_admin_ip = str(addresses[0])
-                            return cached_admin_ip
-            except Exception:
-                pass
-            cached_admin_ip = ""
-            return ""
-
-        while True:
-            stopping = (
-                (end_epoch and time.time() >= end_epoch)
-                or any(Path(p).exists() for p in (
-                    "runtime/shutdown.flag", "runtime/emergency.flag",
-                    "runtime/purge.flag", "runtime/umn-access-denied.flag",
-                    "runtime/umn-security-violation.flag"
-                ))
-            )
-            admin_ip = get_admin_ip()
-            if admin_ip:
-                for source, path in sources:
-                    try:
-                        if not path.is_file():
-                            continue
-                        size = path.stat().st_size
-                        offset = offsets.get(str(path), 0)
-                        if size < offset:
-                            offset = 0
-                        with path.open("rb") as handle:
-                            handle.seek(offset)
-                            chunk = handle.read(12000)
-                        if not chunk:
-                            continue
-                        payload = json.dumps({
-                            "instance_id": instance,
-                            "repository_id": repository_id,
-                            "run_id": run_id,
-                            "source": source,
-                            "text": chunk.decode("utf-8", "replace")
-                        }).encode("utf-8")
-                        request = urllib.request.Request(
-                            f"http://{admin_ip}:8787/api/v1/logs",
-                            data=payload,
-                            headers={"Content-Type": "application/json"},
-                            method="POST"
-                        )
-                        with urllib.request.urlopen(request, timeout=5) as response:
-                            if response.status in (200, 201):
-                                offsets[str(path)] = offset + len(chunk)
-                    except (OSError, TimeoutError, urllib.error.URLError):
-                        continue
-                    except Exception:
-                        continue
-            if stopping:
-                break
-            time.sleep(1)
-        PY
-        python3 -m py_compile runtime/umn-log-relay.py
-        nohup python3 runtime/umn-log-relay.py >/tmp/umn-log-relay.log 2>&1 &
-        echo $! > runtime/umn-log-relay.pid
-        echo "UMN live log relay started for instance $UMN_INSTANCE_ID (run $GITHUB_RUN_ID)."
 
         echo "[UMN] DASHBIRD START requested: asking the local Minecraft controller to start the server."
         START_RESPONSE="$(curl -sS --connect-timeout 3 --max-time 10 -X POST "http://127.0.0.1:8080/api/umn-control" \
@@ -2321,6 +2375,11 @@ jobs:
       shell: bash
       run: |
         if [ -f runtime/umn-log-relay.pid ]; then
+          touch runtime/umn-log-relay-stop.flag
+          for i in $(seq 1 10); do
+            kill -0 "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || break
+            sleep 1
+          done
           kill "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || true
         fi
         if [ -f runtime/umn-gateway-agent.pid ]; then
@@ -2468,3 +2527,15 @@ jobs:
           logs/
         retention-days: 7
         if-no-files-found: ignore
+    - name: Stop UMN live log relay
+      if: always()
+      shell: bash
+      run: |
+        if [ -f runtime/umn-log-relay.pid ]; then
+          touch runtime/umn-log-relay-stop.flag
+          for i in $(seq 1 10); do
+            kill -0 "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || true
+        fi
