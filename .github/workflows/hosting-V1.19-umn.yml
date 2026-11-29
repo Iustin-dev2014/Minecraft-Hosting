@@ -2386,6 +2386,15 @@ jobs:
       run: |
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
+        # Always ask the local controller for a graceful server/session stop
+        # before terminating its supporting processes, including on workflow cancellation.
+        if [ -n "${UMN_LOCAL_CONTROL_TOKEN:-}" ]; then
+          curl -sS --connect-timeout 2 --max-time 75 -X POST "http://127.0.0.1:8080/api/umn-control" \
+            -H "Content-Type: application/json" \
+            -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+            -d '{"action":"end_session"}' >/tmp/umn-cleanup-stop.json 2>/dev/null || true
+          echo "[UMN] Local controller received the final graceful end_session request."
+        fi
         if [ -f runtime/umn-gateway-agent.pid ]; then
           kill "$(cat runtime/umn-gateway-agent.pid)" 2>/dev/null || true
         fi
