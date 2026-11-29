@@ -713,7 +713,7 @@ jobs:
             fi
           fi
           if [ -n "$ADMIN_IP" ]; then
-            rm -f runtime/.umn-peer-wait-notice runtime/.umn-heartbeat-outage-notice
+            rm -f runtime/.umn-peer-wait-notice
           fi
           if [ -z "$ADMIN_IP" ]; then
             touch runtime/umn-policy-poll-failed
