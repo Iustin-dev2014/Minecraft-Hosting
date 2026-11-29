@@ -2576,7 +2576,7 @@ jobs:
         [ ! -f runtime/server.json ] || git add -f runtime/server.json
         [ ! -f runtime/umn-registration.json ] || git add -f runtime/umn-registration.json
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
-        [ ! -f .github/umn-tailscale-device.json ] || git add -f .github/umn-tailscale-device.json
+        # Stable Tailscale metadata is committed only by the dedicated step after encrypted state save succeeds.
         if ! git diff --cached --quiet; then
           git commit -m "Save Minecraft hosting session data"
           PUSH_SUCCEEDED=0
