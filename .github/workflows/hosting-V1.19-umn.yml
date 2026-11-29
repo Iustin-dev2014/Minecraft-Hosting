@@ -579,7 +579,12 @@ jobs:
             if [ -f runtime/server.pid ]; then
               SERVER_PID="$(cat runtime/server.pid 2>/dev/null)"
               if [[ "$SERVER_PID" =~ ^[0-9]+$ ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
-                STATUS="online"
+                CONTROL_STATE="$(curl -sS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:8080/api/umn-control" -H "Content-Type: application/json" -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" -d '{"action":"status"}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result","starting"))' 2>/dev/null || echo starting)"
+                if [ "$CONTROL_STATE" = "ready" ]; then
+                  STATUS="online"
+                else
+                  STATUS="starting"
+                fi
               fi
             fi
             PAYLOAD="$(make_payload "$TAILSCALE_IP" "$STATUS")"
@@ -2088,7 +2093,13 @@ jobs:
                     ok, message = start_server()
                     return jsonify(ok=ok, result=message)
                 if action == 'status':
-                    return jsonify(ok=True, result='running' if running() else 'stopped')
+                    if server_ready():
+                        state = 'ready'
+                    elif running():
+                        state = 'starting'
+                    else:
+                        state = 'stopped'
+                    return jsonify(ok=True, result=state)
                 if action == 'console':
                     send_command(str(data.get('command', '')))
                     return jsonify(ok=True, result='Console command sent')
@@ -2102,6 +2113,8 @@ jobs:
     - name: Start dashboard
       shell: bash
       run: |
+        set -euo pipefail
+        .venv/bin/python -m py_compile app.py
         nohup .venv/bin/python app.py > logs/dashboard.log 2>&1 &
         echo $! > runtime/dashboard.pid
         for i in $(seq 1 60); do
@@ -2250,6 +2263,46 @@ jobs:
         nohup python3 runtime/umn-log-relay.py >/tmp/umn-log-relay.log 2>&1 &
         echo $! > runtime/umn-log-relay.pid
         echo "UMN live log relay started for instance $UMN_INSTANCE_ID (run $GITHUB_RUN_ID)."
+
+        echo "[UMN] DASHBIRD START requested: asking the local Minecraft controller to start the server."
+        START_RESPONSE="$(curl -sS --connect-timeout 3 --max-time 10 -X POST "http://127.0.0.1:8080/api/umn-control" \
+          -H "Content-Type: application/json" \
+          -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+          -d '{"action":"start"}')"
+        echo "[UMN] Minecraft start response: $START_RESPONSE"
+        START_OK="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; print("true" if json.load(sys.stdin).get("ok") else "false")' 2>/dev/null || echo false)"
+        if [ "$START_OK" != "true" ]; then
+          START_ERROR="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result") or json.load(sys.stdin).get("error") or "Invalid response")' 2>/dev/null || echo "Local Minecraft controller did not return valid JSON")"
+          echo "::error::DASHBIRD START failed at the Minecraft controller: $START_ERROR"
+          exit 1
+        fi
+
+        echo "[UMN] GitHub workflow accepted the request; waiting for Minecraft server readiness."
+        READY=0
+        for attempt in $(seq 1 120); do
+          STATUS_RESPONSE="$(curl -sS --connect-timeout 2 --max-time 4 -X POST "http://127.0.0.1:8080/api/umn-control" \
+            -H "Content-Type: application/json" \
+            -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
+            -d '{"action":"status"}' 2>/dev/null || true)"
+          SERVER_STATE="$(printf '%s' "$STATUS_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result","unknown"))' 2>/dev/null || echo unknown)"
+          if [ "$SERVER_STATE" = "ready" ]; then
+            READY=1
+            echo "✓ MINECRAFT SERVER READY: $UMN_INSTANCE_ID"
+            break
+          fi
+          if [ "$SERVER_STATE" = "stopped" ]; then
+            echo "::error::Minecraft server process exited before becoming ready. Check logs/minecraft.log."
+            tail -n 80 logs/minecraft.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "[UMN] Minecraft server state: $SERVER_STATE (attempt $attempt/120)."
+          sleep 3
+        done
+        if [ "$READY" -ne 1 ]; then
+          echo "::error::Minecraft did not report READY within 6 minutes. Check logs/minecraft.log and the instance configuration."
+          tail -n 120 logs/minecraft.log 2>/dev/null || true
+          exit 1
+        fi
         echo "Session active for $SESSION_MINUTES minutes."
         while [ "$(date +%s)" -lt "$END" ]; do
           if [ -f runtime/umn-access-denied.flag ] || [ -f runtime/umn-security-violation.flag ]; then
