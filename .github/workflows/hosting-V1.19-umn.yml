@@ -424,7 +424,7 @@ jobs:
             if credential_update:
                 owner_hash = str(credential_update.get("owner_password_hash", ""))
                 credential_version = credential_update.get("version")
-                if not re.fullmatch(r"[a-f0-9]{32}\\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
+                if not re.fullmatch(r"[a-f0-9]{32}\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
                     raise RuntimeError("Admin supplied an invalid Owner credential update")
                 users_path = Path("runtime/users.json")
                 if users_path.exists():
