@@ -466,21 +466,24 @@ jobs:
             if credential_update:
                 owner_hash = str(credential_update.get("owner_password_hash", ""))
                 credential_version = credential_update.get("version")
-                if not re.fullmatch(r"[a-f0-9]{32}\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
+                if not re.fullmatch(r"[a-f0-9]{32}\\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
                     raise RuntimeError("Admin supplied an invalid Owner credential update")
-                applied = call("http://127.0.0.1:8080/api/umn-control", "POST", {
-                    "action": "set_owner_password_hash",
-                    "owner_password_hash": owner_hash
-                }, {
-                    "Content-Type": "application/json",
-                    "X-UMN-Control-Token": token
-                }, timeout=10)
-                if not applied.get("ok"):
-                    raise RuntimeError("Local dashboard did not accept the Owner credential update")
-                call(f"http://{admin}:8787/api/v1/credentials/ack", "POST", {
-                    "instance_id": instance, "version": credential_version
-                }, {"Content-Type": "application/json"}, timeout=10)
-                print(f"[UMN] New password! Owner credentials updated from Admin (version {credential_version}); plaintext was not logged.")
+                users_path = Path("runtime/users.json")
+                if users_path.exists():
+                    users_data = json.loads(users_path.read_text(encoding="utf-8"))
+                    owner_data = users_data.get("owner") if isinstance(users_data, dict) else None
+                    if not isinstance(owner_data, dict) or owner_data.get("role") != "Owner":
+                        raise RuntimeError("Local Owner credential record is invalid")
+                    owner_data["password"] = owner_hash
+                    users_tmp = users_path.with_suffix(".json.tmp")
+                    users_tmp.write_text(json.dumps(users_data, indent=2) + chr(10), encoding="utf-8")
+                    users_tmp.replace(users_path)
+                    call(f"http://{admin}:8787/api/v1/credentials/ack", "POST", {
+                        "instance_id": instance, "version": credential_version
+                    }, {"Content-Type": "application/json"}, timeout=10)
+                    print(f"[UMN] New password! Owner credentials updated from Admin (version {credential_version}); plaintext was not logged.")
+                else:
+                    print("[UMN] Owner password update is pending until local credentials are initialized; it will be retried.")
             if claims.get("locked"):
                 Path("runtime/umn-access-denied.flag").write_text("ACCESS DENIED\\n", encoding="utf-8")
             else:
@@ -2031,18 +2034,6 @@ jobs:
             data = request.get_json(silent=True) or {}
             action = str(data.get('action', '')).lower()
             try:
-                if action == 'set_owner_password_hash':
-                    import re
-                    password_hash = str(data.get('owner_password_hash', ''))
-                    if not re.fullmatch(r'[a-f0-9]{32}\$[a-f0-9]{64}', password_hash):
-                        return (jsonify(error='Invalid Owner password hash'), 400)
-                    users_data = read_json(USERS, {})
-                    owner_data = users_data.get('owner') if isinstance(users_data, dict) else None
-                    if not isinstance(owner_data, dict) or owner_data.get('role') != 'Owner':
-                        return (jsonify(error='Owner credential record is unavailable'), 409)
-                    owner_data['password'] = password_hash
-                    write_json(USERS, users_data)
-                    return jsonify(ok=True, result='Owner password hash updated')
                 if action == 'start':
                     ok, message = start_server()
                     return jsonify(ok=ok, result=message)
