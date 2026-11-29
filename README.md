@@ -139,27 +139,24 @@ The workflow now prepares the hosting environment.
 
 **Do not cancel the workflow while you want your hosting session to remain available.**
 
-## STEP 5 — Find Your Dashboard Credentials
+## STEP 5 — Find Your Dashboard Details
 
 After the setup process completes, inspect the workflow logs.
 
 Find the following information:
 
 - `DASHBOARD URL`
-- `OWNER PASSWORD`
 - `MINECRAFT JAVA SERVER ADDRESS`
 
-Copy the values somewhere secure.
+The dashboard URL opens your web control panel. The Minecraft address is used by Minecraft Java Edition to connect to your server after installation.
 
-The dashboard URL opens your web control panel.
+### Owner password
 
-The owner password allows you to log in with the default username:
+The Owner password is not printed in the public Minecraft-Hosting Actions logs. The private Admin repository stores only its password hash. If you configured the one-time `UMN_OWNER_PASSWORD` secret, use the value you set there. Otherwise, use the private DASHBIRD Admin Dashboard's **Reset password** action to create a one-time link and set a custom Owner password.
 
-`owner`
+The default username is `owner`.
 
-The Minecraft address is used by Minecraft Java Edition to connect to your server after installation.
-
-Never publish your password or share logs containing private credentials.
+Never publish passwords or share private recovery links.
 
 ---
 
