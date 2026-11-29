@@ -58,6 +58,17 @@ for attempt in $(seq 1 12); do
     jq -c '{error,ok}' runtime/umn-state-restore.json 2>/dev/null || true
     exit 1
   fi
+  if [[ "${RESTORE_CODE:-}" =~ ^5[0-9][0-9]$ ]]; then
+    if jq -e 'type == "object"' runtime/umn-state-restore.json >/dev/null 2>&1; then
+      jq -c '{error,detail,ok}' runtime/umn-state-restore.json 2>/dev/null || true
+    else
+      python3 - <<'PY'
+from pathlib import Path
+body=Path("runtime/umn-state-restore.json").read_text(errors="replace")[:320]
+print("[UMN] Bootstrap HTTP 5xx response preview: " + " ".join(body.split()))
+PY
+    fi
+  fi
   echo "[UMN] Bootstrap restore temporarily unavailable or returned a non-JSON response (HTTP ${RESTORE_CODE:-network-error}, attempt $attempt/12). Retrying; no new device will be created."
   sleep 5
 done
