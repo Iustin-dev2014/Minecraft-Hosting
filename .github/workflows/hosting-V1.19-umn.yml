@@ -181,7 +181,7 @@ jobs:
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
     - name: Commit persistent Tailscale device metadata immediately
-      if: steps.umn-tailscale-device.outcome == 'success' && steps.umn-tailscale-state-save.outcome == 'success'
+      if: steps.umn-tailscale-device.outcome == 'success'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -2479,7 +2479,7 @@ jobs:
         pkill -f 'cloudflared tunnel' 2>/dev/null || true
         pkill -f 'python app.py' 2>/dev/null || true
     - name: Sync or purge private Owner credentials
-      if: always()
+      if: always() && steps.umn-tailscale-device.outcome == 'success'
       shell: bash
       run: |
         mkdir -p logs runtime
