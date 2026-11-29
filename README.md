@@ -1380,8 +1380,10 @@ Have fun, explore, build, and create amazing Minecraft experiences!
 **Happy Crafting!** 
 
 
-## UMN Gateway and fork-safe Tailscale security model
+## UMN private Admin and fork-safe Tailscale security model
 
-Forks call the central V1.19 reusable workflow and authenticate to both the temporary UMN Gateway and the Tailscale network using GitHub Actions OIDC. The Gateway and Tailscale federation accept only tokens whose `job_workflow_ref` identifies the approved central reusable workflow. The manual Start workflow in this repository is a thin dispatcher to that same reusable workflow, so it uses the same restricted identity.
+Forks call the central V1.19 reusable workflow and authenticate to the Tailscale network using GitHub Actions OIDC. The Tailscale federated identity accepts only tokens whose `job_workflow_ref` identifies the approved central reusable workflow. The manual Start workflow in this repository is a thin dispatcher to that same reusable workflow, so it uses the same restricted identity.
 
-The GitHub App private key and Admin OAuth secret stay in the private Admin repository. The Tailscale federated Client ID and Audience are public identifiers stored once as Actions Variables in that private Admin repository; the Admin workflow publishes them in `umn-gateway.json`. Forks and caller repositories need no Tailscale secrets or variables. See the Admin repository's `docs/TAILSCALE-SETUP.md` and `docs/REUSABLE-WORKFLOW.md` for setup.
+The central Admin API and DASHBIRD dashboard are reachable only over the private Tailscale network; the Admin repository does not start a public Gateway or Cloudflare Quick Tunnel. The separate Minecraft instance dashboard continues to use its own Cloudflare Quick Tunnel.
+
+The Tailscale federated Client ID and Audience, together with the policy verification public key, are published in `umn-gateway.json`. The filename is historical: the file no longer contains a Gateway URL or secret. The Admin OAuth Client Secret and policy-signing private key stay in the private Admin repository. Forks and caller repositories need no Tailscale secrets or variables. See the Admin repository's `docs/TAILSCALE-SETUP.md` and `docs/REUSABLE-WORKFLOW.md` for setup.
