@@ -595,10 +595,26 @@ jobs:
                 REGISTRATION_RESULT="new-registration"
                 echo "[UMN] CENTRAL REGISTRY: this Minecraft Hosting instance is NOT REGISTERED."
                 echo "[UMN] REGISTRATION STARTED: sending a new registration request to the central Admin Node..."
-                if ! curl -fsS --connect-timeout 4 --max-time 8 -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" > /tmp/umn-register-response.json 2>/dev/null; then
-                  echo "[UMN] Admin is not accepting registration; startup remains blocked."
+                REGISTER_HTTP="$(curl -sS --connect-timeout 4 --max-time 12 -o /tmp/umn-register-response.json -w "%{http_code}" -X POST "http://$ADMIN_IP:8787/api/v1/register" -H "Content-Type: application/json" -d "$PAYLOAD" 2>/tmp/umn-register-curl-error.txt || true)"
+                if [ "$REGISTER_HTTP" != "200" ]; then
+                  echo "[UMN] Admin registration rejected the request (HTTP ${REGISTER_HTTP:-no-response})."
+                  if [ -s /tmp/umn-register-response.json ]; then
+                    python3 - <<'PY'
+        import json
+        from pathlib import Path
+        raw=Path('/tmp/umn-register-response.json').read_text(errors='replace')
+        try:
+            data=json.loads(raw)
+            print("[UMN] Registration diagnostic: "+json.dumps(data,ensure_ascii=False)[:1200])
+        except Exception:
+            print("[UMN] Registration response: "+raw[:1200].replace("\\n"," "))
+        PY
+                  fi
+                  if [ -s /tmp/umn-register-curl-error.txt ]; then
+                    echo "[UMN] Registration transport diagnostic: $(head -c 500 /tmp/umn-register-curl-error.txt)"
+                  fi
                   touch runtime/umn-policy-poll-failed
-                  sleep 1
+                  sleep 2
                   continue
                 fi
                 echo "[UMN] REGISTRATION SUCCESSFUL: the central Admin Node accepted this new instance."
