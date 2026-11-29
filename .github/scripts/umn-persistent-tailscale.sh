@@ -2,6 +2,10 @@
 set -euo pipefail
 mkdir -p logs runtime .github
 STATE_PATH="/var/lib/tailscale/tailscaled.state"
+# The Ubuntu package does not always create its state directory on a fresh
+# GitHub-hosted runner. Create it before tailscaled starts so the non-ephemeral
+# node identity is actually written to disk and can be encrypted by Admin.
+sudo install -d -m 0700 /var/lib/tailscale
 if [ -f .github/umn-tailscale-device.json ]; then
   python3 - "$UMN_INSTANCE_ID" <<'PY'
 import json, sys
