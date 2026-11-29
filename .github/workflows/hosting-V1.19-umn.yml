@@ -2142,8 +2142,112 @@ jobs:
     - name: Hosting session
       shell: bash
       run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
         END=$(( $(date +%s) + SESSION_MINUTES * 60 ))
-        LAST_UMN_LOG_BYTES=0
+        export UMN_SESSION_END_EPOCH="$END"
+        cat > runtime/umn-log-relay.py <<'PY'
+        import json
+        import os
+        import subprocess
+        import time
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+        instance = os.environ.get("UMN_INSTANCE_ID", "")
+        repository_id = os.environ.get("UMN_REPOSITORY_ID", "")
+        run_id = os.environ.get("GITHUB_RUN_ID", "")
+        end_epoch = int(os.environ.get("UMN_SESSION_END_EPOCH", "0") or 0)
+        if not (instance and repository_id.isdigit() and run_id.isdigit()):
+            raise SystemExit("UMN live log relay: runner identity is incomplete.")
+
+        sources = [
+            ("agent", Path("logs/umn-agent.log")),
+            ("dashboard", Path("logs/dashboard.log")),
+            ("tunnel", Path("logs/cloudflared.log")),
+            ("minecraft", Path("server-data/logs/latest.log")),
+            ("minecraft", Path("logs/latest.log")),
+            ("workflow", Path("logs/umn-workflow.log")),
+        ]
+        offsets = {}
+        cached_admin_ip = ""
+        admin_checked_at = 0.0
+
+        def get_admin_ip():
+            global cached_admin_ip, admin_checked_at
+            if cached_admin_ip and time.time() - admin_checked_at < 10:
+                return cached_admin_ip
+            admin_checked_at = time.time()
+            try:
+                result = subprocess.run(
+                    ["tailscale", "status", "--json"], capture_output=True,
+                    text=True, timeout=5, check=True
+                )
+                peers = json.loads(result.stdout).get("Peer", {})
+                for peer in peers.values():
+                    if str(peer.get("HostName", "")).split(".")[0] == "umn-admin":
+                        addresses = peer.get("TailscaleIPs", [])
+                        if addresses:
+                            cached_admin_ip = str(addresses[0])
+                            return cached_admin_ip
+            except Exception:
+                pass
+            cached_admin_ip = ""
+            return ""
+
+        while True:
+            stopping = (
+                (end_epoch and time.time() >= end_epoch)
+                or any(Path(p).exists() for p in (
+                    "runtime/shutdown.flag", "runtime/emergency.flag",
+                    "runtime/purge.flag", "runtime/umn-access-denied.flag",
+                    "runtime/umn-security-violation.flag"
+                ))
+            )
+            admin_ip = get_admin_ip()
+            if admin_ip:
+                for source, path in sources:
+                    try:
+                        if not path.is_file():
+                            continue
+                        size = path.stat().st_size
+                        offset = offsets.get(str(path), 0)
+                        if size < offset:
+                            offset = 0
+                        with path.open("rb") as handle:
+                            handle.seek(offset)
+                            chunk = handle.read(12000)
+                        if not chunk:
+                            continue
+                        payload = json.dumps({
+                            "instance_id": instance,
+                            "repository_id": repository_id,
+                            "run_id": run_id,
+                            "source": source,
+                            "text": chunk.decode("utf-8", "replace")
+                        }).encode("utf-8")
+                        request = urllib.request.Request(
+                            f"http://{admin_ip}:8787/api/v1/logs",
+                            data=payload,
+                            headers={"Content-Type": "application/json"},
+                            method="POST"
+                        )
+                        with urllib.request.urlopen(request, timeout=5) as response:
+                            if response.status in (200, 201):
+                                offsets[str(path)] = offset + len(chunk)
+                    except (OSError, TimeoutError, urllib.error.URLError):
+                        continue
+                    except Exception:
+                        continue
+            if stopping:
+                break
+            time.sleep(1)
+        PY
+        nohup python3 runtime/umn-log-relay.py >/tmp/umn-log-relay.log 2>&1 &
+        echo $! > runtime/umn-log-relay.pid
+        echo "UMN live log relay started for instance $UMN_INSTANCE_ID (run $GITHUB_RUN_ID)."
         echo "Session active for $SESSION_MINUTES minutes."
         while [ "$(date +%s)" -lt "$END" ]; do
           if [ -f runtime/umn-access-denied.flag ] || [ -f runtime/umn-security-violation.flag ]; then
@@ -2153,20 +2257,17 @@ jobs:
           [ -f runtime/shutdown.flag ] && break
           [ -f runtime/emergency.flag ] && break
           [ -f runtime/purge.flag ] && break
-          if [ -f logs/umn-agent.log ]; then
-            CURRENT_UMN_LOG_BYTES="$(wc -c < logs/umn-agent.log)"
-            if [ "$CURRENT_UMN_LOG_BYTES" -gt "$LAST_UMN_LOG_BYTES" ]; then
-              tail -c +$((LAST_UMN_LOG_BYTES + 1)) logs/umn-agent.log || true
-              LAST_UMN_LOG_BYTES="$CURRENT_UMN_LOG_BYTES"
-            fi
-          fi
-          sleep 5
+          sleep 1
         done
+        sleep 2
         echo "Session finished."
     - name: Stop hosting services
       if: always()
       shell: bash
       run: |
+        if [ -f runtime/umn-log-relay.pid ]; then
+          kill "$(cat runtime/umn-log-relay.pid)" 2>/dev/null || true
+        fi
         if [ -f runtime/umn-gateway-agent.pid ]; then
           kill "$(cat runtime/umn-gateway-agent.pid)" 2>/dev/null || true
         fi
