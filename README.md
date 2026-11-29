@@ -178,7 +178,7 @@ If the page does not load, make sure the GitHub Actions workflow is still runnin
 
    `owner`
 
-3. Enter the `OWNER PASSWORD` from the workflow logs.
+3. Enter the Owner password initialized from the private `UMN_OWNER_PASSWORD` secret, or the custom password most recently set through DASHBIRD's Reset password link.
 4. Submit the login form.
 5. Wait for the dashboard to open.
 
@@ -867,7 +867,7 @@ Then:
 Check that you are using:
 
 - Username: `owner`
-- The correct password from the current workflow run.
+- The bootstrap password from the private `UMN_OWNER_PASSWORD` secret, or the custom password most recently set through DASHBIRD Reset password.
 
 Make sure you are not using credentials from an older session.
 
