@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "instance_id": "umn-1473573546",
+  "device_id": "nMgDSKFsq821CNTRL",
+  "hostname": "umn-1473573546",
+  "tailscale_ip": "100.72.214.19",
+  "tag": "tag:umn-instance",
+  "identity": "persistent-non-ephemeral",
+  "state_storage": "encrypted-in-private-admin"
+}
