@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "registered": true,
+  "instance_id": "umn-1473573546",
+  "account": "Iustin-dev2014",
+  "account_id": "344413631",
+  "repository": "Iustin-dev2014/Minecraft-Hosting",
+  "repository_id": "1473573546",
+  "registered_at": "2026-11-29T16:17:26+00:00",
+  "registration_epoch": 5,
+  "policy_version": 1,
+  "locked": false
+}
