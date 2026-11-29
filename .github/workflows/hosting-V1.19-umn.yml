@@ -458,6 +458,10 @@ jobs:
             Path("runtime/umn-policy-poll-failed").unlink(missing_ok=True)
             Path("runtime/umn-policy-verified").touch()
             Path("runtime/umn-admin-offline.flag").unlink(missing_ok=True)
+            outage_notice = Path("runtime/.umn-admin-outage-notice")
+            if outage_notice.exists():
+                outage_notice.unlink(missing_ok=True)
+                print("[UMN] Admin connection restored; signed policy and full registry state are synchronized.")
             if claims.get("revoked"):
                 Path("runtime/umn-access-denied.flag").write_text("REVOKED", encoding="utf-8")
                 print("[UMN] ACCESS DENIED: Admin revoked this runner.")
@@ -555,7 +559,19 @@ jobs:
             if cache_tampered:
                 Path("runtime/umn-security-violation.flag").write_text("SECURITY VIOLATION", encoding="utf-8")
             Path("runtime/umn-policy-poll-failed").touch()
-            print(f"[UMN] Admin policy poll failed: {type(exc).__name__}: {exc}")
+            transient = isinstance(exc, (OSError, TimeoutError)) or any(
+                marker in str(exc).lower() for marker in (
+                    "connection refused", "urlopen error", "timed out",
+                    "network is unreachable", "no route to host", "temporarily unavailable"
+                )
+            )
+            if transient:
+                notice = Path("runtime/.umn-admin-outage-notice")
+                if not notice.exists():
+                    notice.write_text("Admin temporarily unreachable; automatic retry active.", encoding="utf-8")
+                    print("[UMN] Admin is temporarily unreachable; preserving runner identity and retrying heartbeat, signed policy and commands automatically.")
+            else:
+                print(f"[UMN] Admin policy validation rejected the response: {type(exc).__name__}: {exc}")
         PY
         }
         cleanup() {
@@ -676,19 +692,28 @@ jobs:
                   -H "X-UMN-Control-Token: $UMN_LOCAL_CONTROL_TOKEN" \
                   -d '{"action":"stop"}' >/tmp/umn-lock-stop.json 2>/dev/null || true
                 echo "[UMN] Immediate local stop request sent: $(cat /tmp/umn-lock-stop.json 2>/dev/null || echo dashboard-not-ready)"
+              elif [ "$HTTP_CODE" = "200" ]; then
+                rm -f runtime/.umn-heartbeat-outage-notice
               elif [ "$HTTP_CODE" != "200" ]; then
                 touch runtime/umn-policy-poll-failed
                 if [ "$HTTP_CODE" = "404" ] || [ "$HTTP_CODE" = "409" ]; then
                   REGISTERED=0
                   rm -f runtime/umn-registered
                   echo "[UMN] Admin no longer recognizes this runner identity (HTTP $HTTP_CODE); rechecking authoritative registration."
-                else
-                  echo "[UMN] Admin heartbeat returned HTTP ${HTTP_CODE:-none}; retaining identity and attempting signed-state sync independently."
+                elif [ ! -f runtime/.umn-heartbeat-outage-notice ]; then
+                  touch runtime/.umn-heartbeat-outage-notice
+                  echo "[UMN] Admin heartbeat is temporarily unavailable (HTTP ${HTTP_CODE:-none}); identity is retained and automatic reconnection continues."
                 fi
               fi
             fi
           else
-            echo "[UMN] Admin peer not visible in Tailscale yet; retrying in background."
+            if [ ! -f runtime/.umn-peer-wait-notice ]; then
+              touch runtime/.umn-peer-wait-notice
+              echo "[UMN] Waiting for the Admin Tailscale peer; automatic discovery continues in the background."
+            fi
+          fi
+          if [ -n "$ADMIN_IP" ]; then
+            rm -f runtime/.umn-peer-wait-notice runtime/.umn-heartbeat-outage-notice
           fi
           if [ -z "$ADMIN_IP" ]; then
             touch runtime/umn-policy-poll-failed
