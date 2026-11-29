@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 STATE_PATH="${UMN_TAILSCALE_STATE_PATH:-/var/lib/tailscale/tailscaled.state}"
-if [ ! -s "$STATE_PATH" ]; then
+if ! sudo test -s "$STATE_PATH"; then
   echo "::error::Persistent Tailscale state file is missing; refusing to finish without saving device identity."
   exit 1
 fi
