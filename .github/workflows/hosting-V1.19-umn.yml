@@ -234,7 +234,7 @@ jobs:
         set -euo pipefail
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
-        rm -f runtime/umn-registered runtime/umn-stop.flag runtime/umn-policy-verified runtime/umn-policy-poll-failed runtime/umn-admin-offline.flag runtime/umn-admin-offline-was-online
+        rm -f runtime/umn-registered runtime/umn-registration-result runtime/umn-stop.flag runtime/umn-policy-verified runtime/umn-policy-poll-failed runtime/umn-admin-offline.flag runtime/umn-admin-offline-was-online
         # Never clear a security-violation marker here: a tamper event requires explicit investigation.
         # Grant the GitHub Actions runner user permission to change local Tailscale preferences.
         # This fixes `checkprefs: access denied` on ephemeral GitHub-hosted runners.
@@ -606,6 +606,7 @@ jobs:
                 sleep 1
                 continue
               fi
+              printf '%s\\n' "$REGISTRATION_RESULT" > runtime/umn-registration-result
               REGISTERED=1
               touch runtime/umn-registered
               python3 - <<'PY'
@@ -620,7 +621,7 @@ jobs:
           "account_id":os.environ.get("UMN_ACCOUNT_ID",""),
           "repository":os.environ.get("UMN_REPOSITORY",""),
           "repository_id":os.environ.get("UMN_REPOSITORY_ID",""),
-          "registered_at":response.get("admin_time"),
+          "registered_at":response.get("admin_time") or response.get("registered_at"),
           "registration_epoch":response.get("registration_epoch",1),
           "policy_version":response.get("policy_version",1),
           "locked":bool(response.get("locked",False))}
@@ -715,10 +716,14 @@ jobs:
         for attempt in $(seq 1 25); do
           if [ -f runtime/umn-registered ] && [ -f runtime/umn-policy-verified ]; then
             echo "============================================================"
-            if [ "${REGISTRATION_RESULT:-already-registered}" = "new-registration" ]; then
+            REGISTRATION_RESULT="$(cat runtime/umn-registration-result 2>/dev/null || echo unknown)"
+            if [ "$REGISTRATION_RESULT" = "new-registration" ]; then
               echo "[UMN] REGISTRATION COMPLETED SUCCESSFULLY — new instance saved in the central registry."
-            else
+            elif [ "$REGISTRATION_RESULT" = "already-registered" ]; then
               echo "[UMN] CENTRAL REGISTRY CONFIRMATION SUCCESSFUL — existing registration reused; registration process was skipped."
+            else
+              echo "::error::The registration result was not persisted; refusing to label this runner as registered."
+              exit 1
             fi
             echo "[UMN] Instance: $UMN_INSTANCE_ID"
             if [ -f /tmp/umn-register-response.json ]; then
