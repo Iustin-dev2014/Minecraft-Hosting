@@ -136,17 +136,24 @@ jobs:
               POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
               BOOTSTRAP_URL="$(echo "$TS_VALUES" | sed -n 4p)"
               if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
-                printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
-                chmod 644 runtime/umn-policy-public.pem
-                {
-                  echo "client_id=$CLIENT_ID"
-                  echo "audience=$AUDIENCE"
-                  echo "bootstrap_url=$BOOTSTRAP_URL"
-                  echo "configured=true"
-                } >> "$GITHUB_OUTPUT"
-                CONFIGURED=true
-                echo "[UMN] Central discovery JSON validated; Tailscale federation configuration loaded."
-                break
+                # Raw GitHub/CDN can briefly serve a previous run's discovery file.
+                # Accept only the bootstrap URL whose relay proves it is live now.
+                HEALTH_BODY="$(curl -fsS --connect-timeout 2 --max-time 3 "$BOOTSTRAP_URL/health" 2>/dev/null || true)"
+                if [ "$HEALTH_BODY" = "UMN secure bootstrap relay ready" ]; then
+                  printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
+                  chmod 644 runtime/umn-policy-public.pem
+                  {
+                    echo "client_id=$CLIENT_ID"
+                    echo "audience=$AUDIENCE"
+                    echo "bootstrap_url=$BOOTSTRAP_URL"
+                    echo "configured=true"
+                  } >> "$GITHUB_OUTPUT"
+                  CONFIGURED=true
+                  echo "[UMN] Central discovery JSON validated and the active Admin bootstrap relay passed its live health check."
+                  break
+                else
+                  echo "[UMN] Discovery document is valid, but its bootstrap URL is stale or not ready; re-fetching discovery."
+                fi
               fi
             fi
           fi
