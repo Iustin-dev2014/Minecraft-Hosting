@@ -2272,7 +2272,7 @@ jobs:
         echo "[UMN] Minecraft start response: $START_RESPONSE"
         START_OK="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; print("true" if json.load(sys.stdin).get("ok") else "false")' 2>/dev/null || echo false)"
         if [ "$START_OK" != "true" ]; then
-          START_ERROR="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result") or json.load(sys.stdin).get("error") or "Invalid response")' 2>/dev/null || echo "Local Minecraft controller did not return valid JSON")"
+          START_ERROR="$(printf '%s' "$START_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("result") or d.get("error") or "Invalid response")' 2>/dev/null || echo "Local Minecraft controller did not return valid JSON")"
           echo "::error::DASHBIRD START failed at the Minecraft controller: $START_ERROR"
           exit 1
         fi
