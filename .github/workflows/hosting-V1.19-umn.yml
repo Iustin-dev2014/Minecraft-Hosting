@@ -174,13 +174,14 @@ jobs:
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-persistent-tailscale.sh
     - name: UMN - Save initial encrypted Tailscale identity before application startup
+      id: umn-tailscale-state-save
       if: steps.umn-tailscale-device.outcome == 'success'
       shell: bash
       env:
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
     - name: Commit persistent Tailscale device metadata immediately
-      if: steps.umn-tailscale-device.outcome == 'success'
+      if: steps.umn-tailscale-device.outcome == 'success' && steps.umn-tailscale-state-save.outcome == 'success'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
