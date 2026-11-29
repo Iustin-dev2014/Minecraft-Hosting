@@ -870,7 +870,8 @@ jobs:
         if [ -f runtime/umn-log-relay-connected ]; then
           echo "[UMN] LIVE LOG RELAY CONNECTED: Admin accepted the first log batch."
         else
-          echo "::warning::Live log relay has not received an Admin acknowledgement yet; it remains active and will keep retrying. See logs/umn-log-relay.log."
+          echo "::warning::Live log relay has not received an Admin acknowledgement yet; it remains active and will keep retrying. Diagnostics:"
+          tail -n 40 logs/umn-log-relay.log 2>/dev/null || true
         fi
     - name: Setup Java
       uses: actions/setup-java@v4
