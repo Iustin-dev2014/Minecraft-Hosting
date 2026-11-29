@@ -586,12 +586,22 @@ jobs:
             PAYLOAD="$(make_payload "$TAILSCALE_IP" "$STATUS")"
             if [ "$REGISTERED" -eq 0 ]; then
               STATUS_CODE="$(curl -sS --connect-timeout 4 --max-time 8 -o /tmp/umn-registration-status.json -w "%{http_code}" -G --data-urlencode "instance_id=$UMN_INSTANCE_ID" --data-urlencode "repository_id=$UMN_REPOSITORY_ID" --data-urlencode "account_id=$UMN_ACCOUNT_ID" --data-urlencode "run_id=$GITHUB_RUN_ID" --data-urlencode "run_attempt=$GITHUB_RUN_ATTEMPT" "http://$ADMIN_IP:8787/api/v1/registration/status" 2>/dev/null || true)"
-              if [ "$STATUS_CODE" = "200" ]; then
+              STATUS_CONFIRMED="$(python3 - <<'PY'
+        import json
+        from pathlib import Path
+        try:
+            data=json.loads(Path('/tmp/umn-registration-status.json').read_text())
+            print("true" if data.get("registered") is True and not data.get("resetted") and not data.get("unregistered") else "false")
+        except Exception:
+            print("false")
+        PY
+        )"
+              if [ "$STATUS_CODE" = "200" ] && [ "$STATUS_CONFIRMED" = "true" ]; then
                 cp /tmp/umn-registration-status.json /tmp/umn-register-response.json
                 REGISTRATION_RESULT="already-registered"
                 echo "[UMN] CENTRAL REGISTRY CONFIRMED: this Minecraft Hosting instance is ALREADY REGISTERED."
                 echo "[UMN] REGISTRATION SKIPPED: reusing the existing central registry record; no duplicate registration request will be sent."
-              elif [ "$STATUS_CODE" = "404" ]; then
+              elif [ "$STATUS_CODE" = "404" ] || [ "$STATUS_CONFIRMED" = "false" ]; then
                 REGISTRATION_RESULT="new-registration"
                 echo "[UMN] CENTRAL REGISTRY: this Minecraft Hosting instance is NOT REGISTERED."
                 echo "[UMN] REGISTRATION STARTED: sending a new registration request to the central Admin Node..."
