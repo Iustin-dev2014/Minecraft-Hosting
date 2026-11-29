@@ -344,7 +344,12 @@ jobs:
                     raise RuntimeError("Policy issuer or audience mismatch")
                 if claims.get("instance_id") != instance or claims.get("repository_id") != os.environ.get("UMN_REPOSITORY_ID", ""):
                     raise RuntimeError("Signed policy identity mismatch")
-                if claims.get("registered") is not True:
+                # Reset All intentionally revokes registration while keeping
+                # the runner alive long enough to receive one safe end_session.
+                # This exception never authorizes normal Minecraft operations.
+                if claims.get("registered") is not True and not (
+                    claims.get("resetted") is True and claims.get("unregistered") is True
+                ):
                     raise RuntimeError("Admin did not confirm runner registration")
                 if require_fresh and (not isinstance(claims.get("exp"), int) or claims["exp"] <= int(__import__("time").time())):
                     raise RuntimeError("Admin policy token is expired or has no expiry")
@@ -363,6 +368,15 @@ jobs:
             response = call(f"http://{admin}:8787/api/v1/commands/poll?instance_id={instance}")
             fresh_token = str(response.get("policy_token", ""))
             claims = verify_policy(fresh_token, require_fresh=True)
+            reset_policy = (
+                claims.get("registered") is not True
+                and claims.get("resetted") is True
+                and claims.get("unregistered") is True
+            )
+            if reset_policy:
+                reset_commands = response.get("commands", [])
+                if any(item.get("command") != "end_session" for item in reset_commands):
+                    raise RuntimeError("RESETTED policy may deliver only the safe end_session command")
             if cached_claims is not None:
                 old_epoch = int(cached_claims.get("registration_epoch", 1))
                 new_epoch = int(claims.get("registration_epoch", 1))
