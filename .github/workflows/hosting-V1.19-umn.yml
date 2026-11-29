@@ -163,13 +163,22 @@ jobs:
             LAST_DISCOVERY_REPORT="$NOW"
           fi
           if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
-            echo "::error::Central discovery JSON is missing or invalid after 120 seconds."
+            echo "::error::No valid central discovery document with a live Admin bootstrap relay became available after 120 seconds."
             echo "::error::Start/restart the UMN Admin Node and check its 'Publish central Minecraft Hosting discovery document' step."
             exit 1
           fi
           sleep 1
         done
         echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
+
+    - name: Validate persistent Tailscale scripts before touching device identity
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash -n .github/scripts/umn-persistent-tailscale.sh
+        bash -n .github/scripts/umn-save-tailscale-state.sh
+        echo "[UMN] Persistent Tailscale scripts passed shell syntax validation."
 
     - name: UMN - Restore or create the persistent Tailscale device identity
       id: umn-tailscale-device
