@@ -22,16 +22,38 @@ if [ "$STATE_FOUND" != true ]; then
   exit 1
 fi
 echo "[UMN] Confirmed persistent Tailscale state file exists at $STATE_PATH."
+
 OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
-OIDC_TOKEN="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$OIDC_URL" | jq -er .value)"
+OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$OIDC_URL" | jq -er .value)"
 STATE_B64="$(sudo base64 -w0 "$STATE_PATH")"
 PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --arg state "$STATE_B64" '{repository_id:$repository_id,state:$state}')"
 unset STATE_B64
-CODE="$(curl -sS --connect-timeout 10 --max-time 90 -o /tmp/umn-state-save.json -w '%{http_code}' -X PUT "$UMN_STATE_BOOTSTRAP_URL/get/tailscale-state/$UMN_INSTANCE_ID" -H "Authorization: Bearer $OIDC_TOKEN" -H "Content-Type: application/json" -d "$PAYLOAD")"
+
+SAVED=false
+for attempt in $(seq 1 12); do
+  HEALTH_BODY="$(curl -sS --connect-timeout 5 --max-time 10 "$UMN_STATE_BOOTSTRAP_URL/health" 2>/dev/null || true)"
+  if [ "$HEALTH_BODY" != "UMN secure bootstrap relay ready" ]; then
+    echo "[UMN] Secure state relay unavailable during save (attempt $attempt/12); retrying."
+    sleep 5
+    continue
+  fi
+  CODE="$(curl -sS --connect-timeout 10 --max-time 90 -o /tmp/umn-state-save.json -w '%{http_code}' -X PUT "$UMN_STATE_BOOTSTRAP_URL/get/tailscale-state/$UMN_INSTANCE_ID" -H "Authorization: Bearer $OIDC_TOKEN" -H "Content-Type: application/json" -d "$PAYLOAD" 2>/dev/null || true)"
+  if [ "$CODE" = "200" ] && jq -e '.ok == true and .saved == true' /tmp/umn-state-save.json >/dev/null 2>&1; then
+    SAVED=true
+    break
+  fi
+  if [[ "$CODE" =~ ^4[0-9][0-9]$ ]] && [ "$CODE" != "408" ] && [ "$CODE" != "429" ]; then
+    echo "::error::Admin rejected encrypted Tailscale state persistence (HTTP $CODE)."
+    jq -c '{error,ok}' /tmp/umn-state-save.json 2>/dev/null || true
+    break
+  fi
+  echo "[UMN] Encrypted state save temporarily unavailable (HTTP ${CODE:-network-error}, attempt $attempt/12); retrying."
+  sleep 5
+done
 unset OIDC_TOKEN PAYLOAD
-if [ "$CODE" != "200" ] || ! jq -e '.ok == true and .saved == true' /tmp/umn-state-save.json >/dev/null; then
-  echo "::error::Admin could not persist the encrypted Tailscale device state (HTTP $CODE)."
-  cat /tmp/umn-state-save.json || true
+if [ "$SAVED" != true ]; then
+  echo "::error::Admin could not confirm encrypted Tailscale state persistence after retries."
+  echo "::warning::The stable device metadata lock is still committed separately; the next run will refuse replacement until state recovery."
   exit 1
 fi
 echo "[UMN] Persistent Tailscale identity encrypted and saved to the private Admin registry."
