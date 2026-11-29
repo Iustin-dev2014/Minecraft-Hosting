@@ -375,7 +375,7 @@ jobs:
                 raise RuntimeError(f"{type(exc).__name__} contacting {url}: {exc}") from exc
         cache_tampered = False
         try:
-            import base64, hashlib, subprocess
+            import base64, hashlib, re, subprocess
             from pathlib import Path
             def verify_policy(token, require_fresh=False):
                 parts = token.split(".")
@@ -466,7 +466,7 @@ jobs:
             if credential_update:
                 owner_hash = str(credential_update.get("owner_password_hash", ""))
                 credential_version = credential_update.get("version")
-                if not re.fullmatch(r"[a-f0-9]{32}\\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
+                if not re.fullmatch(r"[a-f0-9]{32}\$[a-f0-9]{64}", owner_hash) or not isinstance(credential_version, int):
                     raise RuntimeError("Admin supplied an invalid Owner credential update")
                 applied = call("http://127.0.0.1:8080/api/umn-control", "POST", {
                     "action": "set_owner_password_hash",
@@ -2034,7 +2034,7 @@ jobs:
                 if action == 'set_owner_password_hash':
                     import re
                     password_hash = str(data.get('owner_password_hash', ''))
-                    if not re.fullmatch(r'[a-f0-9]{32}\\$[a-f0-9]{64}', password_hash):
+                    if not re.fullmatch(r'[a-f0-9]{32}\$[a-f0-9]{64}', password_hash):
                         return (jsonify(error='Invalid Owner password hash'), 400)
                     users_data = read_json(USERS, {})
                     owner_data = users_data.get('owner') if isinstance(users_data, dict) else None
