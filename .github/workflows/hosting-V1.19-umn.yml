@@ -173,6 +173,12 @@ jobs:
         TS_AUDIENCE: ${{ steps.umn-tailscale-config.outputs.audience }}
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-persistent-tailscale.sh
+    - name: UMN - Save initial encrypted Tailscale identity before application startup
+      if: steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      env:
+        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+      run: bash .github/scripts/umn-save-tailscale-state.sh
     - name: Verify previously persisted signed Admin policy cache
       shell: bash
       run: |
