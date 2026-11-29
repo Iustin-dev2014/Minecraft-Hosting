@@ -1,6 +1,11 @@
 name: Minecraft Hosting - Start UMN Instance
 
 'on':
+  push:
+    branches:
+      - main
+    paths:
+      - .github/umn-hosting-start.trigger
   workflow_dispatch:
     inputs:
       session_minutes:
@@ -34,5 +39,5 @@ jobs:
   hosting:
     uses: Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@main
     with:
-      session_minutes: ${{ inputs.session_minutes }}
-      java_version: ${{ inputs.java_version }}
+      session_minutes: ${{ inputs.session_minutes || '300' }}
+      java_version: ${{ inputs.java_version || '21' }}
