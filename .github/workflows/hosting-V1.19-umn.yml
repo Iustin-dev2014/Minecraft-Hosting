@@ -638,6 +638,13 @@ jobs:
                 echo "[UMN] This instance has been revoked by Super Admin. Stopping Minecraft session."
                 touch runtime/shutdown.flag runtime/umn-stop.flag
                 break
+              elif [ "$HTTP_CODE" = "403" ]; then
+                # A fresh GitHub-hosted runner can receive a new Tailscale
+                # peer address. Re-check the authoritative registration instead
+                # of repeatedly polling commands with a stale peer binding.
+                REGISTERED=0
+                rm -f runtime/umn-registered
+                echo "[UMN] Admin rejected the current peer authorization (HTTP 403); rechecking registration and Tailscale identity."
               elif [ "$HTTP_CODE" = "423" ] && grep -q '"access_denied": true' /tmp/umn-heartbeat-response.json 2>/dev/null; then
                 echo "[UMN] ACCESS DENIED: Master Admin locked this runner. Stopping Minecraft immediately and cancelling this workflow."
                 touch runtime/umn-access-denied.flag runtime/shutdown.flag runtime/umn-stop.flag
