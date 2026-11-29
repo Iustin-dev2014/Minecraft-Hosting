@@ -102,13 +102,13 @@ jobs:
         DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
         CONFIGURED=false
         ATTEMPT=0
-        MAX_ATTEMPTS=60
+        MAX_ATTEMPTS=30
         LAST_DISCOVERY_REPORT=0
         # Admin publishes this public, non-secret document at the start of each
         # Admin session. Retry briefly for publication/cache propagation, never forever.
         while [ "$CONFIGURED" != "true" ]; do
           ATTEMPT=$((ATTEMPT+1))
-          if curl -fsS --connect-timeout 5 --max-time 10 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
+          if curl -fsS --connect-timeout 2 --max-time 3 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
             if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
         import base64, json, re, sys
         data = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -154,7 +154,7 @@ jobs:
             echo "::error::Start/restart the UMN Admin Node and check its 'Publish central Minecraft Hosting discovery document' step."
             exit 1
           fi
-          sleep 2
+          sleep 1
         done
         echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
 
