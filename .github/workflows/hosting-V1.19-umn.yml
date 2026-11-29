@@ -175,13 +175,15 @@ jobs:
         CACHE="runtime/.umn-policy.jwt"
         if [ ! -s "$CACHE" ]; then
           if git log -1 --format=%H -- "$CACHE" | grep -q .; then
-            echo "::error::SECURITY VIOLATION: a previously persisted signed Admin policy file is missing."
-            printf '%s\\n' "MISSING SIGNED POLICY CACHE" > runtime/.umn-policy.tampered
-            touch runtime/umn-cache-tampered.flag
-            echo "Waiting for a fresh signed policy from the real Admin Node; startup remains blocked."
-            exit 0
+            # A missing cache is not proof that its contents were modified. It can
+            # be absent after a normal cleanup or branch update. Never trust a cache
+            # that is missing: the runner remains blocked until the live Admin Node
+            # supplies a fresh token whose signature and full registry digest verify.
+            echo "::warning::Previously persisted signed Admin policy cache is missing; requiring a fresh live policy."
+            echo "[UMN] Cache unavailable is not treated as tampering. Startup remains blocked until Admin authorization succeeds."
+          else
+            echo "No previous signed policy exists; first registration will require a live Admin response."
           fi
-          echo "No previous signed policy exists; first registration will require a live Admin response."
           exit 0
         fi
         python3 - <<'PY'
@@ -2547,7 +2549,27 @@ jobs:
         [ ! -f runtime/umn-access-denied.flag ] || git add -f runtime/umn-access-denied.flag
         if ! git diff --cached --quiet; then
           git commit -m "Save Minecraft hosting session data"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          PUSH_SUCCEEDED=0
+          for attempt in $(seq 1 6); do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              PUSH_SUCCEEDED=1
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::Could not persist Minecraft Hosting session data after 6 push attempts."
+              exit 1
+            fi
+            echo "[UMN] Remote main changed during session persistence; fetching and rebasing before retry (attempt $attempt/6)."
+            git fetch --no-tags origin "$GITHUB_REF_NAME"
+            if ! git rebase FETCH_HEAD; then
+              git rebase --abort >/dev/null 2>&1 || true
+              echo "::error::Session persistence encountered a real file conflict while integrating the latest remote changes. No remote data was overwritten."
+              exit 1
+            fi
+            sleep "$attempt"
+          done
+          [ "$PUSH_SUCCEEDED" -eq 1 ] || exit 1
+          echo "[UMN] Session data persisted successfully."
         else
           echo "No session data changes to persist."
         fi
