@@ -1,4 +1,4 @@
-name: Minecraft Hosting - Ultimate Edition V1.19 (UMN Network + Bore + Colorful Dashboard)
+name: Minecraft Hosting - Ultimate Edition V1.19 (UMN Private Network + Colorful Dashboard)
 'on':
   workflow_call:
     inputs:
@@ -983,7 +983,7 @@ jobs:
         printf '%s\n' "$TAILSCALE_IP:25565" > runtime/minecraft-address.txt
         echo "MINECRAFT_ADDRESS=$TAILSCALE_IP:25565" >> "$GITHUB_ENV"
         echo "[UMN] Minecraft Java endpoint: $TAILSCALE_IP:25565"
-        echo "[UMN] Game traffic is private and routed directly over Tailscale. No Bore relay or public TCP game port is created."
+        echo "[UMN] Game traffic is private and routed directly over Tailscale. No public TCP game port is created."
     - name: Restore directories
       shell: bash
       run: |
@@ -2547,12 +2547,6 @@ jobs:
         fi
         if [ -f runtime/cloudflared.pid ]; then
           kill "$(cat runtime/cloudflared.pid)" 2>/dev/null || true
-        fi
-        if [ -f runtime/bore.pid ]; then
-          BORE_PID="$(cat runtime/bore.pid)"
-          if [[ "$BORE_PID" =~ ^[0-9]+$ ]]; then
-            kill "$BORE_PID" 2>/dev/null || true
-          fi
         fi
         if [ -f runtime/dashboard.pid ]; then
           kill "$(cat runtime/dashboard.pid)" 2>/dev/null || true
