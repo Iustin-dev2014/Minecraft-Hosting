@@ -29,7 +29,7 @@ OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-t
 # Admin rotates its temporary Quick Tunnel URL on each Admin workflow restart.
 # Refresh the authoritative URL at save time so long-running Hosting sessions
 # never try to persist state through an expired bootstrap endpoint.
-if [ -n "\${GH_TOKEN:-}" ]; then
+if [ -n "${GH_TOKEN:-}" ]; then
   DISCOVERY_RESPONSE="$(mktemp)"
   if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 15 \
       -H "Authorization: Bearer $GH_TOKEN" \
