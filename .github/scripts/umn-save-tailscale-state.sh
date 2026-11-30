@@ -25,6 +25,43 @@ echo "[UMN] Confirmed persistent Tailscale state file exists at $STATE_PATH."
 
 OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$OIDC_URL" | jq -er .value)"
+
+# Admin rotates its temporary Quick Tunnel URL on each Admin workflow restart.
+# Refresh the authoritative URL at save time so long-running Hosting sessions
+# never try to persist state through an expired bootstrap endpoint.
+if [ -n "\${GH_TOKEN:-}" ]; then
+  DISCOVERY_RESPONSE="$(mktemp)"
+  if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 15 \
+      -H "Authorization: Bearer $GH_TOKEN" \
+      -H "Accept: application/vnd.github+json" \
+      "https://api.github.com/repos/Iustin-dev2014/Minecraft-Hosting/contents/umn-gateway.json?ref=main" \
+      -o "$DISCOVERY_RESPONSE"; then
+    CURRENT_BOOTSTRAP_URL="$(python3 - "$DISCOVERY_RESPONSE" <<'PY'
+import base64, json, re, sys
+envelope=json.load(open(sys.argv[1],encoding="utf-8"))
+document=json.loads(base64.b64decode(envelope["content"],validate=False).decode("utf-8"))
+url=document.get("bootstrap",{}).get("url","")
+if isinstance(url,str) and re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com",url):
+    print(url)
+PY
+    )"
+    if [ -n "$CURRENT_BOOTSTRAP_URL" ]; then
+      CURRENT_HEALTH="$(curl -fsS --connect-timeout 5 --max-time 10 "$CURRENT_BOOTSTRAP_URL/health" 2>/dev/null | tr -d '\r\n' || true)"
+      if [ "$CURRENT_HEALTH" = "UMN secure bootstrap relay ready" ]; then
+        if [ "$CURRENT_BOOTSTRAP_URL" != "$UMN_STATE_BOOTSTRAP_URL" ]; then
+          echo "[UMN] Admin bootstrap URL rotated during this Hosting session; refreshed to the current healthy endpoint."
+        fi
+        UMN_STATE_BOOTSTRAP_URL="$CURRENT_BOOTSTRAP_URL"
+      else
+        echo "[UMN] Current Admin discovery URL is not healthy yet; retaining the startup URL and retrying during the save loop."
+      fi
+    fi
+  else
+    echo "[UMN] Could not refresh Admin discovery from GitHub API; retaining the startup URL."
+  fi
+  rm -f "$DISCOVERY_RESPONSE"
+fi
+
 STATE_B64="$(sudo base64 -w0 "$STATE_PATH")"
 PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --arg state "$STATE_B64" '{repository_id:$repository_id,state:$state}')"
 unset STATE_B64
