@@ -201,6 +201,14 @@ jobs:
         TS_AUDIENCE: ${{ steps.umn-tailscale-config.outputs.audience }}
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
       run: bash .github/scripts/umn-persistent-tailscale.sh
+    - name: UMN - Enable Tailscale SSH on this Hosting runner
+      if: steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo tailscale set --operator="$USER" --accept-dns=false --ssh
+        tailscale status
+        echo "[UMN] Tailscale SSH is enabled on this exact persistent Hosting device."
     - name: UMN - Save initial encrypted Tailscale identity before application startup
       id: umn-tailscale-state-save
       if: steps.umn-tailscale-device.outcome == 'success'
