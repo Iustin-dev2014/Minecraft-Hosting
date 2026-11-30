@@ -134,7 +134,7 @@ print(f"[UMN] Preflight confirmed the restored daemon contains the saved device 
 PY
   fi
 
-  sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false --operator="$USER"
+  sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false --operator="$USER" --ssh
   echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
 elif [ "$RESTORE_CODE" = "404" ]; then
   if [ -f .github/umn-tailscale-device.json ]; then
@@ -149,7 +149,7 @@ elif [ "$RESTORE_CODE" = "404" ]; then
   TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
   TS_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$TS_OIDC_URL" | jq -er .value)"
   sudo systemctl start tailscaled
-  sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false
+  sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false --ssh
   unset TS_OIDC_TOKEN
   echo "[UMN] First persistent Tailscale device registration completed."
 else
@@ -157,7 +157,7 @@ else
   exit 1
 fi
 unset STATE_OIDC_TOKEN
-sudo tailscale set --operator="$USER" --accept-dns=false
+sudo tailscale set --operator="$USER" --accept-dns=false --ssh
 
 # Tailscale may acknowledge "up" before its local status snapshot has
 # converged to BackendState=Running and the final tag/IP set. Poll the same
