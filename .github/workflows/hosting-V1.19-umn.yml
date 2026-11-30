@@ -2270,20 +2270,40 @@ jobs:
           https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
           -o cloudflared
         chmod +x cloudflared
-        nohup ./cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate \
-          > logs/cloudflared.log 2>&1 &
-        echo $! > runtime/cloudflared.pid
-
         URL=""
-        for i in $(seq 1 60); do
-          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' logs/cloudflared.log | head -n 1 || true)
+        : > logs/cloudflared.log
+        for tunnel_attempt in $(seq 1 4); do
+          ATTEMPT_LOG="logs/cloudflared-attempt-$tunnel_attempt.log"
+          : > "$ATTEMPT_LOG"
+          nohup ./cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate \
+            > "$ATTEMPT_LOG" 2>&1 &
+          TUNNEL_PID=$!
+          echo "$TUNNEL_PID" > runtime/cloudflared.pid
+          for i in $(seq 1 30); do
+            CANDIDATE_URL="$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' "$ATTEMPT_LOG" | head -n 1 || true)"
+            if [ -n "$CANDIDATE_URL" ] && curl -fsS --max-time 5 "$CANDIDATE_URL" >/dev/null 2>&1; then
+              URL="$CANDIDATE_URL"
+              break
+            fi
+            kill -0 "$TUNNEL_PID" 2>/dev/null || break
+            sleep 2
+          done
+          cat "$ATTEMPT_LOG" >> logs/cloudflared.log
           [ -n "$URL" ] && break
-          sleep 2
+          kill "$TUNNEL_PID" 2>/dev/null || true
+          wait "$TUNNEL_PID" 2>/dev/null || true
+          if [ "$tunnel_attempt" -lt 4 ]; then
+            BACKOFF=$((tunnel_attempt * 15))
+            echo "[UMN] Cloudflare Quick Tunnel attempt $tunnel_attempt did not become ready; retrying after ${BACKOFF}s."
+            sleep "$BACKOFF"
+          fi
         done
         if [ -z "$URL" ]; then
           cat logs/cloudflared.log
+          echo "::error::Cloudflare Quick Tunnel was rate-limited or unavailable after four attempts."
           exit 1
         fi
+        echo "$URL" | tee -a logs/cloudflared.log
 
         printf '%s' "$URL" > runtime/dashboard-url.txt
         echo "DASHBOARD URL: $URL"
