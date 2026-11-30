@@ -1602,7 +1602,7 @@ jobs:
             if not props.exists():
                 raise RuntimeError('The official Bedrock package did not include server.properties.')
             lines = props.read_text(encoding='utf-8', errors='replace').splitlines()
-            settings = {'server-port': '19132', 'server-portv6': '19133', 'transport': 'nethernet'}
+            settings = {'server-port': '19132', 'server-portv6': '19133', 'max-players': '20', 'transport': 'nethernet'}
             seen = set()
             updated = []
             for line in lines:
