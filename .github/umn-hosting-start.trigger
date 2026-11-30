@@ -1,4 +1,4 @@
-reason=force-final-hosting-replacement-with-current-admin-relay
-requested_at=2026-11-30T14:18:00Z
+reason=final-hosting-session-after-old-run-confirmed-cancelled
+requested_at=2026-11-30T14:19:00Z
 session_minutes=300
 java_version=21
