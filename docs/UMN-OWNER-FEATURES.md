@@ -29,6 +29,8 @@ Official download page: https://www.minecraft.net/en-us/download/server/bedrock
 
 ## Internal UMN Mail
 
-The Owner Dashboard currently shows the Mail area as preparation-only. It does not create mailboxes or issue credentials yet.
+The Admin repository now contains the PostgreSQL persistence foundation: a loopback-only database is provisioned in the Admin workflow, restored from the latest verified encrypted snapshot, and backed up every 120 seconds to the private Admin repository's dedicated mail-backups branch. The snapshot is AES-256-GCM encrypted, RSA-OAEP key-wrapped and RSA-PSS signed. The Admin runner is temporary, so the latest verified snapshot is restored on the next run.
 
-The Admin Node is a temporary GitHub-hosted runner, so its local disk cannot be the only persistent mail store. Mailbox creation must wait until a durable PostgreSQL service or dedicated persistent mail host is provisioned. The planned mail engine is Stalwart, with IMAP and authenticated SMTP available only over Tailscale. No public SMTP relay or external mail delivery is part of the internal-only design.
+The Owner Dashboard Mail area remains preparation-only. Do not create mailboxes or issue credentials until Stalwart is installed, configured to use this PostgreSQL database for data and blob storage, and its mail listeners are bound only to the Admin Tailscale address. No public SMTP relay or external mail delivery is part of the internal-only design.
+
+Git backup payloads are capped at 90 MiB to stay below GitHub's 100 MB single-object limit. If the mail database exceeds that size, move the backup payload to durable object storage rather than increasing Git repository size.
