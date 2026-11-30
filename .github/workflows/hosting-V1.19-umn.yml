@@ -100,22 +100,30 @@ jobs:
     - name: UMN - Load centrally published Tailscale OIDC configuration
       id: umn-tailscale-config
       shell: bash
+      env:
+        GH_TOKEN: \${{ github.token }}
       run: |
         set -euo pipefail
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
-        DISCOVERY_URL="https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/main/umn-gateway.json"
+        DISCOVERY_API_URL="https://api.github.com/repos/Iustin-dev2014/Minecraft-Hosting/contents/umn-gateway.json?ref=main"
         CONFIGURED=false
         ATTEMPT=0
         MAX_ATTEMPTS=120
         LAST_DISCOVERY_REPORT=0
         WAIT_REASON="Admin has not published the complete schema-v2 discovery document yet"
-        # Admin publishes discovery only after its authenticated bootstrap relay is
-        # live. Retry briefly for publication/cache propagation, never forever.
+        # Read the authoritative file through the GitHub API, not raw.githubusercontent.com.
+        # This avoids stale CDN responses when Admin rotates its temporary bootstrap URL.
         while [ "$CONFIGURED" != "true" ]; do
           ATTEMPT=$((ATTEMPT+1))
-          if curl -fsS --connect-timeout 2 --max-time 3 "${DISCOVERY_URL}?cachebust=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ATTEMPT}" -o runtime/umn-gateway-discovery.json 2>/dev/null; then
-            if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
+          rm -f runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json
+          if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 10 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$DISCOVERY_API_URL" -o runtime/umn-gateway-api-response.json 2>/dev/null; then
+            if python3 -c 'import base64,json,sys; envelope=json.load(open(sys.argv[1],encoding="utf-8")); content=base64.b64decode(envelope["content"],validate=False).decode("utf-8"); json.dump(json.loads(content),open(sys.argv[2],"w",encoding="utf-8"))' \
+                runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json; then
+              if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
         import base64, json, re, sys
         data = json.load(open(sys.argv[1], encoding="utf-8"))
         config = data.get("tailscale", {})
@@ -140,35 +148,34 @@ jobs:
             raise SystemExit(1)
         print(client_id)
         print(audience)
-        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", bootstrap):
+        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\\.trycloudflare\\.com", bootstrap):
             raise SystemExit(1)
         print(base64.b64encode(public_key.encode()).decode())
         print(bootstrap)
         PY
-            )"; then
-              CLIENT_ID="$(printf '%s\n' "$TS_VALUES" | sed -n '1p')"
-              AUDIENCE="$(printf '%s\n' "$TS_VALUES" | sed -n '2p')"
-              POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
-              BOOTSTRAP_URL="$(echo "$TS_VALUES" | sed -n 4p)"
-              if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
-                # Raw GitHub/CDN can briefly serve a previous run's discovery file.
-                # Accept only the bootstrap URL whose relay proves it is live now.
-                HEALTH_BODY="$(curl -fsS --connect-timeout 2 --max-time 3 "$BOOTSTRAP_URL/health" 2>/dev/null || true)"
-                if [ "$HEALTH_BODY" = "UMN secure bootstrap relay ready" ]; then
-                  printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
-                  chmod 644 runtime/umn-policy-public.pem
-                  {
-                    echo "client_id=$CLIENT_ID"
-                    echo "audience=$AUDIENCE"
-                    echo "bootstrap_url=$BOOTSTRAP_URL"
-                    echo "configured=true"
-                  } >> "$GITHUB_OUTPUT"
-                  CONFIGURED=true
-                  echo "[UMN] Central discovery JSON validated and the active Admin bootstrap relay passed its live health check."
-                  break
-                else
-                  WAIT_REASON="Complete discovery JSON is published, but its Admin bootstrap relay is not healthy yet"
-                  echo "[UMN] $WAIT_REASON; re-fetching discovery and retrying the live health check."
+              )"; then
+                CLIENT_ID="$(printf '%s\\n' "$TS_VALUES" | sed -n '1p')"
+                AUDIENCE="$(printf '%s\\n' "$TS_VALUES" | sed -n '2p')"
+                POLICY_KEY_B64="$(printf '%s\\n' "$TS_VALUES" | sed -n '3p')"
+                BOOTSTRAP_URL="$(printf '%s\\n' "$TS_VALUES" | sed -n '4p')"
+                if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
+                  HEALTH_BODY="$(curl -fsS --connect-timeout 5 --max-time 8 "$BOOTSTRAP_URL/health" 2>/dev/null | tr -d '\\r\\n' || true)"
+                  if [ "$HEALTH_BODY" = "UMN secure bootstrap relay ready" ]; then
+                    printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
+                    chmod 644 runtime/umn-policy-public.pem
+                    {
+                      echo "client_id=$CLIENT_ID"
+                      echo "audience=$AUDIENCE"
+                      echo "bootstrap_url=$BOOTSTRAP_URL"
+                      echo "configured=true"
+                    } >> "$GITHUB_OUTPUT"
+                    CONFIGURED=true
+                    echo "[UMN] Current Admin discovery document was read directly from GitHub API."
+                    echo "[UMN] The active Admin bootstrap relay passed its HTTPS health check."
+                    break
+                  else
+                    WAIT_REASON="Current Admin discovery was read, but its bootstrap relay health check is not ready yet"
+                  fi
                 fi
               fi
             fi
@@ -179,11 +186,11 @@ jobs:
             LAST_DISCOVERY_REPORT="$NOW"
           fi
           if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
-            echo "::error::No valid central discovery document with a live Admin bootstrap relay became available after 120 seconds."
-            echo "::error::Start/restart the UMN Admin Node and check its 'Publish central Minecraft Hosting discovery document' step."
+            echo "::error::No current Admin discovery document with a healthy bootstrap relay became available after 120 attempts."
+            echo "::error::Check the Admin 'Start authenticated UMN state bootstrap tunnel' step and its public HTTPS health endpoint."
             exit 1
           fi
-          sleep 1
+          sleep 2
         done
         echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
 
