@@ -930,7 +930,7 @@ jobs:
         sudo apt-get install -y curl wget jq unzip zip git gnupg
         python -m venv .venv
         .venv/bin/pip install --upgrade pip
-        .venv/bin/pip install flask psutil requests
+        .venv/bin/pip install flask psutil requests pyjwt
 
     - name: Restore Owner credentials from private Admin
       shell: bash
@@ -1016,6 +1016,7 @@ jobs:
         from functools import wraps
         import psutil
         import requests
+        import jwt
         from flask import Flask, request, jsonify, session, render_template_string
         from werkzeug.exceptions import HTTPException
         BASE = Path(__file__).resolve().parent
@@ -1964,6 +1965,25 @@ jobs:
                 result = {'ok': False, 'error': 'invalid_admin_response'}
             if response.status_code >= 400:
                 raise RuntimeError(str(result.get('message') or result.get('error') or f'Admin returned HTTP {response.status_code}'))
+            domain = result.get('domain')
+            if isinstance(domain, dict):
+                authorization = str(domain.get('authorization_token', ''))
+                public_key_path = Path('runtime/umn-policy-public.pem')
+                if not authorization or not public_key_path.is_file():
+                    raise RuntimeError('Admin domain authorization signature or UMN public verification key is missing.')
+                claims = jwt.decode(
+                    authorization,
+                    public_key_path.read_text(encoding='utf-8'),
+                    algorithms=['RS256'],
+                    audience='umn-owner-domain',
+                    issuer='umn-admin-domain',
+                )
+                if (str(claims.get('instance_id', '')) != instance_id
+                        or str(claims.get('repository_id', '')) != str(os.environ.get('UMN_REPOSITORY_ID', ''))
+                        or str(claims.get('account_id', '')) != str(domain.get('account_id', ''))
+                        or str(claims.get('fqdn', '')) != str(domain.get('fqdn', ''))):
+                    raise RuntimeError('Admin domain signature does not match this Owner, repository and Minecraft instance.')
+                domain.pop('authorization_token', None)
             return result
 
         @app.get('/api/umn/domain')
