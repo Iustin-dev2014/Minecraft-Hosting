@@ -16,7 +16,8 @@ permissions:
   id-token: write
 concurrency:
   group: minecraft-hosting
-  cancel-in-progress: true
+  # Queue retries instead of terminating a live Hosting session mid-restore.
+  cancel-in-progress: false
 jobs:
   hosting:
     runs-on: ubuntu-latest
