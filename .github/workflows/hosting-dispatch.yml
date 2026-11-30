@@ -29,6 +29,11 @@ name: Minecraft Hosting - Start UMN Instance
           - '17'
           - '21'
           - '25'
+      restart_existing:
+        description: Cancel the current Hosting session and start a fresh one
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   actions: write
@@ -41,3 +46,4 @@ jobs:
     with:
       session_minutes: ${{ inputs.session_minutes || '300' }}
       java_version: ${{ inputs.java_version || '21' }}
+      restart_existing: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[restart-hosting]')) || inputs.restart_existing || false }}
