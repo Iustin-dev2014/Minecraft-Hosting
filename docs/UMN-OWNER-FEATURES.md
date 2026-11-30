@@ -29,8 +29,12 @@ Official download page: https://www.minecraft.net/en-us/download/server/bedrock
 
 ## Internal UMN Mail
 
-The Admin repository now contains the PostgreSQL persistence foundation: a loopback-only database is provisioned in the Admin workflow, restored from the latest verified encrypted snapshot, and backed up every 120 seconds to the private Admin repository's dedicated mail-backups branch. The snapshot is AES-256-GCM encrypted, RSA-OAEP key-wrapped and RSA-PSS signed. The Admin runner is temporary, so the latest verified snapshot is restored on the next run.
+The Owner Dashboard Mail area now has mailbox status, mailbox creation and credential recovery for the authenticated UMN Owner. The Admin API independently checks the registered UMN instance and its Tailscale source identity before provisioning the account in Stalwart. Each Owner receives one address in the `@mail.umn.internal` domain. The generated mailbox password is shown after creation and can be recovered through the Owner-only dashboard route; it is encrypted in the private Admin registry and is never stored there in plaintext.
 
-The Owner Dashboard Mail area remains preparation-only. Do not create mailboxes or issue credentials until Stalwart is installed, configured to use this PostgreSQL database for data and blob storage, and its mail listeners are bound only to the Admin Tailscale address. No public SMTP relay or external mail delivery is part of the internal-only design.
+The Admin workflow installs Stalwart and connects it to a loopback-only PostgreSQL database. The default blob and search stores use PostgreSQL as well, so messages, attachments, account data and search metadata are covered by the encrypted database snapshots. Snapshots include Stalwart's external configuration and the private UMN CA key/certificate, are AES-256-GCM encrypted, RSA-OAEP key-wrapped and RSA-PSS signed, and are published immediately after startup plus every 120 seconds.
+
+Mail clients use `mail.umn.internal`, IMAP over SSL/TLS on TCP 993 and SMTP submission over SSL/TLS on TCP 465. The hostname resolves only in the private UMN DNS zone. The dashboard provides the UMN CA certificate, which must be trusted by each device/mail client. Client compatibility with a user-installed private CA depends on the mail app and device.
+
+UMN Mail is private-only: devices must be connected to Tailscale; inbound SMTP/25 and outbound public SMTP relay are blocked. Mail is exchanged only within `@mail.umn.internal`. There is no public MX service or external mail delivery.
 
 Git backup payloads are capped at 90 MiB to stay below GitHub's 100 MB single-object limit. If the mail database exceeds that size, move the backup payload to durable object storage rather than increasing Git repository size.
