@@ -10,14 +10,18 @@ name: Minecraft Hosting - Ultimate Edition V1.19 (UMN Network + Bore + Colorful 
         type: string
         required: false
         default: '21'
+      restart_existing:
+        type: boolean
+        required: false
+        default: false
 permissions:
   actions: write
   contents: write
   id-token: write
 concurrency:
   group: minecraft-hosting
-  # Queue retries instead of terminating a live Hosting session mid-restore.
-  cancel-in-progress: false
+  # Only an explicitly requested restart may replace a currently active Hosting session.
+  cancel-in-progress: ${{ inputs.restart_existing == true }}
 jobs:
   hosting:
     runs-on: ubuntu-latest
