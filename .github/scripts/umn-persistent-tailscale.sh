@@ -159,19 +159,72 @@ fi
 unset STATE_OIDC_TOKEN
 sudo tailscale set --operator="$USER" --accept-dns=false
 
+# Tailscale may acknowledge "up" before its local status snapshot has
+# converged to BackendState=Running and the final tag/IP set. Poll the same
+# restored device instead of treating this short propagation window as failure.
 TS_IP=""
+IDENTITY_READY=false
 for attempt in $(seq 1 30); do
   TS_IP="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
-  if [ -n "$TS_IP" ]; then break; fi
+  if [ -n "$TS_IP" ] && tailscale status --json > runtime/umn-tailscale-status.json 2>/dev/null; then
+    if python3 - "$UMN_INSTANCE_ID" "$TS_IP" <<'PY'
+import json, sys
+from pathlib import Path
+data=json.loads(Path("runtime/umn-tailscale-status.json").read_text())
+self_data=data.get("Self",{})
+record=json.loads(Path(".github/umn-tailscale-device.json").read_text()) if Path(".github/umn-tailscale-device.json").exists() else {}
+expected_id=str(record.get("device_id",""))
+actual_id=str(self_data.get("ID",""))
+valid=(
+  str(data.get("BackendState","")).lower()=="running"
+  and bool(actual_id)
+  and (not expected_id or actual_id==expected_id)
+  and str(self_data.get("HostName",""))==sys.argv[1]
+  and "tag:umn-instance" in (self_data.get("Tags") or [])
+  and sys.argv[2] in (self_data.get("TailscaleIPs") or [])
+  and self_data.get("Online") is not False
+)
+sys.exit(0 if valid else 1)
+PY
+    then
+      IDENTITY_READY=true
+      break
+    fi
+  fi
   sleep 2
 done
-if [ -z "$TS_IP" ]; then
-  echo "::error::Persistent Tailscale device did not become online."
-  tailscale status || true
+
+if [ "$IDENTITY_READY" != true ]; then
+  python3 - "$UMN_INSTANCE_ID" "$TS_IP" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    data=json.loads(Path("runtime/umn-tailscale-status.json").read_text())
+except Exception:
+    data={}
+self_data=data.get("Self",{})
+saved={}
+try:
+    saved=json.loads(Path(".github/umn-tailscale-device.json").read_text())
+except Exception:
+    pass
+print("[UMN] Tailscale postflight did not converge after 60 seconds; identity was not replaced.")
+print(json.dumps({
+    "backend_state":data.get("BackendState"),
+    "expected_device_id":saved.get("device_id"),
+    "actual_device_id":self_data.get("ID"),
+    "expected_hostname":sys.argv[1],
+    "actual_hostname":self_data.get("HostName"),
+    "expected_ip":sys.argv[2],
+    "actual_ips":self_data.get("TailscaleIPs"),
+    "tags":self_data.get("Tags"),
+    "online":self_data.get("Online"),
+},sort_keys=True))
+PY
+  echo "::error::Restored Tailscale device did not reach its verified online state; refusing to register a replacement."
   exit 1
 fi
 
-tailscale status --json > runtime/umn-tailscale-status.json
 python3 - "$UMN_INSTANCE_ID" "$TS_IP" "$RESTORED_STATE" <<'PY'
 import json, sys
 from pathlib import Path
@@ -193,7 +246,7 @@ if (str(data.get("BackendState","")).lower()!="running"
         or "tag:umn-instance" not in (self_data.get("Tags") or [])
         or sys.argv[2] not in (self_data.get("TailscaleIPs") or [])
         or self_data.get("Online") is False):
-  raise SystemExit("Tailscale device failed BackendState, ID, hostname, tag, IP, or Online verification.")
+  raise SystemExit("Tailscale device failed final BackendState, ID, hostname, tag, IP, or Online verification.")
 metadata_path=Path(".github/umn-tailscale-device.json")
 if metadata_path.exists():
   previous=json.loads(metadata_path.read_text())
