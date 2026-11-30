@@ -207,6 +207,13 @@ jobs:
       run: |
         set -euo pipefail
         sudo tailscale set --operator="$USER" --accept-dns=false --ssh
+        sudo touch /root/.bashrc
+        if ! sudo grep -Fqx '# UMN SSH: use Bash native command-not-found output' /root/.bashrc; then
+          sudo tee -a /root/.bashrc >/dev/null <<'EOF'
+# UMN SSH: use Bash native command-not-found output
+unset -f command_not_found_handle 2>/dev/null || true
+EOF
+        fi
         tailscale status
         echo "[UMN] Tailscale SSH is enabled on this exact persistent Hosting device."
     - name: UMN - Save initial encrypted Tailscale identity before application startup
