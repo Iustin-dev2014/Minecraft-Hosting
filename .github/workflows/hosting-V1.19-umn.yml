@@ -148,7 +148,7 @@ jobs:
             raise SystemExit(1)
         print(client_id)
         print(audience)
-        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\\.com", bootstrap):
+        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", bootstrap):
             raise SystemExit(1)
         print(base64.b64encode(public_key.encode()).decode())
         print(bootstrap)
