@@ -372,14 +372,15 @@ jobs:
             address=Path("runtime/minecraft-address.txt").read_text(encoding="utf-8").strip()
         except Exception:
             address=""
-        if not address:
-            tailscale_ip=os.environ.get("UMN_TAILSCALE_IP","").strip()
-            if tailscale_ip:
-                address=f"{tailscale_ip}:25565"
+        tailscale_ip=os.environ.get("UMN_TAILSCALE_IP","").strip()
+        if str(config.get("type","")).lower() == "bedrock" and tailscale_ip:
+            address=f"{tailscale_ip}:19132"
+        elif not address and tailscale_ip:
+            address=f"{tailscale_ip}:25565"
         try:
             dashboard_url=Path("runtime/dashboard-url.txt").read_text(encoding="utf-8").strip()
         except Exception:
-            dashboard_url=""
+            dashboard_url=""url=""
         print(json.dumps({
             "instance_id": os.environ.get("UMN_INSTANCE_ID",""),
             "account_login": os.environ.get("UMN_ACCOUNT_LOGIN",""),
@@ -1172,14 +1173,14 @@ jobs:
             if stage != previous:
                 install_log(f'ETAPĂ: {stage}')
 
-        def download(url, destination, low=10, high=75, stage=None):
+        def download(url, destination, low=10, high=75, stage=None, user_agent=None):
             destination = Path(destination)
             destination.parent.mkdir(parents=True, exist_ok=True)
             temporary = destination.with_suffix(destination.suffix + '.part')
             label = stage or f'Downloading {destination.name}'
             install_log(f'URL DESCĂRCARE: {url}')
             install_update(low, f'{label} — conectare la URL')
-            req = urllib.request.Request(url, headers={'User-Agent': 'Minecraft-Hosting/1.8 (+https://github.com/)'})
+            req = urllib.request.Request(url, headers={'User-Agent': user_agent or 'Minecraft-Hosting/1.8 (+https://github.com/)'})
             last_logged = -1
             try:
                 with urllib.request.urlopen(req, timeout=300) as response:
@@ -1561,23 +1562,25 @@ jobs:
             return ['-jar', 'BungeeCord.jar']
 
         def install_bedrock():
-            official_page = 'https://www.minecraft.net/en-us/download/server/bedrock'
+            metadata_url = 'https://net-secondary.web.minecraft-services.net/api/v1.0/download/links'
             install_update(8, 'Reading official Mojang Bedrock download metadata')
-            req = urllib.request.Request(official_page, headers={'User-Agent': 'Mozilla/5.0 (compatible; UMN-Hosting/1.0)', 'Accept': 'text/html'})
+            req = urllib.request.Request(metadata_url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
             with urllib.request.urlopen(req, timeout=45) as response:
-                page = response.read().decode('utf-8', 'replace').replace('\\/', '/').replace('&amp;', '&')
-            matches = re.findall(r'https://www\.minecraft\.net/bedrockdedicatedserver/bin-linux/bedrock-server-[0-9.]+\.zip', page, re.I)
-            if not matches:
-                versions = re.findall(r'bedrock-server-([0-9.]+)\.zip', page, re.I)
-                if versions:
-                    matches = [f"https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-{versions[-1]}.zip"]
-            if not matches:
-                raise RuntimeError('The official Minecraft download page did not expose a Linux Bedrock Dedicated Server package URL. No third-party mirror will be used.')
-            url = matches[-1]
+                metadata = json.loads(response.read().decode('utf-8'))
+            links = metadata.get('result', {}).get('links', [])
+            entry = next((item for item in links if isinstance(item, dict) and item.get('downloadType') == 'serverBedrockLinux'), None)
+            url = str((entry or {}).get('downloadUrl', ''))
+            if not url.startswith('https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-') or not url.endswith('.zip'):
+                raise RuntimeError('Mojang did not return a valid official Linux Bedrock Dedicated Server URL. No third-party mirror will be used.')
             version_match = re.search(r'bedrock-server-([0-9.]+)\.zip', url, re.I)
-            bedrock_version = version_match.group(1) if version_match else 'latest'
+            if not version_match:
+                raise RuntimeError('The official Bedrock download URL did not include a recognizable version.')
+            bedrock_version = version_match.group(1)
+            numeric_version = tuple(int(part) for part in bedrock_version.split('.')[:3] if part.isdigit())
+            if len(numeric_version) < 3 or numeric_version < (1, 26, 60):
+                raise RuntimeError(f'Mojang latest stable Bedrock build is {bedrock_version}; UMN requires 1.26.60 or newer for NetherNet transport.')
             archive_path = ROOT / '.bedrock-server-download.zip'
-            download(url, archive_path, 10, 78, 'Downloading official Mojang Bedrock Dedicated Server')
+            download(url, archive_path, 10, 78, 'Downloading official Mojang Bedrock Dedicated Server', user_agent='Mozilla/5.0')
             install_update(82, 'Extracting official Bedrock server package')
             with zipfile.ZipFile(archive_path) as archive:
                 for item in archive.infolist():
@@ -1612,7 +1615,7 @@ jobs:
                 if key not in seen:
                     updated.append(f'{key}={value}')
             props.write_text('\n'.join(updated) + '\n', encoding='utf-8')
-            install_log(f'Official Bedrock Dedicated Server package installed; release={bedrock_version}; transport=nethernet; TCP/UDP port=19132.')
+            install_log(f'Official Bedrock Dedicated Server installed; release={bedrock_version}; transport=nethernet; TCP/UDP port=19132.')
             return ['./bedrock_server'], bedrock_version
 
         def install_worker(data):
