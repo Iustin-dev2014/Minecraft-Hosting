@@ -299,7 +299,9 @@ jobs:
           python3 -c 'import secrets; print(secrets.token_hex(32))' > runtime/umn-local-control-token
         fi
         chmod 600 runtime/umn-local-control-token
-        echo "UMN_LOCAL_CONTROL_TOKEN=$(cat runtime/umn-local-control-token)" >> "$GITHUB_ENV"
+        UMN_LOCAL_CONTROL_TOKEN="$(cat runtime/umn-local-control-token)"
+        echo "::add-mask::$UMN_LOCAL_CONTROL_TOKEN"
+        echo "UMN_LOCAL_CONTROL_TOKEN=$UMN_LOCAL_CONTROL_TOKEN" >> "$GITHUB_ENV"
     - name: UMN - Register instance and keep background heartbeat active
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       env:
@@ -1002,7 +1004,9 @@ jobs:
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         # Owner credentials are always restored from the private Admin registry.
         # No repository secret or fork-specific variable is required.
-        echo "SESSION_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" >> "$GITHUB_ENV"
+        SESSION_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+        echo "::add-mask::$SESSION_SECRET"
+        echo "SESSION_SECRET=$SESSION_SECRET" >> "$GITHUB_ENV"
     - name: Generate application
       shell: bash
       run: |-
