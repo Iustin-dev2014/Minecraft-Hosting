@@ -1560,6 +1560,61 @@ jobs:
             download(url, ROOT / 'BungeeCord.jar', 10, 75, 'Downloading BungeeCord proxy JAR')
             return ['-jar', 'BungeeCord.jar']
 
+        def install_bedrock():
+            official_page = 'https://www.minecraft.net/en-us/download/server/bedrock'
+            install_update(8, 'Reading official Mojang Bedrock download metadata')
+            req = urllib.request.Request(official_page, headers={'User-Agent': 'Mozilla/5.0 (compatible; UMN-Hosting/1.0)', 'Accept': 'text/html'})
+            with urllib.request.urlopen(req, timeout=45) as response:
+                page = response.read().decode('utf-8', 'replace').replace('\\/', '/').replace('&amp;', '&')
+            matches = re.findall(r'https://www\.minecraft\.net/bedrockdedicatedserver/bin-linux/bedrock-server-[0-9.]+\.zip', page, re.I)
+            if not matches:
+                versions = re.findall(r'bedrock-server-([0-9.]+)\.zip', page, re.I)
+                if versions:
+                    matches = [f"https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-{versions[-1]}.zip"]
+            if not matches:
+                raise RuntimeError('The official Minecraft download page did not expose a Linux Bedrock Dedicated Server package URL. No third-party mirror will be used.')
+            url = matches[-1]
+            version_match = re.search(r'bedrock-server-([0-9.]+)\.zip', url, re.I)
+            bedrock_version = version_match.group(1) if version_match else 'latest'
+            archive_path = ROOT / '.bedrock-server-download.zip'
+            download(url, archive_path, 10, 78, 'Downloading official Mojang Bedrock Dedicated Server')
+            install_update(82, 'Extracting official Bedrock server package')
+            with zipfile.ZipFile(archive_path) as archive:
+                for item in archive.infolist():
+                    normalized = item.filename.replace('\\', '/')
+                    if normalized.startswith('/') or '..' in normalized.split('/'):
+                        raise RuntimeError('The official Bedrock archive contains an unsafe path; extraction was blocked.')
+                archive.extractall(ROOT)
+            archive_path.unlink(missing_ok=True)
+            executable = ROOT / 'bedrock_server'
+            if not executable.is_file():
+                candidates = list(ROOT.glob('**/bedrock_server'))
+                if candidates:
+                    executable = candidates[0]
+            if not executable.is_file():
+                raise RuntimeError('The official Bedrock package was extracted but bedrock_server was not found.')
+            executable.chmod(executable.stat().st_mode | 0o111)
+            props = ROOT / 'server.properties'
+            if not props.exists():
+                raise RuntimeError('The official Bedrock package did not include server.properties.')
+            lines = props.read_text(encoding='utf-8', errors='replace').splitlines()
+            settings = {'server-port': '19132', 'server-portv6': '19133', 'transport': 'nethernet'}
+            seen = set()
+            updated = []
+            for line in lines:
+                key = line.split('=', 1)[0].strip() if '=' in line else ''
+                if key in settings:
+                    updated.append(f'{key}={settings[key]}')
+                    seen.add(key)
+                else:
+                    updated.append(line)
+            for key, value in settings.items():
+                if key not in seen:
+                    updated.append(f'{key}={value}')
+            props.write_text('\n'.join(updated) + '\n', encoding='utf-8')
+            install_log(f'Official Bedrock Dedicated Server package installed; release={bedrock_version}; transport=nethernet; TCP/UDP port=19132.')
+            return ['./bedrock_server'], bedrock_version
+
         def install_worker(data):
             global cfg
             try:
@@ -1571,9 +1626,9 @@ jobs:
                 memory = str(data.get('memory', '4G')).upper().strip()
                 if memory not in ('2G', '3G', '4G', '5G', '6G', '8G', '10G', '12G'):
                     raise ValueError('Choose a supported RAM allocation')
-                if not re.fullmatch('[0-9A-Za-z._-]+', mc):
+                if not re.fullmatch('[0-9A-Za-z._-]+', mc) and not (kind == 'Bedrock' and mc == 'latest'):
                     raise ValueError('Select a valid Minecraft version')
-                if kind not in ('Vanilla', 'Paper', 'Fabric', 'Forge', 'NeoForge', 'Velocity', 'Folia', 'Quilt', 'Arclight', 'BungeeCord'):
+                if kind not in ('Vanilla', 'Paper', 'Fabric', 'Forge', 'NeoForge', 'Velocity', 'Folia', 'Quilt', 'Arclight', 'BungeeCord', 'Bedrock'):
                     raise ValueError('Unsupported server software')
                 if kind in ('Fabric', 'Forge', 'NeoForge', 'Velocity', 'Quilt', 'Arclight', 'BungeeCord') and (not loader):
                     raise ValueError(f'Select a valid {kind} version')
@@ -1600,10 +1655,16 @@ jobs:
                     command = install_quilt(mc, loader)
                 elif kind == 'Arclight':
                     command = install_arclight(mc, loader)
+                elif kind == 'Bedrock':
+                    command, mc = install_bedrock()
+                    loader = ''
                 else:
                     command = install_bungeecord(loader)
                 install_update(82, 'Creating server configuration')
-                if kind not in ('Velocity', 'BungeeCord'):
+                if kind == 'Bedrock':
+                    if not (ROOT / 'server.properties').is_file():
+                        raise RuntimeError('Bedrock server.properties is missing after installation.')
+                elif kind not in ('Velocity', 'BungeeCord'):
                     (ROOT / 'eula.txt').write_text('eula=true\n')
                     props = ROOT / 'server.properties'
                     if not props.exists():
@@ -1636,10 +1697,16 @@ jobs:
                 memory = str(cfg.get('memory', '4G')).upper()
                 if memory not in ('2G', '3G', '4G', '5G', '6G', '8G', '10G', '12G'):
                     memory = '4G'
-                args = ['java', '-Xms1G', '-Xmx' + memory] + command
+                launch_env = None
+                if str(cfg.get('type', '')).lower() == 'bedrock':
+                    args = command or ['./bedrock_server']
+                    launch_env = os.environ.copy()
+                    launch_env['LD_LIBRARY_PATH'] = str(ROOT) + (':' + launch_env['LD_LIBRARY_PATH'] if launch_env.get('LD_LIBRARY_PATH') else '')
+                else:
+                    args = ['java', '-Xms1G', '-Xmx' + memory] + command
                 handle = open(LOG, 'a', buffering=1)
                 run_log_start = LOG.stat().st_size if LOG.exists() else 0
-                process = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.PIPE, stdout=handle, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                process = subprocess.Popen(args, cwd=ROOT, env=launch_env, stdin=subprocess.PIPE, stdout=handle, stderr=subprocess.STDOUT, text=True, start_new_session=True)
                 handle.close()
                 (RUNTIME / 'server.pid').write_text(str(process.pid))
                 started_at = time.time()
@@ -1677,7 +1744,9 @@ jobs:
             except OSError:
                 return False
             kind = str(cfg.get('type', '')).lower()
-            if kind in ('velocity', 'bungeecord'):
+            if kind == 'bedrock':
+                patterns = ('\\bServer started\\b', '\\bIPv4 supported, port: 19132\\b', '\\bIPv6 supported, port: 19133\\b')
+            elif kind in ('velocity', 'bungeecord'):
                 patterns = ('\\bDone \\([^)]+\\)!', '\\bListening on\\b', '\\bEnabled BungeeCord version\\b')
             else:
                 patterns = ('\\bDone \\([^)]+\\)!', '\\bFor help, type [\\\'\\"]help[\\\'\\"]', '\\bServer started\\b')
