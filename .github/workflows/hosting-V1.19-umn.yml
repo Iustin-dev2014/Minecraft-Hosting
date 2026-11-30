@@ -2708,4 +2708,5 @@ jobs:
       shell: bash
       env:
         UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+        GH_TOKEN: ${{ github.token }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
