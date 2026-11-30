@@ -380,7 +380,7 @@ jobs:
         try:
             dashboard_url=Path("runtime/dashboard-url.txt").read_text(encoding="utf-8").strip()
         except Exception:
-            dashboard_url=""url=""
+            dashboard_url=""
         print(json.dumps({
             "instance_id": os.environ.get("UMN_INSTANCE_ID",""),
             "account_login": os.environ.get("UMN_ACCOUNT_LOGIN",""),
