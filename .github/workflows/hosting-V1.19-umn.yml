@@ -101,7 +101,7 @@ jobs:
       id: umn-tailscale-config
       shell: bash
       env:
-        GH_TOKEN: \${{ github.token }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         mkdir -p logs runtime
@@ -148,18 +148,18 @@ jobs:
             raise SystemExit(1)
         print(client_id)
         print(audience)
-        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\\.trycloudflare\\.com", bootstrap):
+        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\\.com", bootstrap):
             raise SystemExit(1)
         print(base64.b64encode(public_key.encode()).decode())
         print(bootstrap)
         PY
               )"; then
-                CLIENT_ID="$(printf '%s\\n' "$TS_VALUES" | sed -n '1p')"
-                AUDIENCE="$(printf '%s\\n' "$TS_VALUES" | sed -n '2p')"
-                POLICY_KEY_B64="$(printf '%s\\n' "$TS_VALUES" | sed -n '3p')"
-                BOOTSTRAP_URL="$(printf '%s\\n' "$TS_VALUES" | sed -n '4p')"
+                CLIENT_ID="$(printf '%s\n' "$TS_VALUES" | sed -n '1p')"
+                AUDIENCE="$(printf '%s\n' "$TS_VALUES" | sed -n '2p')"
+                POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
+                BOOTSTRAP_URL="$(printf '%s\n' "$TS_VALUES" | sed -n '4p')"
                 if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
-                  HEALTH_BODY="$(curl -fsS --connect-timeout 5 --max-time 8 "$BOOTSTRAP_URL/health" 2>/dev/null | tr -d '\\r\\n' || true)"
+                  HEALTH_BODY="$(curl -fsS --connect-timeout 5 --max-time 8 "$BOOTSTRAP_URL/health" 2>/dev/null | tr -d '\r\n' || true)"
                   if [ "$HEALTH_BODY" = "UMN secure bootstrap relay ready" ]; then
                     printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
                     chmod 644 runtime/umn-policy-public.pem
