@@ -1,2 +1,2 @@
 UMN Minecraft Hosting deployment trigger.
-Revision: detailed IMAP-POP3-SMTP settings, Owner credential recovery, and public Root CA download.
+Revision: final runner-verified Root CA cache, IMAP-POP3-SMTP client setup, and reauthenticated Owner credential recovery.
