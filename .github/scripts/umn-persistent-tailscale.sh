@@ -58,6 +58,93 @@ else
   exit 1
 fi
 unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
+
+if [ "$RESTORE_CODE" = "200" ]; then
+  RESTORED_STATE=true
+  python3 - <<'PY'
+import base64, json
+from pathlib import Path
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+envelope=json.loads(Path("runtime/umn-state-restore.json").read_text())
+private=serialization.load_pem_private_key(Path("runtime/umn-state-session.key").read_bytes(),password=None)
+wrapped=base64.b64decode(envelope["wrapped_key"],validate=True)
+key=private.decrypt(wrapped,padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+nonce=base64.b64decode(envelope["nonce"],validate=True)
+ciphertext=base64.b64decode(envelope["ciphertext"],validate=True)
+state=AESGCM(key).decrypt(nonce,ciphertext,envelope["instance_id"].encode())
+if not state or len(state)>8*1024*1024:
+    raise SystemExit("Restored Tailscale state has an invalid size.")
+Path("runtime/tailscaled.state.restored").write_bytes(state)
+Path("runtime/umn-state-session.key").unlink(missing_ok=True)
+Path("runtime/umn-state-session.pub").unlink(missing_ok=True)
+print(f"[UMN] Decrypted persistent Tailscale state securely ({len(state)} bytes).")
+PY
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 https://tailscale.com/install.sh | sh
+  sudo systemctl stop tailscaled || true
+  sudo install -d -m 0700 /var/lib/tailscale
+  sudo install -m 0600 runtime/tailscaled.state.restored "$STATE_PATH"
+  sudo systemctl start tailscaled
+
+  # Before asking tailscaled to reconnect, inspect the identity already present
+  # in the restored daemon state. A mismatch is a hard stop, never a new login.
+  if [ -f .github/umn-tailscale-device.json ]; then
+    IDENTITY_READY=false
+    for attempt in $(seq 1 15); do
+      if tailscale status --json > runtime/umn-tailscale-preflight.json 2>/dev/null &&
+         jq -e '.Self.ID and (.Self.ID | tostring | length > 0)' runtime/umn-tailscale-preflight.json >/dev/null 2>&1; then
+        IDENTITY_READY=true
+        break
+      fi
+      sleep 1
+    done
+    if [ "$IDENTITY_READY" != true ]; then
+      sudo systemctl stop tailscaled || true
+      echo "::error::Restored Tailscale state did not expose its saved Self ID; refusing to authenticate or create a replacement."
+      exit 1
+    fi
+    python3 - <<'PY'
+import json
+from pathlib import Path
+saved=json.loads(Path(".github/umn-tailscale-device.json").read_text())
+live=json.loads(Path("runtime/umn-tailscale-preflight.json").read_text())
+expected=str(saved.get("device_id",""))
+actual=str(live.get("Self",{}).get("ID",""))
+if not expected or actual != expected:
+    raise SystemExit(f"Restored Tailscale state ID mismatch (saved={expected or 'missing'}, restored={actual or 'missing'}); refusing to run tailscale up.")
+print(f"[UMN] Preflight confirmed the restored daemon contains the saved device ID {actual}.")
+PY
+  fi
+
+  sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false --operator="$USER" --ssh
+  echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
+elif [ "$RESTORE_CODE" = "404" ]; then
+  if [ -f .github/umn-tailscale-device.json ]; then
+    DEVICE_ID="$SAVED_DEVICE_ID"
+    DEVICE_IP="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("tailscale_ip","unknown"))')"
+    REPLACEMENT_ALLOWED=true
+    echo "::warning::Admin verified that the saved device $DEVICE_ID ($DEVICE_IP) is ABSENT from the tailnet and no encrypted state exists."
+    echo "[UMN] A replacement is permitted. The old metadata lock remains intact until the new node is online and verified."
+  else
+    echo "[UMN] Admin confirmed that no previous state or matching tailnet device exists; creating the first non-ephemeral identity."
+  fi
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 https://tailscale.com/install.sh | sh
+  TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
+  TS_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$TS_OIDC_URL" | jq -er .value)"
+  sudo systemctl start tailscaled
+  sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false --ssh
+  unset TS_OIDC_TOKEN
+  if [ "$REPLACEMENT_ALLOWED" = true ]; then
+    echo "[UMN] Replacement registration completed after Admin confirmed the previous Device ID is absent."
+  else
+    echo "[UMN] First persistent Tailscale device registration completed."
+  fi
+else
+  echo "::error::Unexpected Admin restore result (HTTP $RESTORE_CODE); refusing to register a replacement."
+  exit 1
+fi
+unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 sudo tailscale set --operator="$USER" --accept-dns=false --ssh
 
 # Tailscale may acknowledge "up" before its local status snapshot has
@@ -161,7 +248,6 @@ if metadata_path.exists():
 metadata_path.write_text(json.dumps(record,indent=2)+"\n")
 print(f"[UMN] Persistent device metadata verified for Device ID {record['device_id']}.")
 PY
-echo "UMN_STATE_BOOTSTRAP_URL=$UMN_STATE_BOOTSTRAP_URL" >> "$GITHUB_ENV"
 echo "UMN_TAILSCALE_STATE_PATH=$STATE_PATH" >> "$GITHUB_ENV"
 echo "UMN_TAILSCALE_IP=$TS_IP" >> "$GITHUB_ENV"
 echo "[UMN] Persistent Tailscale device is online at $TS_IP."
