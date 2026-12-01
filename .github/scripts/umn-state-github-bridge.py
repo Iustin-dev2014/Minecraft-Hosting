@@ -175,6 +175,9 @@ def run(args):
             Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\n")
             Path(args.status_file).write_text(str(result["status"]) + "\n")
             delete_file(response_path, response_file["sha"])
+            if args.action == "save":
+                private_path.unlink(missing_ok=True)
+                Path("runtime/umn-state-save-session.pub").unlink(missing_ok=True)
             print(f"[UMN] Private Admin confirmed {args.action} (HTTP {result['status']}).", flush=True)
             return
         time.sleep(5)
