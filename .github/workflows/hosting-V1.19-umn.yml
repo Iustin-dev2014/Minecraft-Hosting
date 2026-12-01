@@ -121,7 +121,7 @@ jobs:
         URL="https://api.github.com/repos/Iustin-dev2014/Minecraft-Hosting/contents/umn-gateway.json?ref=main"
         for attempt in $(seq 1 120); do
           if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 10 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$URL" -o runtime/umn-gateway-api-response.json 2>/dev/null; then
-            if python3 - runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json <<'PY'
+            if .venv/bin/python - runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json <<'PY'
         import base64,hashlib,json,re,sys
         from cryptography.hazmat.primitives import serialization
         e=json.load(open(sys.argv[1])); d=json.loads(base64.b64decode(e["content"]).decode())
