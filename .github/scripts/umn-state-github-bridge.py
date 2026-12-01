@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Client for the encrypted, private-key-authenticated UMN GitHub Contents bridge."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import requests
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+REPO = "Iustin-dev2014/Minecraft-Hosting"
+BRANCH = "main"
+REQUEST_DIR = ".umn-state-bridge/requests"
+RESPONSE_DIR = ".umn-state-bridge/responses"
+REQ_LABEL = b"UMN-STATE-GITHUB-BRIDGE-v1"
+RESP_LABEL = b"UMN-STATE-GITHUB-BRIDGE-RESPONSE-v1"
+MAX_FILE = 900_000
+
+
+def fail(message):
+    raise SystemExit("[UMN] " + message)
+
+
+def headers():
+    token = os.environ.get("GH_TOKEN", "").strip()
+    if not token:
+        fail("GITHUB_TOKEN is unavailable; cannot use the encrypted state bridge.")
+    return {"Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28"}
+
+
+def get_file(path):
+    r = requests.get(f"https://api.github.com/repos/{REPO}/contents/{path}",
+                     headers=headers(), params={"ref": BRANCH}, timeout=25)
+    if r.status_code == 404:
+        return None
+    if r.status_code != 200:
+        fail(f"GitHub state bridge read failed for {path} (HTTP {r.status_code}).")
+    return r.json()
+
+
+def put_file(path, raw, message):
+    if len(raw) > MAX_FILE:
+        fail(f"Encrypted bridge request is too large for the GitHub Contents transport ({len(raw)} bytes).")
+    url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+    for attempt in range(1, 7):
+        current = requests.get(url, headers=headers(), params={"ref": BRANCH}, timeout=25)
+        sha = current.json().get("sha", "") if current.status_code == 200 else ""
+        if current.status_code not in (200, 404):
+            fail(f"Could not inspect bridge request path (HTTP {current.status_code}).")
+        body = {"message": message, "content": base64.b64encode(raw).decode(), "branch": BRANCH}
+        if sha:
+            body["sha"] = sha
+        saved = requests.put(url, headers=headers(), json=body, timeout=30)
+        if saved.status_code in (200, 201):
+            return
+        if saved.status_code not in (409, 422):
+            fail(f"Could not publish encrypted bridge request (HTTP {saved.status_code}).")
+        time.sleep(attempt)
+    fail("GitHub Contents bridge request conflicted repeatedly; no identity was changed.")
+
+
+def delete_file(path, sha):
+    r = requests.delete(f"https://api.github.com/repos/{REPO}/contents/{path}",
+                        headers=headers(), json={"message": "UMN: consume encrypted state bridge response",
+                                                 "sha": sha, "branch": BRANCH}, timeout=25)
+    if r.status_code not in (200, 404):
+        print(f"[UMN] Warning: response cleanup returned HTTP {r.status_code}.", file=sys.stderr)
+
+
+def load_rsa_private(path):
+    key = serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
+    if not isinstance(key, rsa.RSAPrivateKey):
+        fail("Temporary response key is not RSA.")
+    return key
+
+
+def encrypt_request(admin_public_pem, request_id, instance_id, action, message):
+    public = serialization.load_pem_public_key(admin_public_pem)
+    key = os.urandom(32)
+    nonce = os.urandom(12)
+    aad = f"{instance_id}|{action}|{request_id}".encode()
+    ciphertext = AESGCM(key).encrypt(nonce, json.dumps(message, separators=(",", ":")).encode(), aad)
+    wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                               algorithm=hashes.SHA256(), label=REQ_LABEL))
+    envelope = {"schema_version": 1, "request_id": request_id,
+                "instance_id": instance_id, "action": action,
+                "nonce": base64.b64encode(nonce).decode(),
+                "wrapped_key": base64.b64encode(wrapped).decode(),
+                "ciphertext": base64.b64encode(ciphertext).decode()}
+    return json.dumps(envelope, separators=(",", ":")).encode()
+
+
+def run(args):
+    if not re.fullmatch(r"umn-[0-9]{5,20}", args.instance_id):
+        fail("Instance ID is invalid.")
+    if not str(args.repository_id).isdigit() or args.instance_id != "umn-" + str(args.repository_id):
+        fail("Repository ID does not match the UMN instance ID.")
+    if not re.fullmatch(r"[0-9]+", os.environ.get("GITHUB_RUN_ID", "")):
+        fail("GitHub workflow run ID is unavailable.")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    if not re.fullmatch(r"[0-9]+", attempt):
+        fail("GitHub workflow attempt is invalid.")
+
+    admin_public_path = Path(args.admin_public_key)
+    admin_public_pem = admin_public_path.read_text(encoding="utf-8")
+    expected_key_id = os.environ.get("UMN_STATE_BRIDGE_KEY_ID", "").strip()
+    actual_key_id = hashlib.sha256(admin_public_pem.encode()).hexdigest()
+    if not expected_key_id or actual_key_id != expected_key_id:
+        fail("Admin bridge public-key fingerprint does not match the published discovery document.")
+
+    if args.action == "restore":
+        private_path = Path(args.client_private_key)
+        private = load_rsa_private(private_path)
+        public_pem = Path(args.client_public_key).read_text(encoding="utf-8")
+        payload = {"repository_id": str(args.repository_id),
+                   "previous_device_id": args.previous_device_id or "",
+                   "public_key": public_pem}
+    else:
+        private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        private_path = Path("runtime/umn-state-save-session.key")
+        public_path = Path("runtime/umn-state-save-session.pub")
+        private_path.parent.mkdir(parents=True, exist_ok=True)
+        private_path.write_bytes(private.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+        os.chmod(private_path, 0o600)
+        public_pem = private.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        public_path.write_text(public_pem, encoding="utf-8")
+        payload = {"repository_id": str(args.repository_id),
+                   "state": base64.b64encode(Path(args.state_file).read_bytes()).decode()}
+
+    oidc = args.oidc_token.strip()
+    if not oidc or len(oidc) > 20000:
+        fail("Short-lived GitHub OIDC token is missing or invalid.")
+    request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
+    message = {"request_id": request_id, "instance_id": args.instance_id,
+               "action": args.action, "oidc_token": oidc,
+               "response_public_key": public_pem, "payload": payload}
+    encrypted = encrypt_request(admin_public_pem, request_id, args.instance_id, args.action, message)
+    request_path = f"{REQUEST_DIR}/{request_id}.json"
+    response_path = f"{RESPONSE_DIR}/{request_id}.json"
+    put_file(request_path, encrypted, f"UMN: encrypted Tailscale {args.action} request {request_id}")
+    print(f"[UMN] Encrypted {args.action} request published to GitHub; waiting for private Admin confirmation.", flush=True)
+
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        response_file = get_file(response_path)
+        if response_file:
+            raw = base64.b64decode(response_file.get("content", ""), validate=False)
+            envelope = json.loads(raw.decode("utf-8"))
+            if (envelope.get("request_id") != request_id
+                    or envelope.get("instance_id") != args.instance_id
+                    or envelope.get("action") != args.action):
+                fail("Admin bridge response identity does not match this workflow run.")
+            nonce = base64.b64decode(envelope["nonce"], validate=True)
+            wrapped = base64.b64decode(envelope["wrapped_key"], validate=True)
+            ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+            key = private.decrypt(wrapped, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                                         algorithm=hashes.SHA256(), label=RESP_LABEL))
+            aad = f"{args.instance_id}|{args.action}|{request_id}|response".encode()
+            result = json.loads(AESGCM(key).decrypt(nonce, ciphertext, aad).decode())
+            if not isinstance(result.get("payload"), dict) or not isinstance(result.get("status"), int):
+                fail("Admin bridge returned a malformed encrypted response.")
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\n")
+            Path(args.status_file).write_text(str(result["status"]) + "\n")
+            delete_file(response_path, response_file["sha"])
+            print(f"[UMN] Private Admin confirmed {args.action} (HTTP {result['status']}).", flush=True)
+            return
+        time.sleep(5)
+    fail(f"Private Admin did not answer the encrypted {args.action} request within {args.timeout} seconds; no replacement device was created.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("restore", "save"))
+    parser.add_argument("--instance-id", required=True)
+    parser.add_argument("--repository-id", required=True)
+    parser.add_argument("--oidc-token", required=True)
+    parser.add_argument("--admin-public-key", default="runtime/umn-state-bridge-public.pem")
+    parser.add_argument("--client-private-key")
+    parser.add_argument("--client-public-key")
+    parser.add_argument("--previous-device-id", default="")
+    parser.add_argument("--state-file")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--status-file", required=True)
+    parser.add_argument("--timeout", type=int, default=360)
+    args = parser.parse_args()
+    if args.action == "restore" and not all((args.client_private_key, args.client_public_key)):
+        fail("Restore requires the temporary RSA response key pair.")
+    if args.action == "save" and not args.state_file:
+        fail("Save requires the Tailscale state file.")
+    run(args)
+
+
+if __name__ == "__main__":
+    main()
