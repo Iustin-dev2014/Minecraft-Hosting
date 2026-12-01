@@ -35,6 +35,15 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+    - name: Restore newest committed server data from the user repository
+      shell: bash
+      run: |
+        set -euo pipefail
+        git fetch --no-tags origin "$GITHUB_REF_NAME"
+        git reset --hard FETCH_HEAD
+        echo "[UMN] Restored the latest committed server-data and backup snapshot from origin/$GITHUB_REF_NAME."
+        LAST_SERVER_COMMIT="$(git log -1 --format='%cI %H' -- server-data 2>/dev/null || true)"
+        echo "[UMN] Latest saved server-data revision: ${LAST_SERVER_COMMIT:-not yet committed}"
     - name: Setup Python for encrypted state bootstrap
       uses: actions/setup-python@v5
       with:
@@ -519,7 +528,8 @@ jobs:
                     call(f"http://{admin}:8787/api/v1/credentials/ack", "POST", {
                         "instance_id": instance, "version": credential_version
                     }, {"Content-Type": "application/json"}, timeout=10)
-                    print(f"[UMN] New password! Owner credentials updated from Admin (version {credential_version}); plaintext was not logged.")
+                    Path("runtime/umn-owner-credential-version").write_text(str(credential_version) + chr(10), encoding="ascii")
+                    print(f"[UMN] Owner credential version {credential_version} was applied and acknowledged; plaintext was not logged.")
                 else:
                     print("[UMN] Owner password update is pending until local credentials are initialized; it will be retried.")
             if claims.get("locked"):
@@ -927,8 +937,12 @@ jobs:
             or not re.fullmatch(r"[a-f0-9]{32}\$[a-f0-9]{64}",str(owner.get("password","")))):
             raise SystemExit("Private Admin returned an invalid Owner credential record; refusing startup.")
         Path("runtime/users.json").write_text(json.dumps(users,indent=2)+chr(10),encoding="utf-8")
+        version=data.get("credential_version")
+        if not isinstance(version,int) or isinstance(version,bool) or version < 1:
+            raise SystemExit("Private Admin did not return a valid Owner credential version.")
+        Path("runtime/umn-owner-credential-version").write_text(str(version)+chr(10),encoding="ascii")
         PY
-        echo "[UMN] Owner credentials restored from private Admin. No repository secret or fork-specific variable is required."
+        echo "[UMN] Owner credentials and their version were restored from private Admin."
     - name: Publish private Tailscale Minecraft endpoint (no public game relay)
       shell: bash
       run: |
@@ -950,6 +964,51 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         mkdir -p server-data backups logs runtime
+    - name: Start 60-second server-data repository synchronization
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        cat > runtime/umn-repo-sync.sh <<'UMN_SYNC'
+        #!/usr/bin/env bash
+        set +e
+        exec >> logs/umn-repo-sync.log 2>&1
+        while [ ! -f runtime/umn-repo-sync-stop.flag ]; do
+          sleep 60
+          [ -f runtime/umn-repo-sync-stop.flag ] && break
+          [ -f runtime/purge.flag ] && break
+          [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ] && break
+          git add -A -- server-data backups
+          if [ -f runtime/server.json ]; then git add -f runtime/server.json; fi
+          if git diff --cached --quiet; then
+            continue
+          fi
+          git config user.name "Minecraft Hosting"
+          git config user.email "minecraft-hosting@users.noreply.github.com"
+          git commit -m "UMN: checkpoint live Minecraft server data"
+          PUSHED=0
+          for attempt in 1 2 3 4 5 6; do
+            if git push origin "HEAD:$GITHUB_REF_NAME"; then
+              PUSHED=1
+              break
+            fi
+            git fetch --no-tags origin "$GITHUB_REF_NAME" || { sleep "$attempt"; continue; }
+            if ! git rebase -X theirs FETCH_HEAD; then
+              git rebase --abort >/dev/null 2>&1 || true
+              echo "::error::Periodic server-data sync could not safely reconcile the latest repository revision."
+              break
+            fi
+            sleep "$attempt"
+          done
+          if [ "$PUSHED" -ne 1 ]; then
+            echo "::error::Periodic server-data checkpoint was not pushed; final workflow persistence will retry."
+          fi
+        done
+        UMN_SYNC
+        chmod 0755 runtime/umn-repo-sync.sh
+        nohup bash runtime/umn-repo-sync.sh >/dev/null 2>&1 &
+        echo $! > runtime/umn-repo-sync.pid
+        echo "[UMN] Live server data and backups will be checkpointed to the user repository every 60 seconds."
     - name: Generate credentials
       shell: bash
       run: |
@@ -2888,6 +2947,15 @@ jobs:
         fi
         pkill -f 'cloudflared tunnel' 2>/dev/null || true
         pkill -f 'python app.py' 2>/dev/null || true
+        touch runtime/umn-repo-sync-stop.flag
+        if [ -f runtime/umn-repo-sync.pid ]; then
+          SYNC_PID="$(cat runtime/umn-repo-sync.pid 2>/dev/null || true)"
+          for attempt in $(seq 1 20); do
+            kill -0 "$SYNC_PID" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$SYNC_PID" 2>/dev/null || true
+        fi
     - name: Sync or purge private Owner credentials
       if: always() && steps.umn-tailscale-device.outcome == 'success'
       shell: bash
@@ -2906,12 +2974,16 @@ jobs:
         import json, sys, urllib.request
         from pathlib import Path
         admin = __import__("os").environ["ADMIN_IP"]
-        payload=json.dumps({"instance_id":sys.argv[1],"users":json.loads(Path("runtime/users.json").read_text())}).encode()
+        version_path=Path("runtime/umn-owner-credential-version")
+        if not version_path.is_file():
+            raise SystemExit("Owner credential version is missing; refusing to overwrite the central credential record.")
+        version=int(version_path.read_text(encoding="ascii").strip())
+        payload=json.dumps({"instance_id":sys.argv[1],"users":json.loads(Path("runtime/users.json").read_text()),"credential_version":version}).encode()
         req=urllib.request.Request(f"http://{admin}:8787/api/v1/credentials",data=payload,headers={"Content-Type":"application/json"},method="POST")
         with urllib.request.urlopen(req,timeout=15) as response:
             print(response.read().decode())
         PY
-          echo "Owner credentials synchronized to private Admin storage."
+          echo "Owner credentials synchronized to private Admin storage at the verified credential version."
         fi
 
     - name: FULL SERVER PURGE
