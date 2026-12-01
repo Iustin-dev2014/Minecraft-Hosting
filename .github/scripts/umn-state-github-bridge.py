@@ -111,9 +111,11 @@ def run(args):
         fail("GitHub workflow attempt is invalid.")
 
     admin_public_path = Path(args.admin_public_key)
-    admin_public_pem = admin_public_path.read_text(encoding="utf-8")
+    # Keep PEM material as bytes: cryptography serialization loaders require a buffer,
+    # and hashing these exact bytes preserves the published Admin key fingerprint.
+    admin_public_pem = admin_public_path.read_bytes()
     expected_key_id = os.environ.get("UMN_STATE_BRIDGE_KEY_ID", "").strip()
-    actual_key_id = hashlib.sha256(admin_public_pem.encode()).hexdigest()
+    actual_key_id = hashlib.sha256(admin_public_pem).hexdigest()
     if not expected_key_id or actual_key_id != expected_key_id:
         fail("Admin bridge public-key fingerprint does not match the published discovery document.")
 
