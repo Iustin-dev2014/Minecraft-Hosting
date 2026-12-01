@@ -18,7 +18,7 @@ fi
 STATE_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 STATE_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$STATE_OIDC_URL" | jq -er .value)"
 export UMN_STATE_OIDC_TOKEN="$STATE_OIDC_TOKEN"
-python3 .github/scripts/umn-state-github-bridge.py save \
+.venv/bin/python .github/scripts/umn-state-github-bridge.py save \
   --instance-id "$UMN_INSTANCE_ID" \
   --repository-id "$UMN_REPOSITORY_ID" \
   --state-file "$STATE_PATH" \
