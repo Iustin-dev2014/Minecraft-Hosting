@@ -445,7 +445,7 @@ jobs:
             )
             if reset_policy:
                 reset_commands = response.get("commands", [])
-                if any(item.get("command") != "end_session" for item in reset_commands):
+                if any(item.get("command") not in {"end_session", "refresh_ca"} for item in reset_commands):
                     raise RuntimeError("RESETTED policy may deliver only the safe end_session command")
             if cached_claims is not None:
                 old_epoch = int(cached_claims.get("registration_epoch", 1))
@@ -1990,6 +1990,78 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)), 502
 
+
+        def admin_root_ca_request(path, method='GET'):
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP', '')).strip()
+            instance_id = str(os.environ.get('UMN_INSTANCE_ID', '')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', admin_ip):
+                raise RuntimeError('The private Admin Tailscale address is not available in this Owner session.')
+            if not re.fullmatch(r'umn-[A-Za-z0-9-]{1,100}', instance_id):
+                raise RuntimeError('The UMN instance identity is unavailable.')
+            response=requests.request(method, f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/{path}', timeout=30)
+            if response.status_code >= 400:
+                try: detail=response.json().get('error','Admin certificate request failed')
+                except Exception: detail=f'Admin returned HTTP {response.status_code}'
+                raise RuntimeError(str(detail))
+            return response, instance_id
+
+        @app.get('/api/umn/certificates/status')
+        @roles('Owner')
+        def owner_root_ca_status():
+            try:
+                response, instance_id=admin_root_ca_request('status')
+                result=response.json()
+                if str(result.get('instance_id',''))!=instance_id:
+                    raise RuntimeError('Admin Root CA response belongs to a different Minecraft instance.')
+                return jsonify(result), 200, {'Cache-Control':'no-store'}
+            except Exception as exc:
+                return jsonify(error=str(exc)[:240]), 502
+
+        @app.get('/api/umn/certificates/root.pem')
+        @roles('Owner')
+        def owner_root_ca_download():
+            try:
+                response, instance_id=admin_root_ca_request('root.pem')
+                if not response.text.startswith('-----BEGIN CERTIFICATE-----'):
+                    raise RuntimeError('Admin did not return a valid PEM Root CA certificate.')
+                return response.content, 200, {
+                    'Content-Type':'application/x-pem-file',
+                    'Content-Disposition':'attachment; filename="umn-root-ca.crt"',
+                    'Cache-Control':'no-store',
+                    'X-Content-Type-Options':'nosniff',
+                }
+            except Exception as exc:
+                return jsonify(error=str(exc)[:240]), 502
+
+        @app.post('/api/owner/password/reveal')
+        @roles('Owner')
+        def owner_password_reveal():
+            data=request.get_json(silent=True) or {}
+            password=str(data.get('password',''))
+            if not password or len(password)>256:
+                return jsonify(error='Re-enter your current Minecraft Hosting Owner password.'),400
+            admin_ip=str(os.environ.get('UMN_ADMIN_TAILSCALE_IP','')).strip()
+            instance_id=str(os.environ.get('UMN_INSTANCE_ID','')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})',admin_ip):
+                return jsonify(error='Private Admin Tailscale address is unavailable.'),502
+            try:
+                response=requests.post(
+                    f'http://{admin_ip}:8787/api/v1/credentials/{instance_id}/reveal',
+                    json={'password':password}, timeout=30
+                )
+                try: result=response.json()
+                except Exception: result={'error':f'Admin returned HTTP {response.status_code}'}
+                if response.status_code>=400:
+                    return jsonify(error=str(result.get('error','Owner password reauthentication failed.'))),response.status_code
+                if result.get('instance_id')!=instance_id or result.get('password')!=password:
+                    raise RuntimeError('Admin Owner password recovery response failed identity verification.')
+                reply=jsonify(ok=True,password=result['password'])
+                reply.headers['Cache-Control']='no-store, no-cache, must-revalidate'
+                reply.headers['Pragma']='no-cache'
+                return reply
+            except Exception as exc:
+                return jsonify(error=str(exc)[:240]),502
+
         @app.post('/api/umn/mail')
         @roles('Owner')
         def owner_mail_create():
@@ -2317,6 +2389,39 @@ jobs:
                 if action == 'stop':
                     stop_server()
                     return jsonify(ok=True, result='Minecraft server stopped')
+                if action == 'refresh_ca':
+                    admin_ip=str(os.environ.get('UMN_ADMIN_TAILSCALE_IP','')).strip()
+                    instance_id=str(os.environ.get('UMN_INSTANCE_ID','')).strip()
+                    if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})',admin_ip):
+                        raise RuntimeError('Private Admin Tailscale address is unavailable.')
+                    status_response=requests.get(f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/status',timeout=20)
+                    status_response.raise_for_status()
+                    status_data=status_response.json()
+                    if status_data.get('instance_id')!=instance_id:
+                        raise RuntimeError('Admin Root CA status identity mismatch.')
+                    cert_path=RUNTIME/'umn-root-ca.crt'
+                    status_path=RUNTIME/'umn-root-ca-status.json'
+                    if status_data.get('created') is True:
+                        cert_response=requests.get(f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/root.pem',timeout=20)
+                        cert_response.raise_for_status()
+                        if not cert_response.text.startswith('-----BEGIN CERTIFICATE-----'):
+                            raise RuntimeError('Admin did not return a valid PEM Root CA certificate.')
+                        from cryptography import x509
+                        from cryptography.hazmat.primitives import hashes, serialization
+                        cert=x509.load_pem_x509_certificate(cert_response.content)
+                        fingerprint=cert.fingerprint(hashes.SHA256()).hex()
+                        if fingerprint!=str(status_data.get('fingerprint_sha256','')):
+                            raise RuntimeError('Downloaded Root CA fingerprint does not match Admin status.')
+                        temporary=cert_path.with_suffix('.crt.tmp')
+                        temporary.write_bytes(cert_response.content)
+                        os.chmod(temporary,0o644)
+                        temporary.replace(cert_path)
+                    else:
+                        cert_path.unlink(missing_ok=True)
+                    temporary=status_path.with_suffix('.json.tmp')
+                    temporary.write_text(json.dumps(status_data,sort_keys=True)+chr(10),encoding='utf-8')
+                    temporary.replace(status_path)
+                    return jsonify(ok=True,result='Root CA status and public certificate cache refreshed.',created=bool(status_data.get('created')),fingerprint_sha256=status_data.get('fingerprint_sha256'))
                 command_map = {
                     'save_all': 'save-all', 'list': 'list', 'tps': tps_command() or 'list',
                     'help': 'help', 'whitelist_on': 'whitelist on', 'whitelist_off': 'whitelist off',
