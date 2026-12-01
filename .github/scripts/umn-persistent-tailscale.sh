@@ -3,6 +3,7 @@ set -euo pipefail
 mkdir -p logs runtime .github
 STATE_PATH="/var/lib/tailscale/tailscaled.state"
 RESTORED_STATE=false
+REPLACEMENT_ALLOWED=false
 # The Ubuntu package does not always create its state directory on a fresh
 # GitHub-hosted runner. Create it before tailscaled starts so the non-ephemeral
 # node identity is actually written to disk and can be encrypted by Admin.
@@ -29,11 +30,15 @@ STATE_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --con
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out runtime/umn-state-session.key >/dev/null 2>&1
 chmod 600 runtime/umn-state-session.key
 openssl pkey -in runtime/umn-state-session.key -pubout -out runtime/umn-state-session.pub >/dev/null 2>&1
-RESTORE_PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --rawfile public_key runtime/umn-state-session.pub '{repository_id:$repository_id,public_key:$public_key}')"
+SAVED_DEVICE_ID=""
+if [ -f .github/umn-tailscale-device.json ]; then
+  SAVED_DEVICE_ID="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("device_id",""))')"
+fi
+RESTORE_PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --arg previous_device_id "$SAVED_DEVICE_ID" --rawfile public_key runtime/umn-state-session.pub '{repository_id:$repository_id,previous_device_id:$previous_device_id,public_key:$public_key}')"
 
-# A Quick Tunnel can briefly return a Cloudflare 5xx HTML page while it starts
-# or reconnects. Never interpret an HTML/empty/unknown response as "no state":
-# only the Admin API's exact JSON state_not_found response permits first setup.
+# The Admin API returns state_not_found only after checking its live Tailscale
+# peer map against BOTH the saved immutable Device ID and stable instance hostname.
+# Any matching peer is a hard stop; an absent peer permits a verified replacement.
 RESTORE_CODE=""
 VALID_RESTORE_RESPONSE=false
 for attempt in $(seq 1 12); do
@@ -138,20 +143,25 @@ PY
   echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
 elif [ "$RESTORE_CODE" = "404" ]; then
   if [ -f .github/umn-tailscale-device.json ]; then
-    DEVICE_ID="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("device_id","unknown"))')"
+    DEVICE_ID="$SAVED_DEVICE_ID"
     DEVICE_IP="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("tailscale_ip","unknown"))')"
-    echo "::error::Repository metadata identifies existing Tailscale device $DEVICE_ID ($DEVICE_IP), but Admin returned state_not_found. Refusing to create a duplicate."
-    echo "::error::Restore the encrypted state or explicitly investigate/remove the orphaned device before changing the metadata lock."
-    exit 1
+    REPLACEMENT_ALLOWED=true
+    echo "::warning::Admin verified that the saved device $DEVICE_ID ($DEVICE_IP) is ABSENT from the tailnet and no encrypted state exists."
+    echo "[UMN] A replacement is permitted. The old metadata lock remains intact until the new node is online and verified."
+  else
+    echo "[UMN] Admin confirmed that no previous state or matching tailnet device exists; creating the first non-ephemeral identity."
   fi
-  echo "[UMN] Admin confirmed that no previous state exists; creating the first non-ephemeral identity."
   curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 https://tailscale.com/install.sh | sh
   TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
   TS_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$TS_OIDC_URL" | jq -er .value)"
   sudo systemctl start tailscaled
   sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false --ssh
   unset TS_OIDC_TOKEN
-  echo "[UMN] First persistent Tailscale device registration completed."
+  if [ "$REPLACEMENT_ALLOWED" = true ]; then
+    echo "[UMN] Replacement registration completed after Admin confirmed the previous Device ID is absent."
+  else
+    echo "[UMN] First persistent Tailscale device registration completed."
+  fi
 else
   echo "::error::Unexpected Admin restore result (HTTP $RESTORE_CODE); refusing to register a replacement."
   exit 1
@@ -167,7 +177,7 @@ IDENTITY_READY=false
 for attempt in $(seq 1 30); do
   TS_IP="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
   if [ -n "$TS_IP" ] && tailscale status --json > runtime/umn-tailscale-status.json 2>/dev/null; then
-    if python3 - "$UMN_INSTANCE_ID" "$TS_IP" <<'PY'
+    if python3 - "$UMN_INSTANCE_ID" "$TS_IP" "$REPLACEMENT_ALLOWED" <<'PY'
 import json, sys
 from pathlib import Path
 data=json.loads(Path("runtime/umn-tailscale-status.json").read_text())
@@ -175,10 +185,11 @@ self_data=data.get("Self",{})
 record=json.loads(Path(".github/umn-tailscale-device.json").read_text()) if Path(".github/umn-tailscale-device.json").exists() else {}
 expected_id=str(record.get("device_id",""))
 actual_id=str(self_data.get("ID",""))
+replacement_allowed=sys.argv[3].lower()=="true"
 valid=(
   str(data.get("BackendState","")).lower()=="running"
   and bool(actual_id)
-  and (not expected_id or actual_id==expected_id)
+  and (replacement_allowed or not expected_id or actual_id==expected_id)
   and str(self_data.get("HostName",""))==sys.argv[1]
   and "tag:umn-instance" in (self_data.get("Tags") or [])
   and sys.argv[2] in (self_data.get("TailscaleIPs") or [])
@@ -225,7 +236,7 @@ PY
   exit 1
 fi
 
-python3 - "$UMN_INSTANCE_ID" "$TS_IP" "$RESTORED_STATE" <<'PY'
+python3 - "$UMN_INSTANCE_ID" "$TS_IP" "$RESTORED_STATE" "$REPLACEMENT_ALLOWED" <<'PY'
 import json, sys
 from pathlib import Path
 data=json.loads(Path("runtime/umn-tailscale-status.json").read_text())
@@ -251,11 +262,13 @@ metadata_path=Path(".github/umn-tailscale-device.json")
 if metadata_path.exists():
   previous=json.loads(metadata_path.read_text())
   if previous.get("device_id") != record["device_id"]:
-    raise SystemExit("Restored Tailscale identity does not match the repository device record; refusing a replacement device.")
-  if sys.argv[3]=="true" and previous.get("tailscale_ip") and previous.get("tailscale_ip") != record["tailscale_ip"]:
+    if sys.argv[4].lower() != "true":
+      raise SystemExit("Restored Tailscale identity does not match the repository device record; refusing an unverified replacement.")
+    print(f"[UMN] Replacing stale metadata only after Admin confirmed old Device ID {previous.get('device_id')} is absent from the tailnet.")
+  elif sys.argv[3]=="true" and previous.get("tailscale_ip") and previous.get("tailscale_ip") != record["tailscale_ip"]:
     print(f"[UMN] Existing device IP changed from {previous['tailscale_ip']} to {record['tailscale_ip']}; preserving the same verified Device ID.")
 metadata_path.write_text(json.dumps(record,indent=2)+"\n")
-print(f"[UMN] Persistent device metadata verified for the same Device ID {record['device_id']}.")
+print(f"[UMN] Persistent device metadata verified for Device ID {record['device_id']}.")
 PY
 echo "UMN_STATE_BOOTSTRAP_URL=$UMN_STATE_BOOTSTRAP_URL" >> "$GITHUB_ENV"
 echo "UMN_TAILSCALE_STATE_PATH=$STATE_PATH" >> "$GITHUB_ENV"
