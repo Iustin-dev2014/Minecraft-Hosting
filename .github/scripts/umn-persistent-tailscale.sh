@@ -60,7 +60,7 @@ for attempt in $(seq 1 12); do
   fi
   if [[ "$RESTORE_CODE" =~ ^4[0-9][0-9]$ ]] && [ "$RESTORE_CODE" != "408" ] && [ "$RESTORE_CODE" != "429" ]; then
     echo "::error::Admin rejected the persistent identity restore (HTTP $RESTORE_CODE); refusing to register a replacement."
-    jq -c '{error,ok}' runtime/umn-state-restore.json 2>/dev/null || true
+    jq -c '{error,ok,message,device_id,tailscale_ips}' runtime/umn-state-restore.json 2>/dev/null || true
     exit 1
   fi
   if [[ "${RESTORE_CODE:-}" =~ ^5[0-9][0-9]$ ]]; then
