@@ -83,7 +83,7 @@ def load_rsa_private(path):
     return key
 
 
-def encrypt_request(admin_public_pem, request_id, instance_id, action, message):
+def encrypt_request(admin_public_pem, key_id, request_id, instance_id, action, message):
     public = serialization.load_pem_public_key(admin_public_pem)
     key = os.urandom(32)
     nonce = os.urandom(12)
@@ -91,7 +91,7 @@ def encrypt_request(admin_public_pem, request_id, instance_id, action, message):
     ciphertext = AESGCM(key).encrypt(nonce, json.dumps(message, separators=(",", ":")).encode(), aad)
     wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
                                                algorithm=hashes.SHA256(), label=REQ_LABEL))
-    envelope = {"schema_version": 1, "request_id": request_id,
+    envelope = {"schema_version": 1, "key_id": key_id, "request_id": request_id,
                 "instance_id": instance_id, "action": action,
                 "nonce": base64.b64encode(nonce).decode(),
                 "wrapped_key": base64.b64encode(wrapped).decode(),
@@ -146,7 +146,7 @@ def run(args):
     message = {"request_id": request_id, "instance_id": args.instance_id,
                "action": args.action, "oidc_token": oidc,
                "response_public_key": public_pem, "payload": payload}
-    encrypted = encrypt_request(admin_public_pem, request_id, args.instance_id, args.action, message)
+    encrypted = encrypt_request(admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
     request_path = f"{REQUEST_DIR}/{request_id}.json"
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
     put_file(request_path, encrypted, f"UMN: encrypted Tailscale {args.action} request {request_id}")
