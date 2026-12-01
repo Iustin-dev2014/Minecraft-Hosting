@@ -139,7 +139,7 @@ def run(args):
         payload = {"repository_id": str(args.repository_id),
                    "state": base64.b64encode(Path(args.state_file).read_bytes()).decode()}
 
-    oidc = args.oidc_token.strip()
+    oidc = os.environ.get("UMN_STATE_OIDC_TOKEN", "").strip()
     if not oidc or len(oidc) > 20000:
         fail("Short-lived GitHub OIDC token is missing or invalid.")
     request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
@@ -186,7 +186,6 @@ def main():
     parser.add_argument("action", choices=("restore", "save"))
     parser.add_argument("--instance-id", required=True)
     parser.add_argument("--repository-id", required=True)
-    parser.add_argument("--oidc-token", required=True)
     parser.add_argument("--admin-public-key", default="runtime/umn-state-bridge-public.pem")
     parser.add_argument("--client-private-key")
     parser.add_argument("--client-public-key")
