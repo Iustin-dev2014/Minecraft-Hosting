@@ -144,6 +144,7 @@ else
   echo "::error::Unexpected Admin restore result (HTTP $RESTORE_CODE); refusing to register a replacement."
   exit 1
 fi
+rm -f runtime/umn-state-session.key runtime/umn-state-session.pub
 unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 sudo tailscale set --operator="$USER" --accept-dns=false --ssh
 
