@@ -27,6 +27,7 @@ fi
 
 STATE_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 STATE_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$STATE_OIDC_URL" | jq -er .value)"
+export UMN_STATE_OIDC_TOKEN="$STATE_OIDC_TOKEN"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out runtime/umn-state-session.key >/dev/null 2>&1
 chmod 600 runtime/umn-state-session.key
 openssl pkey -in runtime/umn-state-session.key -pubout -out runtime/umn-state-session.pub >/dev/null 2>&1
@@ -34,139 +35,29 @@ SAVED_DEVICE_ID=""
 if [ -f .github/umn-tailscale-device.json ]; then
   SAVED_DEVICE_ID="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("device_id",""))')"
 fi
-RESTORE_PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --arg previous_device_id "$SAVED_DEVICE_ID" --rawfile public_key runtime/umn-state-session.pub '{repository_id:$repository_id,previous_device_id:$previous_device_id,public_key:$public_key}')"
 
-# Admin checks the saved immutable Device ID through the Tailscale control
-# plane, then checks its live peer map for the stable instance hostname.
-# Any matching device is a hard stop; confirmed absence permits replacement.
-RESTORE_CODE=""
-VALID_RESTORE_RESPONSE=false
-for attempt in $(seq 1 12); do
-  HEALTH_BODY="$(curl -sS --connect-timeout 5 --max-time 10 "$UMN_STATE_BOOTSTRAP_URL/health" 2>/dev/null || true)"
-  if [ "$HEALTH_BODY" != "UMN secure bootstrap relay ready" ]; then
-    echo "[UMN] Secure state relay is not healthy yet (attempt $attempt/12); retrying without changing Tailscale identity."
-    sleep 5
-    continue
-  fi
-
-  RESTORE_CODE="$(curl -sS --connect-timeout 10 --max-time 45 -o runtime/umn-state-restore.json -w '%{http_code}' -X POST "$UMN_STATE_BOOTSTRAP_URL/get/tailscale-state/$UMN_INSTANCE_ID/restore" -H "Authorization: Bearer $STATE_OIDC_TOKEN" -H "Content-Type: application/json" -d "$RESTORE_PAYLOAD" 2>/dev/null || true)"
-  if [ "$RESTORE_CODE" = "200" ] && jq -e --arg instance "$UMN_INSTANCE_ID" '.ok == true and .instance_id == $instance and (.wrapped_key | type == "string") and (.nonce | type == "string") and (.ciphertext | type == "string")' runtime/umn-state-restore.json >/dev/null 2>&1; then
-    VALID_RESTORE_RESPONSE=true
-    break
-  fi
-  if [ "$RESTORE_CODE" = "404" ] && jq -e '.error == "state_not_found"' runtime/umn-state-restore.json >/dev/null 2>&1; then
-    VALID_RESTORE_RESPONSE=true
-    break
-  fi
-  if [[ "$RESTORE_CODE" =~ ^4[0-9][0-9]$ ]] && [ "$RESTORE_CODE" != "408" ] && [ "$RESTORE_CODE" != "429" ]; then
-    echo "::error::Admin rejected the persistent identity restore (HTTP $RESTORE_CODE); refusing to register a replacement."
-    jq -c '{error,ok,message,device_id,tailscale_ips}' runtime/umn-state-restore.json 2>/dev/null || true
-    exit 1
-  fi
-  if [[ "${RESTORE_CODE:-}" =~ ^5[0-9][0-9]$ ]]; then
-    if jq -e 'type == "object"' runtime/umn-state-restore.json >/dev/null 2>&1; then
-      jq -c '{error,detail,ok}' runtime/umn-state-restore.json 2>/dev/null || true
-    else
-      python3 - <<'PY'
-from pathlib import Path
-body=Path("runtime/umn-state-restore.json").read_text(errors="replace")[:320]
-print("[UMN] Bootstrap HTTP 5xx response preview: " + " ".join(body.split()))
-PY
-    fi
-  fi
-  echo "[UMN] Bootstrap restore temporarily unavailable or returned a non-JSON response (HTTP ${RESTORE_CODE:-network-error}, attempt $attempt/12). Retrying; no new device will be created."
-  sleep 5
-done
-unset RESTORE_PAYLOAD
-if [ "$VALID_RESTORE_RESPONSE" != true ]; then
-  echo "::error::Secure Admin bootstrap did not return a valid authenticated JSON response after 12 attempts. Existing device identity was left untouched."
-  exit 1
-fi
-
-if [ "$RESTORE_CODE" = "200" ]; then
-  RESTORED_STATE=true
-  python3 - <<'PY'
-import base64, json
-from pathlib import Path
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-envelope=json.loads(Path("runtime/umn-state-restore.json").read_text())
-private=serialization.load_pem_private_key(Path("runtime/umn-state-session.key").read_bytes(),password=None)
-wrapped=base64.b64decode(envelope["wrapped_key"],validate=True)
-key=private.decrypt(wrapped,padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
-nonce=base64.b64decode(envelope["nonce"],validate=True)
-ciphertext=base64.b64decode(envelope["ciphertext"],validate=True)
-state=AESGCM(key).decrypt(nonce,ciphertext,envelope["instance_id"].encode())
-if not state or len(state)>8*1024*1024:
-    raise SystemExit("Restored Tailscale state has an invalid size.")
-Path("runtime/tailscaled.state.restored").write_bytes(state)
-print(f"[UMN] Decrypted persistent Tailscale state securely ({len(state)} bytes).")
-PY
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 https://tailscale.com/install.sh | sh
-  sudo systemctl stop tailscaled || true
-  sudo install -d -m 0700 /var/lib/tailscale
-  sudo install -m 0600 runtime/tailscaled.state.restored "$STATE_PATH"
-  sudo systemctl start tailscaled
-
-  # Before asking tailscaled to reconnect, inspect the identity already present
-  # in the restored daemon state. A mismatch is a hard stop, never a new login.
-  if [ -f .github/umn-tailscale-device.json ]; then
-    IDENTITY_READY=false
-    for attempt in $(seq 1 15); do
-      if tailscale status --json > runtime/umn-tailscale-preflight.json 2>/dev/null &&
-         jq -e '.Self.ID and (.Self.ID | tostring | length > 0)' runtime/umn-tailscale-preflight.json >/dev/null 2>&1; then
-        IDENTITY_READY=true
-        break
-      fi
-      sleep 1
-    done
-    if [ "$IDENTITY_READY" != true ]; then
-      sudo systemctl stop tailscaled || true
-      echo "::error::Restored Tailscale state did not expose its saved Self ID; refusing to authenticate or create a replacement."
-      exit 1
-    fi
-    python3 - <<'PY'
-import json
-from pathlib import Path
-saved=json.loads(Path(".github/umn-tailscale-device.json").read_text())
-live=json.loads(Path("runtime/umn-tailscale-preflight.json").read_text())
-expected=str(saved.get("device_id",""))
-actual=str(live.get("Self",{}).get("ID",""))
-if not expected or actual != expected:
-    raise SystemExit(f"Restored Tailscale state ID mismatch (saved={expected or 'missing'}, restored={actual or 'missing'}); refusing to run tailscale up.")
-print(f"[UMN] Preflight confirmed the restored daemon contains the saved device ID {actual}.")
-PY
-  fi
-
-  sudo tailscale up --hostname="$UMN_INSTANCE_ID" --advertise-tags=tag:umn-instance --accept-dns=false --operator="$USER" --ssh
-  echo "[UMN] Restored the existing non-ephemeral Tailscale device identity; no new device was registered."
-elif [ "$RESTORE_CODE" = "404" ]; then
-  if [ -f .github/umn-tailscale-device.json ]; then
-    DEVICE_ID="$SAVED_DEVICE_ID"
-    DEVICE_IP="$(python3 -c 'import json; print(json.load(open(".github/umn-tailscale-device.json")).get("tailscale_ip","unknown"))')"
-    REPLACEMENT_ALLOWED=true
-    echo "::warning::Admin verified that the saved device $DEVICE_ID ($DEVICE_IP) is ABSENT from the tailnet and no encrypted state exists."
-    echo "[UMN] A replacement is permitted. The old metadata lock remains intact until the new node is online and verified."
-  else
-    echo "[UMN] Admin confirmed that no previous state or matching tailnet device exists; creating the first non-ephemeral identity."
-  fi
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 https://tailscale.com/install.sh | sh
-  TS_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$TS_AUDIENCE"
-  TS_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$TS_OIDC_URL" | jq -er .value)"
-  sudo systemctl start tailscaled
-  sudo tailscale up --client-id="${TS_CLIENT_ID}?ephemeral=false&preauthorized=true" --id-token="$TS_OIDC_TOKEN" --advertise-tags=tag:umn-instance --hostname="$UMN_INSTANCE_ID" --accept-dns=false --ssh
-  unset TS_OIDC_TOKEN
-  if [ "$REPLACEMENT_ALLOWED" = true ]; then
-    echo "[UMN] Replacement registration completed after Admin confirmed the previous Device ID is absent."
-  else
-    echo "[UMN] First persistent Tailscale device registration completed."
-  fi
+# The public repository carries only an encrypted request and a response
+# encrypted to this run's ephemeral RSA key. Admin validates the GitHub OIDC
+# token and keeps the actual Tailscale state in its private repository.
+python3 .github/scripts/umn-state-github-bridge.py restore \
+  --instance-id "$UMN_INSTANCE_ID" \
+  --repository-id "$UMN_REPOSITORY_ID" \
+  --client-private-key runtime/umn-state-session.key \
+  --client-public-key runtime/umn-state-session.pub \
+  --previous-device-id "$SAVED_DEVICE_ID" \
+  --output runtime/umn-state-restore.json \
+  --status-file runtime/umn-state-restore.status
+RESTORE_CODE="$(cat runtime/umn-state-restore.status)"
+if [ "$RESTORE_CODE" = "200" ] && jq -e --arg instance "$UMN_INSTANCE_ID" '.ok == true and .instance_id == $instance and (.wrapped_key | type == "string") and (.nonce | type == "string") and (.ciphertext | type == "string")' runtime/umn-state-restore.json >/dev/null 2>&1; then
+  VALID_RESTORE_RESPONSE=true
+elif [ "$RESTORE_CODE" = "404" ] && jq -e '.error == "state_not_found"' runtime/umn-state-restore.json >/dev/null 2>&1; then
+  VALID_RESTORE_RESPONSE=true
 else
-  echo "::error::Unexpected Admin restore result (HTTP $RESTORE_CODE); refusing to register a replacement."
+  echo "::error::Private Admin rejected or failed to confirm the encrypted Tailscale identity restore (HTTP $RESTORE_CODE)."
+  jq -c '{error,ok,message,device_id,tailscale_ips}' runtime/umn-state-restore.json 2>/dev/null || true
   exit 1
 fi
-unset STATE_OIDC_TOKEN
+unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 sudo tailscale set --operator="$USER" --accept-dns=false --ssh
 
 # Tailscale may acknowledge "up" before its local status snapshot has
