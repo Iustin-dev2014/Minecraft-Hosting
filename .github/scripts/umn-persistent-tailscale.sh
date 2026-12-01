@@ -39,7 +39,7 @@ fi
 # The public repository carries only an encrypted request and a response
 # encrypted to this run's ephemeral RSA key. Admin validates the GitHub OIDC
 # token and keeps the actual Tailscale state in its private repository.
-python3 .github/scripts/umn-state-github-bridge.py restore \
+.venv/bin/python .github/scripts/umn-state-github-bridge.py restore \
   --instance-id "$UMN_INSTANCE_ID" \
   --repository-id "$UMN_REPOSITORY_ID" \
   --client-private-key runtime/umn-state-session.key \
