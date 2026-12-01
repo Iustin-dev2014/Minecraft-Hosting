@@ -1,4 +1,2 @@
-reason=final-hosting-session-after-old-run-confirmed-cancelled
-requested_at=2026-11-30T14:19:00Z
-session_minutes=300
-java_version=21
+UMN Minecraft Hosting deployment trigger.
+Revision: detailed IMAP-POP3-SMTP settings, Owner credential recovery, and public Root CA download.
