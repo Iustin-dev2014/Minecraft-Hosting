@@ -2812,6 +2812,7 @@ jobs:
       if: always() && steps.umn-tailscale-device.outcome == 'success'
       shell: bash
       env:
-        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
         GH_TOKEN: ${{ github.token }}
+        UMN_REPOSITORY_ID: ${{ github.repository_id }}
+        UMN_STATE_BRIDGE_KEY_ID: ${{ steps.umn-tailscale-config.outputs.bridge_key_id }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
