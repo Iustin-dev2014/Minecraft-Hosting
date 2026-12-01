@@ -35,6 +35,19 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+    - name: Setup Python for encrypted state bootstrap
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Prepare encrypted state bridge runtime
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -m venv .venv
+        .venv/bin/python -m pip install --upgrade pip
+        .venv/bin/python -m pip install requests cryptography
+        test -x .venv/bin/python
+        .venv/bin/python -c 'import requests, cryptography; print("[UMN] Encrypted state bridge runtime ready.")'
     - name: UMN - Identify GitHub account, repository and instance
       shell: bash
       env:
@@ -868,10 +881,6 @@ jobs:
       with:
         distribution: temurin
         java-version: ${{ inputs.java_version }}
-    - name: Setup Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
     - name: Install dependencies
       shell: bash
       run: |
@@ -880,9 +889,7 @@ jobs:
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         sudo apt-get update
         sudo apt-get install -y curl wget jq unzip zip git gnupg
-        python -m venv .venv
-        .venv/bin/pip install --upgrade pip
-        .venv/bin/pip install flask psutil requests pyjwt cryptography
+        .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
 
     - name: Restore Owner credentials from private Admin
       shell: bash
