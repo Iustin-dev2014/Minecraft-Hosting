@@ -15,13 +15,17 @@ if [ "$STATE_FOUND" != true ]; then
   exit 1
 fi
 
+mkdir -p runtime
+trap 'rm -f runtime/umn-tailscale-state.b64' EXIT
+sudo base64 -w0 "$STATE_PATH" > runtime/umn-tailscale-state.b64
+chmod 600 runtime/umn-tailscale-state.b64
 STATE_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
 STATE_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$STATE_OIDC_URL" | jq -er .value)"
 export UMN_STATE_OIDC_TOKEN="$STATE_OIDC_TOKEN"
 .venv/bin/python .github/scripts/umn-state-github-bridge.py save \
   --instance-id "$UMN_INSTANCE_ID" \
   --repository-id "$UMN_REPOSITORY_ID" \
-  --state-file "$STATE_PATH" \
+  --state-b64-file runtime/umn-tailscale-state.b64 \
   --output runtime/umn-state-save.json \
   --status-file runtime/umn-state-save.status
 SAVE_CODE="$(cat runtime/umn-state-save.status)"
