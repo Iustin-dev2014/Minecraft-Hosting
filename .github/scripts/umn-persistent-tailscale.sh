@@ -36,9 +36,9 @@ if [ -f .github/umn-tailscale-device.json ]; then
 fi
 RESTORE_PAYLOAD="$(jq -cn --arg repository_id "$UMN_REPOSITORY_ID" --arg previous_device_id "$SAVED_DEVICE_ID" --rawfile public_key runtime/umn-state-session.pub '{repository_id:$repository_id,previous_device_id:$previous_device_id,public_key:$public_key}')"
 
-# The Admin API returns state_not_found only after checking its live Tailscale
-# peer map against BOTH the saved immutable Device ID and stable instance hostname.
-# Any matching peer is a hard stop; an absent peer permits a verified replacement.
+# Admin checks the saved immutable Device ID through the Tailscale control
+# plane, then checks its live peer map for the stable instance hostname.
+# Any matching device is a hard stop; confirmed absence permits replacement.
 RESTORE_CODE=""
 VALID_RESTORE_RESPONSE=false
 for attempt in $(seq 1 12); do
