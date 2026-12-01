@@ -148,7 +148,7 @@ jobs:
         set -euo pipefail
         bash -n .github/scripts/umn-persistent-tailscale.sh
         bash -n .github/scripts/umn-save-tailscale-state.sh
-        python3 -m py_compile .github/scripts/umn-state-github-bridge.py
+        .venv/bin/python -m py_compile .github/scripts/umn-state-github-bridge.py
         echo "[UMN] Persistent Tailscale scripts and encrypted GitHub bridge passed syntax validation."
 
     - name: UMN - Restore or create the persistent Tailscale device identity
@@ -882,7 +882,7 @@ jobs:
         sudo apt-get install -y curl wget jq unzip zip git gnupg
         python -m venv .venv
         .venv/bin/pip install --upgrade pip
-        .venv/bin/pip install flask psutil requests pyjwt
+        .venv/bin/pip install flask psutil requests pyjwt cryptography
 
     - name: Restore Owner credentials from private Admin
       shell: bash
