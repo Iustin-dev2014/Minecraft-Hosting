@@ -61,7 +61,7 @@ unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 
 if [ "$RESTORE_CODE" = "200" ]; then
   RESTORED_STATE=true
-  python3 - <<'PY'
+  .venv/bin/python - <<'PY'
 import base64, json
 from pathlib import Path
 from cryptography.hazmat.primitives import hashes, serialization
