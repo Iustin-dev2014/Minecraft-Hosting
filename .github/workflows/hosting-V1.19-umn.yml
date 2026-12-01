@@ -97,7 +97,7 @@ jobs:
         echo "Java                 : $UMN_JAVA_VERSION"
         echo "============================================================"
 
-    - name: UMN - Load centrally published Tailscale OIDC configuration
+    - name: UMN - Load encrypted GitHub state bridge configuration
       id: umn-tailscale-config
       shell: bash
       env:
@@ -105,94 +105,41 @@ jobs:
       run: |
         set -euo pipefail
         mkdir -p logs runtime
-        exec > >(tee -a logs/umn-workflow.log) 2>&1
-        DISCOVERY_API_URL="https://api.github.com/repos/Iustin-dev2014/Minecraft-Hosting/contents/umn-gateway.json?ref=main"
-        CONFIGURED=false
-        ATTEMPT=0
-        MAX_ATTEMPTS=120
-        LAST_DISCOVERY_REPORT=0
-        WAIT_REASON="Admin has not published the complete schema-v2 discovery document yet"
-        # Read the authoritative file through the GitHub API, not raw.githubusercontent.com.
-        # This avoids stale CDN responses when Admin rotates its temporary bootstrap URL.
-        while [ "$CONFIGURED" != "true" ]; do
-          ATTEMPT=$((ATTEMPT+1))
-          rm -f runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json
-          if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 10 \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "$DISCOVERY_API_URL" -o runtime/umn-gateway-api-response.json 2>/dev/null; then
-            if python3 -c 'import base64,json,sys; envelope=json.load(open(sys.argv[1],encoding="utf-8")); content=base64.b64decode(envelope["content"],validate=False).decode("utf-8"); json.dump(json.loads(content),open(sys.argv[2],"w",encoding="utf-8"))' \
-                runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json; then
-              if TS_VALUES="$(python3 - runtime/umn-gateway-discovery.json <<'PY'
-        import base64, json, re, sys
-        data = json.load(open(sys.argv[1], encoding="utf-8"))
-        config = data.get("tailscale", {})
-        bootstrap_config = data.get("bootstrap", {})
-        client_id = config.get("client_id", "")
-        audience = config.get("audience", "")
-        public_key = data.get("policy_public_key", "")
-        bootstrap = bootstrap_config.get("url", "")
-        if data.get("schema_version") != 2:
-            raise SystemExit(1)
-        if bootstrap_config.get("path") != "/get/tailscale-state":
-            raise SystemExit(1)
-        if bootstrap_config.get("oidc_audience") != "urn:umn-tailscale-state-v1":
-            raise SystemExit(1)
-        if bootstrap_config.get("transport") != "https":
-            raise SystemExit(1)
-        if not isinstance(client_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", client_id):
-            raise SystemExit(1)
-        if not isinstance(audience, str) or audience != f"api.tailscale.com/{client_id}":
-            raise SystemExit(1)
-        if not isinstance(public_key, str) or "BEGIN PUBLIC KEY" not in public_key:
-            raise SystemExit(1)
-        print(client_id)
-        print(audience)
-        if not isinstance(bootstrap, str) or not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", bootstrap):
-            raise SystemExit(1)
-        print(base64.b64encode(public_key.encode()).decode())
-        print(bootstrap)
+        URL="https://api.github.com/repos/Iustin-dev2014/Minecraft-Hosting/contents/umn-gateway.json?ref=main"
+        for attempt in $(seq 1 120); do
+          if curl -fsS --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 10 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$URL" -o runtime/umn-gateway-api-response.json 2>/dev/null; then
+            if python3 - runtime/umn-gateway-api-response.json runtime/umn-gateway-discovery.json <<'PY'
+        import base64,hashlib,json,re,sys
+        from cryptography.hazmat.primitives import serialization
+        e=json.load(open(sys.argv[1])); d=json.loads(base64.b64decode(e["content"]).decode())
+        t=d.get("tailscale",{}); b=d.get("state_bridge",{})
+        cid=t.get("client_id",""); aud=t.get("audience",""); pub=b.get("public_key","")
+        if d.get("schema_version")!=3 or b.get("transport")!="github-contents": raise SystemExit(1)
+        if b.get("request_dir")!=".umn-state-bridge/requests" or b.get("response_dir")!=".umn-state-bridge/responses": raise SystemExit(1)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}",str(cid)) or aud!=f"api.tailscale.com/{cid}": raise SystemExit(1)
+        if "BEGIN PUBLIC KEY" not in d.get("policy_public_key",""): raise SystemExit(1)
+        key=serialization.load_pem_public_key(pub.encode())
+        if not hasattr(key,"key_size") or key.key_size<2048: raise SystemExit(1)
+        kid=hashlib.sha256(pub.encode()).hexdigest()
+        if b.get("key_id")!=kid: raise SystemExit(1)
+        open(sys.argv[2],"w").write(json.dumps(d)); open("runtime/umn-state-bridge-public.pem","w").write(pub)
         PY
-              )"; then
-                CLIENT_ID="$(printf '%s\n' "$TS_VALUES" | sed -n '1p')"
-                AUDIENCE="$(printf '%s\n' "$TS_VALUES" | sed -n '2p')"
-                POLICY_KEY_B64="$(printf '%s\n' "$TS_VALUES" | sed -n '3p')"
-                BOOTSTRAP_URL="$(printf '%s\n' "$TS_VALUES" | sed -n '4p')"
-                if [ -n "$CLIENT_ID" ] && [ -n "$AUDIENCE" ] && [ -n "$POLICY_KEY_B64" ] && [ -n "$BOOTSTRAP_URL" ]; then
-                  HEALTH_BODY="$(curl -fsS --connect-timeout 5 --max-time 8 "$BOOTSTRAP_URL/health" 2>/dev/null | tr -d '\r\n' || true)"
-                  if [ "$HEALTH_BODY" = "UMN secure bootstrap relay ready" ]; then
-                    printf '%s' "$POLICY_KEY_B64" | base64 -d > runtime/umn-policy-public.pem
-                    chmod 644 runtime/umn-policy-public.pem
-                    {
-                      echo "client_id=$CLIENT_ID"
-                      echo "audience=$AUDIENCE"
-                      echo "bootstrap_url=$BOOTSTRAP_URL"
-                      echo "configured=true"
-                    } >> "$GITHUB_OUTPUT"
-                    CONFIGURED=true
-                    echo "[UMN] Current Admin discovery document was read directly from GitHub API."
-                    echo "[UMN] The active Admin bootstrap relay passed its HTTPS health check."
-                    break
-                  else
-                    WAIT_REASON="Current Admin discovery was read, but its bootstrap relay health check is not ready yet"
-                  fi
-                fi
-              fi
+            then
+              CLIENT_ID="$(python3 -c 'import json;d=json.load(open("runtime/umn-gateway-discovery.json"));print(d["tailscale"]["client_id"])')"
+              AUDIENCE="$(python3 -c 'import json;d=json.load(open("runtime/umn-gateway-discovery.json"));print(d["tailscale"]["audience"])')"
+              KEY_ID="$(python3 -c 'import json;d=json.load(open("runtime/umn-gateway-discovery.json"));print(d["state_bridge"]["key_id"])')"
+              POLICY_KEY="$(python3 -c 'import json;d=json.load(open("runtime/umn-gateway-discovery.json"));print(d["policy_public_key"])')"
+              printf '%s' "$POLICY_KEY" > runtime/umn-policy-public.pem
+              chmod 644 runtime/umn-policy-public.pem runtime/umn-state-bridge-public.pem
+              { echo "client_id=$CLIENT_ID"; echo "audience=$AUDIENCE"; echo "bridge_key_id=$KEY_ID"; echo "configured=true"; } >> "$GITHUB_OUTPUT"
+              echo "UMN_STATE_BRIDGE_KEY_ID=$KEY_ID" >> "$GITHUB_ENV"
+              echo "[UMN] Validated schema-v3 discovery and Admin RSA key. No public tunnel is used."
+              exit 0
             fi
           fi
-          NOW="$(date +%s)"
-          if [ $((NOW - LAST_DISCOVERY_REPORT)) -ge 15 ]; then
-            echo "[UMN] $WAIT_REASON (attempt $ATTEMPT/$MAX_ATTEMPTS)."
-            LAST_DISCOVERY_REPORT="$NOW"
-          fi
-          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
-            echo "::error::No current Admin discovery document with a healthy bootstrap relay became available after 120 attempts."
-            echo "::error::Check the Admin 'Start authenticated UMN state bootstrap tunnel' step and its public HTTPS health endpoint."
-            exit 1
-          fi
+          if [ "$attempt" -eq 120 ]; then echo "::error::Admin did not publish a valid encrypted GitHub state bridge after 120 attempts."; exit 1; fi
           sleep 2
         done
-        echo "[UMN] Central discovery JSON validated and loaded after $ATTEMPT attempt(s)."
 
     - name: Validate persistent Tailscale scripts before touching device identity
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
@@ -201,7 +148,8 @@ jobs:
         set -euo pipefail
         bash -n .github/scripts/umn-persistent-tailscale.sh
         bash -n .github/scripts/umn-save-tailscale-state.sh
-        echo "[UMN] Persistent Tailscale scripts passed shell syntax validation."
+        python3 -m py_compile .github/scripts/umn-state-github-bridge.py
+        echo "[UMN] Persistent Tailscale scripts and encrypted GitHub bridge passed syntax validation."
 
     - name: UMN - Restore or create the persistent Tailscale device identity
       id: umn-tailscale-device
@@ -210,7 +158,9 @@ jobs:
       env:
         TS_CLIENT_ID: ${{ steps.umn-tailscale-config.outputs.client_id }}
         TS_AUDIENCE: ${{ steps.umn-tailscale-config.outputs.audience }}
-        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+        GH_TOKEN: ${{ github.token }}
+        UMN_REPOSITORY_ID: ${{ github.repository_id }}
+        UMN_STATE_BRIDGE_KEY_ID: ${{ steps.umn-tailscale-config.outputs.bridge_key_id }}
       run: bash .github/scripts/umn-persistent-tailscale.sh
     - name: UMN - Enable Tailscale SSH on this Hosting runner
       if: steps.umn-tailscale-device.outcome == 'success'
@@ -229,7 +179,9 @@ jobs:
       if: steps.umn-tailscale-device.outcome == 'success'
       shell: bash
       env:
-        UMN_STATE_BOOTSTRAP_URL: ${{ steps.umn-tailscale-config.outputs.bootstrap_url }}
+        GH_TOKEN: ${{ github.token }}
+        UMN_REPOSITORY_ID: ${{ github.repository_id }}
+        UMN_STATE_BRIDGE_KEY_ID: ${{ steps.umn-tailscale-config.outputs.bridge_key_id }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
     - name: Commit persistent Tailscale device metadata immediately
       if: always() && steps.umn-tailscale-device.outcome == 'success'
