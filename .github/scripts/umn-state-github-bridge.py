@@ -137,7 +137,7 @@ def run(args):
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
         public_path.write_text(public_pem, encoding="utf-8")
         payload = {"repository_id": str(args.repository_id),
-                   "state": base64.b64encode(Path(args.state_file).read_bytes()).decode()}
+                   "state": Path(args.state_b64_file).read_text(encoding="ascii").strip()}
 
     oidc = os.environ.get("UMN_STATE_OIDC_TOKEN", "").strip()
     if not oidc or len(oidc) > 20000:
@@ -193,15 +193,15 @@ def main():
     parser.add_argument("--client-private-key")
     parser.add_argument("--client-public-key")
     parser.add_argument("--previous-device-id", default="")
-    parser.add_argument("--state-file")
+    parser.add_argument("--state-b64-file")
     parser.add_argument("--output", required=True)
     parser.add_argument("--status-file", required=True)
     parser.add_argument("--timeout", type=int, default=360)
     args = parser.parse_args()
     if args.action == "restore" and not all((args.client_private_key, args.client_public_key)):
         fail("Restore requires the temporary RSA response key pair.")
-    if args.action == "save" and not args.state_file:
-        fail("Save requires the Tailscale state file.")
+    if args.action == "save" and not args.state_b64_file:
+        fail("Save requires the root-readable base64 Tailscale state snapshot.")
     run(args)
 
 
