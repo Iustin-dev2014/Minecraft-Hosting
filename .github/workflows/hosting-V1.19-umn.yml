@@ -1949,7 +1949,11 @@ jobs:
 
         @app.get('/health')
         def health():
-            return jsonify(ok=True, version='beta_v2.0')
+            state = read_json(UPDATE_STATE_PATH, {})
+            if state.get('stage') == 'restarting':
+                state.update({'stage': 'installed', 'percent': 100, 'installed_version': state.get('version', 'beta_v2.0'), 'message': 'Update installed and dashboard restarted successfully.', 'updated_at': utc()})
+                write_json(UPDATE_STATE_PATH, state)
+            return jsonify(ok=True, version=state.get('installed_version', 'beta_v2.0'))
 
         @app.get('/')
         def index():
@@ -2790,7 +2794,7 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         .venv/bin/python -m py_compile app.py
-        nohup .venv/bin/python app.py > logs/dashboard.log 2>&1 &
+        nohup bash .github/scripts/umn-app-supervisor.sh > logs/dashboard-supervisor.log 2>&1 &
         echo $! > runtime/dashboard.pid
         RUNNER_TS_IP="$(tailscale ip -4 | head -n 1)"
         DNS_NAME="$(printf '%s' "$UMN_INSTANCE_ID" | tr '[:upper:]' '[:lower:]').umn.internal"
