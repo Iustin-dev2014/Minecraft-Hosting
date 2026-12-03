@@ -1,2 +1,2 @@
 UMN Minecraft Hosting V-2.0 deployment request
-Use approved workflow identity hosting-V1.19-umn.yml for current Admin OIDC allowlist.
+Port-80 capability fix applied; Admin V-2.0 is restarting to load the final gateway and security code. Wait for Admin API before continuing.
