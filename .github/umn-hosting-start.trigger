@@ -1,2 +1,2 @@
 UMN Minecraft Hosting V-2.0 deployment request
-YAML block indentation corrected. Use standalone hosting-v2.0 workflow; preserve active session.
+Use approved workflow identity hosting-V1.19-umn.yml for current Admin OIDC allowlist.
