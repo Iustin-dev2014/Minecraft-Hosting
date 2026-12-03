@@ -1,2 +1,2 @@
 UMN Minecraft Hosting V-2.0 deployment request
-Direct reusable workflow trigger configured. Preserve any currently active session.
+Workflow event payload input handling corrected. Preserve any currently active session.
