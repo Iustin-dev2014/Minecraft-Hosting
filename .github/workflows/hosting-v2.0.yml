@@ -883,7 +883,7 @@ jobs:
       uses: actions/setup-java@v4
       with:
         distribution: temurin
-        java-version: ${{ github.event_name == 'push' && '21' || inputs.java_version || '21' }}
+        java-version: '21'
     - name: Install dependencies
       shell: bash
       run: |
