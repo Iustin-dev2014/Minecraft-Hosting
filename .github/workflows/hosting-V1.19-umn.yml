@@ -2740,6 +2740,13 @@ jobs:
             print(f'UMN HTTPS dashboard listening on https://{os.environ["UMN_INSTANCE_ID"].lower()}.umn.internal:8443', flush=True)
             app.run(host='127.0.0.1', port=8080, threaded=True)
         PY
+    - name: Apply latest signed V-2.0 Hosting release
+      shell: bash
+      run: |
+        set -euo pipefail
+        .venv/bin/python -m py_compile .github/scripts/umn-update-bootstrap.py
+        .venv/bin/python .github/scripts/umn-update-bootstrap.py
+        .venv/bin/python -m py_compile app.py
     - name: Issue a private HTTPS certificate for this Hosting runner
       shell: bash
       run: |
