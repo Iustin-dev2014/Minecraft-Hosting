@@ -44,6 +44,6 @@ jobs:
   hosting:
     uses: Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@main
     with:
-      session_minutes: ${{ inputs.session_minutes || '300' }}
-      java_version: ${{ inputs.java_version || '21' }}
-      restart_existing: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[restart-hosting]')) || inputs.restart_existing || false }}
+      session_minutes: ${{ github.event.inputs.session_minutes || '300' }}
+      java_version: ${{ github.event.inputs.java_version || '21' }}
+      restart_existing: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[restart-hosting]')) || github.event.inputs.restart_existing || false }}
