@@ -2866,8 +2866,9 @@ jobs:
           echo "$TUNNEL_PID" > runtime/cloudflared.pid
           for i in $(seq 1 30); do
             CANDIDATE_URL="$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' "$ATTEMPT_LOG" | head -n 1 || true)"
-            if [ -n "$CANDIDATE_URL" ] && curl -fsS --max-time 5 "$CANDIDATE_URL" >/dev/null 2>&1; then
+            if [ -n "$CANDIDATE_URL" ] && grep -q "Registered tunnel connection" "$ATTEMPT_LOG" && kill -0 "$TUNNEL_PID" 2>/dev/null; then
               URL="$CANDIDATE_URL"
+              echo "[UMN] Cloudflare registered the tunnel. Public edge reachability may take a few more seconds."
               break
             fi
             kill -0 "$TUNNEL_PID" 2>/dev/null || break
