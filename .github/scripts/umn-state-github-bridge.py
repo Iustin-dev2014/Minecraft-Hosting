@@ -126,6 +126,15 @@ def run(args):
                    "previous_device_id": args.previous_device_id or "",
                    "public_key": public_pem}
     else:
+        private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        private_path = Path("runtime/umn-state-save-session.key")
+        private_path.parent.mkdir(parents=True, exist_ok=True)
+        private_path.write_bytes(private.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+        os.chmod(private_path, 0o600)
+        public_pem = private.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
         payload = {"repository_id": str(args.repository_id),
                    "state": Path(args.state_b64_file).read_text(encoding="ascii").strip()}
 
@@ -135,6 +144,7 @@ def run(args):
     request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
     message = {"request_id": request_id, "instance_id": args.instance_id,
                "action": args.action, "oidc_token": oidc,
+               "response_public_key": public_pem, "response_mode": "symmetric-v2",
                "payload": payload}
     encrypted, response_key = encrypt_request(admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
     request_path = f"{REQUEST_DIR}/{request_id}.json"
@@ -155,13 +165,22 @@ def run(args):
             nonce = base64.b64decode(envelope["nonce"], validate=True)
             ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
             aad = f"{args.instance_id}|{args.action}|{request_id}|response".encode()
-            result = json.loads(AESGCM(response_key).decrypt(nonce, ciphertext, aad).decode())
+            if "wrapped_key" in envelope:
+                wrapped = base64.b64decode(envelope["wrapped_key"], validate=True)
+                response_aes_key = private.decrypt(
+                    wrapped, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                          algorithm=hashes.SHA256(), label=RESP_LABEL))
+            else:
+                response_aes_key = response_key
+            result = json.loads(AESGCM(response_aes_key).decrypt(nonce, ciphertext, aad).decode())
             if not isinstance(result.get("payload"), dict) or not isinstance(result.get("status"), int):
                 fail("Admin bridge returned a malformed encrypted response.")
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
             Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\n")
             Path(args.status_file).write_text(str(result["status"]) + "\n")
             delete_file(response_path, response_file["sha"])
+            if args.action == "save":
+                private_path.unlink(missing_ok=True)
             print(f"[UMN] Private Admin confirmed {args.action} (HTTP {result['status']}).", flush=True)
             return
         time.sleep(5)
