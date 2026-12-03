@@ -2709,6 +2709,9 @@ jobs:
             tls_ip = subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
             if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', tls_ip):
                 raise RuntimeError('Refusing to expose the HTTPS dashboard outside the Tailscale address.')
+            http_server = make_server(tls_ip, 80, app, threaded=True)
+            threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
+            print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             tls_server = make_server(
                 tls_ip, 8443, app, threaded=True,
                 ssl_context=(str(RUNTIME / 'umn-server.crt'), str(RUNTIME / 'umn-server.key'))
