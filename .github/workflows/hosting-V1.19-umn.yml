@@ -1,4 +1,4 @@
-name: Minecraft Hosting - Ultimate Edition V1.19 (UMN Private Network + Colorful Dashboard)
+name: Minecraft Hosting - V-2.0 (UMN Private Network + Dashboard)
 'on':
   workflow_call:
     inputs:
