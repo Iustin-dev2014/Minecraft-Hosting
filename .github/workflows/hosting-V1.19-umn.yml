@@ -1064,6 +1064,9 @@ jobs:
         tps_value = None
         tps_updated_at = 0.0
         install_state = {'running': False, 'done': False, 'percent': 0, 'stage': 'Idle', 'error': None, 'result': None, 'logs': []}
+        UPDATE_STATE_PATH = RUNTIME / 'update-state.json'
+        UPDATE_PACKAGE_PATH = RUNTIME / 'update-package.zip'
+        UPDATE_BACKUP_PATH = BASE / 'app.py.v2-backup'
 
         def utc():
             return datetime.now(timezone.utc).isoformat()
@@ -1944,9 +1947,134 @@ jobs:
                         z.write(item, item.relative_to(ROOT))
             return name
 
+        @app.get('/health')
+        def health():
+            return jsonify(ok=True, version='beta_v2.0')
+
         @app.get('/')
         def index():
+            hostname = request.host.split(':', 1)[0].lower()
+            if hostname.endswith('.mc.umn.internal'):
+                return ('<!doctype html><meta charset="utf-8"><title>Minecraft address</title>'
+                        '<style>body{font:16px system-ui;background:#0b1020;color:#e8eefc;display:grid;'
+                        'place-items:center;min-height:90vh}main{max-width:680px;padding:36px;border:1px solid #33415f;'
+                        'border-radius:20px;background:#121b30}h1{color:#8ab4ff}</style><main><h1>🎮 Minecraft server address</h1>'
+                        '<p>This is a Minecraft Java server address, not a website.</p>'
+                        '<p>Open Minecraft → Multiplayer → Add Server, then enter this address.</p>'
+                        '<p>If the server is offline, connect once to request it to start.</p></main>', 200,
+                        {'Content-Type': 'text/html; charset=utf-8'})
             return render_template_string(PAGE)
+
+        @app.get('/api/umn/update/check')
+        @roles('Owner')
+        def umn_update_check():
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP', '')).strip()
+            instance_id = str(os.environ.get('UMN_INSTANCE_ID', '')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', admin_ip):
+                return jsonify(ok=False, error='Private Admin connection is unavailable.'), 503
+            response = requests.get(f'http://{admin_ip}:8787/api/v1/updates/latest/{instance_id}', timeout=20)
+            data = response.json()
+            if response.status_code >= 400:
+                return jsonify(ok=False, error=data.get('message') or data.get('error') or 'Admin update check failed.'), response.status_code
+            latest = data.get('latest')
+            current = str(read_json(UPDATE_STATE_PATH, {}).get('installed_version', 'beta_v2.0'))
+            return jsonify(ok=True, current_version=current, latest=latest, releases=data.get('releases', []), public_key=data.get('public_key'))
+
+        @app.post('/api/umn/update/download')
+        @roles('Owner')
+        def umn_update_download():
+            data = request.get_json(silent=True) or {}
+            version = str(data.get('version', '')).strip()
+            if not re.fullmatch(r'beta_v[0-9]+[.][0-9]+([.][0-9]+)?', version):
+                return jsonify(ok=False, error='Invalid release version.'), 400
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP', '')).strip()
+            instance_id = str(os.environ.get('UMN_INSTANCE_ID', '')).strip()
+            feed = requests.get(f'http://{admin_ip}:8787/api/v1/updates/latest/{instance_id}', timeout=20)
+            feed.raise_for_status()
+            metadata = feed.json()
+            release = next((x for x in metadata.get('releases', []) if x.get('version') == version), None)
+            if not release:
+                return jsonify(ok=False, error='Release is no longer available.'), 404
+            response = requests.get(f'http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}', timeout=60)
+            response.raise_for_status()
+            raw = response.content
+            if hashlib.sha256(raw).hexdigest() != release.get('sha256'):
+                return jsonify(ok=False, error='Downloaded package SHA-256 mismatch.'), 400
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    names = archive.namelist()
+                    if '.umn-update-package' not in names or 'manifest.json' not in names:
+                        raise ValueError('Package marker or manifest is missing.')
+                    envelope = json.loads(archive.read('manifest.json'))
+                    manifest = envelope['manifest']
+                    signature = bytes.fromhex(envelope['signature'])
+                    from cryptography.hazmat.primitives import serialization
+                    from cryptography.hazmat.primitives.asymmetric import padding
+                    from cryptography.hazmat.primitives import hashes
+                    public = serialization.load_pem_public_key(metadata['public_key'].encode())
+                    canonical = json.dumps(manifest, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
+                    public.verify(signature, canonical, padding.PKCS1v15(), hashes.SHA256())
+                    if manifest.get('version') != version:
+                        raise ValueError('Signed manifest version mismatch.')
+                    expected = manifest.get('files', {})
+                    actual = {}
+                    for name in names:
+                        if name.startswith('payload/') and not name.endswith('/'):
+                            if name.startswith('/') or '..' in Path(name).parts or '\\' in name:
+                                raise ValueError('Unsafe update path.')
+                            content = archive.read(name)
+                            actual[name] = hashlib.sha256(content).hexdigest()
+                    if actual != expected or set(actual) != {'payload/app.py'}:
+                        raise ValueError('Only a signed payload/app.py update with matching hashes is accepted.')
+                    app_source = archive.read('payload/app.py')
+                    if len(app_source) > 8 * 1024 * 1024:
+                        raise ValueError('Updated app.py exceeds 8 MiB.')
+                    compile(app_source.decode('utf-8'), 'app.py', 'exec')
+            except Exception as exc:
+                return jsonify(ok=False, error='Package verification failed: ' + str(exc)[:240]), 400
+            UPDATE_PACKAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temporary = UPDATE_PACKAGE_PATH.with_suffix('.zip.tmp')
+            temporary.write_bytes(raw)
+            temporary.replace(UPDATE_PACKAGE_PATH)
+            state = {'stage': 'downloaded', 'percent': 100, 'version': version, 'sha256': release['sha256'],
+                     'title': release.get('title', ''), 'description': release.get('description', ''),
+                     'installed_version': read_json(UPDATE_STATE_PATH, {}).get('installed_version', 'beta_v2.0'),
+                     'updated_at': utc()}
+            write_json(UPDATE_STATE_PATH, state)
+            return jsonify(ok=True, state=state)
+
+        @app.get('/api/umn/update/status')
+        @roles('Owner')
+        def umn_update_status():
+            return jsonify(ok=True, state=read_json(UPDATE_STATE_PATH, {'stage': 'idle', 'installed_version': 'beta_v2.0'}))
+
+        @app.post('/api/umn/update/install')
+        @roles('Owner')
+        def umn_update_install():
+            state = read_json(UPDATE_STATE_PATH, {})
+            if state.get('stage') != 'downloaded' or not UPDATE_PACKAGE_PATH.is_file():
+                return jsonify(ok=False, error='Download and verify an update before installing.'), 409
+            try:
+                with zipfile.ZipFile(UPDATE_PACKAGE_PATH) as archive:
+                    source = archive.read('payload/app.py')
+                compile(source.decode('utf-8'), 'app.py', 'exec')
+                if not UPDATE_BACKUP_PATH.exists():
+                    shutil.copy2(BASE / 'app.py', UPDATE_BACKUP_PATH)
+                temporary = BASE / 'app.py.update-tmp'
+                temporary.write_bytes(source)
+                os.replace(temporary, BASE / 'app.py')
+                state.update({'stage': 'restarting', 'percent': 90, 'message': 'Verified update installed. Restarting dashboard process.',
+                              'updated_at': utc()})
+                write_json(UPDATE_STATE_PATH, state)
+                def restart_updated_app():
+                    time.sleep(1.5)
+                    os._exit(75)
+                threading.Thread(target=restart_updated_app, daemon=True).start()
+                return jsonify(ok=True, state=state)
+            except Exception as exc:
+                state.update({'stage': 'failed', 'error': str(exc)[:300], 'updated_at': utc()})
+                write_json(UPDATE_STATE_PATH, state)
+                return jsonify(ok=False, error=state['error']), 400
 
         @app.post('/api/login')
         def login():
