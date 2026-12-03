@@ -20,7 +20,6 @@ BRANCH = "main"
 REQUEST_DIR = ".umn-state-bridge/requests"
 RESPONSE_DIR = ".umn-state-bridge/responses"
 REQ_LABEL = b"UMN-STATE-GITHUB-BRIDGE-v1"
-RESP_LABEL = b"UMN-STATE-GITHUB-BRIDGE-RESPONSE-v1"
 MAX_FILE = 900_000
 
 
@@ -96,7 +95,7 @@ def encrypt_request(admin_public_pem, key_id, request_id, instance_id, action, m
                 "nonce": base64.b64encode(nonce).decode(),
                 "wrapped_key": base64.b64encode(wrapped).decode(),
                 "ciphertext": base64.b64encode(ciphertext).decode()}
-    return json.dumps(envelope, separators=(",", ":")).encode()
+    return json.dumps(envelope, separators=(",", ":")).encode(), key
 
 
 def run(args):
@@ -127,17 +126,6 @@ def run(args):
                    "previous_device_id": args.previous_device_id or "",
                    "public_key": public_pem}
     else:
-        private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-        private_path = Path("runtime/umn-state-save-session.key")
-        public_path = Path("runtime/umn-state-save-session.pub")
-        private_path.parent.mkdir(parents=True, exist_ok=True)
-        private_path.write_bytes(private.private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption()))
-        os.chmod(private_path, 0o600)
-        public_pem = private.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
-        public_path.write_text(public_pem, encoding="utf-8")
         payload = {"repository_id": str(args.repository_id),
                    "state": Path(args.state_b64_file).read_text(encoding="ascii").strip()}
 
@@ -147,8 +135,8 @@ def run(args):
     request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
     message = {"request_id": request_id, "instance_id": args.instance_id,
                "action": args.action, "oidc_token": oidc,
-               "response_public_key": public_pem, "payload": payload}
-    encrypted = encrypt_request(admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
+               "payload": payload}
+    encrypted, response_key = encrypt_request(admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
     request_path = f"{REQUEST_DIR}/{request_id}.json"
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
     put_file(request_path, encrypted, f"UMN: encrypted Tailscale {args.action} request {request_id}")
@@ -165,21 +153,15 @@ def run(args):
                     or envelope.get("action") != args.action):
                 fail("Admin bridge response identity does not match this workflow run.")
             nonce = base64.b64decode(envelope["nonce"], validate=True)
-            wrapped = base64.b64decode(envelope["wrapped_key"], validate=True)
             ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
-            key = private.decrypt(wrapped, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
-                                                         algorithm=hashes.SHA256(), label=RESP_LABEL))
             aad = f"{args.instance_id}|{args.action}|{request_id}|response".encode()
-            result = json.loads(AESGCM(key).decrypt(nonce, ciphertext, aad).decode())
+            result = json.loads(AESGCM(response_key).decrypt(nonce, ciphertext, aad).decode())
             if not isinstance(result.get("payload"), dict) or not isinstance(result.get("status"), int):
                 fail("Admin bridge returned a malformed encrypted response.")
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
             Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\n")
             Path(args.status_file).write_text(str(result["status"]) + "\n")
             delete_file(response_path, response_file["sha"])
-            if args.action == "save":
-                private_path.unlink(missing_ok=True)
-                Path("runtime/umn-state-save-session.pub").unlink(missing_ok=True)
             print(f"[UMN] Private Admin confirmed {args.action} (HTTP {result['status']}).", flush=True)
             return
         time.sleep(5)
