@@ -1,5 +1,10 @@
 name: Minecraft Hosting - V-2.0 (UMN Private Network + Dashboard)
 'on':
+  push:
+    branches:
+      - main
+    paths:
+      - .github/umn-hosting-start.trigger
   workflow_call:
     inputs:
       session_minutes:
@@ -22,13 +27,13 @@ permissions:
 concurrency:
   group: minecraft-hosting
   # Only an explicitly requested restart may replace a currently active Hosting session.
-  cancel-in-progress: ${{ inputs.restart_existing == true }}
+  cancel-in-progress: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[restart-hosting]')) || github.event.inputs.restart_existing == 'true' }}
 jobs:
   hosting:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      SESSION_MINUTES: ${{ inputs.session_minutes }}
+      SESSION_MINUTES: ${{ github.event_name == 'push' && '300' || github.event.inputs.session_minutes || '300' }}
       SERVER_ROOT: server-data
       PYTHONUNBUFFERED: '1'
     steps:
@@ -73,7 +78,7 @@ jobs:
         UMN_REF: ${{ github.ref }}
         UMN_SHA: ${{ github.sha }}
         UMN_EVENT_NAME: ${{ github.event_name }}
-        UMN_JAVA_VERSION: ${{ inputs.java_version }}
+        UMN_JAVA_VERSION: ${{ github.event_name == 'push' && '21' || github.event.inputs.java_version || '21' }}
       run: |
         set -euo pipefail
         mkdir -p logs runtime
@@ -891,7 +896,7 @@ jobs:
       uses: actions/setup-java@v4
       with:
         distribution: temurin
-        java-version: ${{ inputs.java_version }}
+        java-version: ${{ github.event_name == 'push' && '21' || github.event.inputs.java_version || '21' }}
     - name: Install dependencies
       shell: bash
       run: |
