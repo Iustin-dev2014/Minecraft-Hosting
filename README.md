@@ -1,4 +1,4 @@
-# Minecraft Hosting — Complete User Guide
+# Minecraft Hosting V-2.0 — Complete User Guide
 
 A GitHub Actions-powered Minecraft Java Edition hosting project with a web-based dashboard, automated server installation, server management, and public connectivity.
 
@@ -7,6 +7,14 @@ This guide explains everything from setting up the project for the first time to
 Whether you want to create a Vanilla Survival server, a Forge modded server, a Paper server, or experiment with other Minecraft server software, this guide will help you get started.
 
 ---
+
+## V-2.0 platform features
+
+- **Smart Java domains:** registered `.mc.umn.internal` names use an SRV record to reach the Admin Java gateway. Status pings never start an offline server; a real login handshake queues the existing Admin START workflow.
+- **Browser handling:** opening the Minecraft hostname over HTTP shows a clear “Minecraft server address” page instead of a generic website.
+- **Signed updates:** DASHBIRD publishes versioned app packages. The Hosting dashboard can check, download and install them with SHA-256 verification, RSA signature validation, a persistent progress state and supervisor rollback. New workflow sessions reapply the latest signed app release.
+- **Owner security recovery:** unexpected workflow identities can lock runner API access. The authenticated DASHBIRD owner reviews the recorded claims and explicitly approves a new workflow SHA; previously archived workflow SHAs remain accepted.
+- **Runtime boundary:** `.mc.umn.internal` is private UMN DNS over Tailscale. The Cloudflare Quick Tunnel is only for the dashboard URL.
 
 # TABLE OF CONTENTS
 
@@ -42,8 +50,10 @@ Instead of manually installing Java, downloading server files, and configuring n
 - Support for multiple Minecraft server software options.
 - Configurable Java version.
 - Configurable RAM allocation.
-- Public Minecraft connectivity through Bore.
-- Public dashboard access through Cloudflare Quick Tunnel.
+- Private Minecraft networking over the UMN Tailscale network.
+- Java Edition smart domains through the Admin gateway, including offline status MOTD and start-on-login.
+- Bedrock connectivity remains direct to the registered worker endpoint; the Java TCP gateway does not proxy Bedrock UDP.
+- Dashboard access through a Cloudflare Quick Tunnel. The tunnel exposes the web dashboard, not the private Minecraft domain.
 - Server console access.
 - Server startup and shutdown controls.
 - Live server status and resource information where supported.
