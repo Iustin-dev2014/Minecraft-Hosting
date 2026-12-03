@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Fetch and verify the latest signed UMN Hosting app release before dashboard start."""
+import hashlib
+import io
+import json
+import os
+import re
+import stat
+import zipfile
+from pathlib import Path, PurePosixPath
+
+import requests
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+
+BASE = Path(__file__).resolve().parents[2]
+RUNTIME = BASE / "runtime"
+STATE_PATH = RUNTIME / "update-state.json"
+BACKUP_PATH = BASE / "app.py.v2-backup"
+CURRENT_VERSION = "beta_v2.0"
+MARKER = ".umn-update-package"
+VERSION_RE = re.compile(r"^beta_v(\d+)\.(\d+)(?:\.(\d+))?$")
+
+
+def version_tuple(value):
+    match = VERSION_RE.fullmatch(str(value or ""))
+    if not match:
+        raise ValueError("Invalid UMN release version.")
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def write_state(value):
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    temporary = STATE_PATH.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, STATE_PATH)
+
+
+def verify_and_extract(raw, release, public_pem):
+    if hashlib.sha256(raw).hexdigest() != release.get("sha256"):
+        raise ValueError("Release ZIP SHA-256 does not match Admin metadata.")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        names = set()
+        total = 0
+        for entry in entries:
+            name = entry.filename
+            path = PurePosixPath(name)
+            mode = (entry.external_attr >> 16) & 0xFFFF
+            if (not name or path.is_absolute() or "\\" in name
+                    or any(part in ("", ".", "..") for part in path.parts)
+                    or re.match(r"^[A-Za-z]:", name) or stat.S_ISLNK(mode)):
+                raise ValueError("Update ZIP contains an unsafe path or symlink.")
+            if name in names:
+                raise ValueError("Update ZIP contains duplicate paths.")
+            names.add(name)
+            total += entry.file_size
+            if total > 64 * 1024 * 1024:
+                raise ValueError("Update ZIP exceeds the allowed expanded size.")
+        if MARKER not in names or archive.read(MARKER) != b"UMN-V2-UPDATE\n":
+            raise ValueError("UMN update marker is missing or invalid.")
+        envelope = json.loads(archive.read("manifest.json"))
+        manifest = envelope["manifest"]
+        signature = bytes.fromhex(envelope["signature"])
+        if manifest.get("version") != release.get("version"):
+            raise ValueError("Signed release version does not match Admin metadata.")
+        canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        public = serialization.load_pem_public_key(public_pem.encode())
+        public.verify(signature, canonical, padding.PKCS1v15(), hashes.SHA256())
+        expected = manifest.get("files")
+        if not isinstance(expected, dict) or set(expected) != {"payload/app.py"}:
+            raise ValueError("Only a signed payload/app.py release is accepted.")
+        content = archive.read("payload/app.py")
+        actual = {"payload/app.py": hashlib.sha256(content).hexdigest()}
+        if actual != expected or len(content) > 8 * 1024 * 1024:
+            raise ValueError("Payload SHA-256 inventory or size is invalid.")
+        source = content.decode("utf-8")
+        compile(source, "app.py", "exec")
+        return content, manifest
+
+
+def main():
+    admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
+    instance_id = os.environ.get("UMN_INSTANCE_ID", "").strip()
+    if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
+        print("[UMN UPDATE] Private Admin endpoint unavailable; using built-in V-2.0 app.")
+        return
+    if not re.fullmatch(r"umn-[0-9]{5,20}", instance_id):
+        raise SystemExit("UMN instance identity is invalid.")
+    feed_url = f"http://{admin_ip}:8787/api/v1/updates/latest/{instance_id}"
+    try:
+        feed_response = requests.get(feed_url, timeout=15)
+        feed_response.raise_for_status()
+        feed = feed_response.json()
+    except Exception as exc:
+        print(f"[UMN UPDATE] Admin release feed unavailable ({type(exc).__name__}); using built-in V-2.0 app.")
+        return
+    release = feed.get("latest")
+    if not release:
+        print("[UMN UPDATE] No signed release is published; using built-in V-2.0 app.")
+        return
+    version = str(release.get("version", ""))
+    if version_tuple(version) <= version_tuple(CURRENT_VERSION):
+        print(f"[UMN UPDATE] Latest release {version} is not newer than {CURRENT_VERSION}; using built-in app.")
+        return
+    download_url = f"http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}"
+    response = requests.get(download_url, timeout=60)
+    response.raise_for_status()
+    source, manifest = verify_and_extract(response.content, release, feed["public_key"])
+    target = BASE / "app.py"
+    if not BACKUP_PATH.exists() and target.is_file():
+        BACKUP_PATH.write_bytes(target.read_bytes())
+    temporary = BASE / "app.py.bootstrap-tmp"
+    temporary.write_bytes(source)
+    os.replace(temporary, target)
+    state = {
+        "stage": "installed", "percent": 100, "version": version,
+        "installed_version": version, "title": manifest.get("title", ""),
+        "description": manifest.get("description", ""),
+        "sha256": release.get("sha256"),
+        "message": f"Loaded signed release {version} at workflow startup.",
+    }
+    write_state(state)
+    print(f"[UMN UPDATE] Verified and loaded signed Hosting release {version}.")
+
+
+if __name__ == "__main__":
+    main()
