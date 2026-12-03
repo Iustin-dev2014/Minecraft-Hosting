@@ -1,2 +1,2 @@
 UMN Minecraft Hosting V-2.0 deployment request
-Queue next safe session with symmetric encrypted state responses and RSA compatibility fallback. Do not cancel current server session.
+[restart-hosting] Replace the failed startup attempt with the registered-tunnel readiness fix and signed-update bootstrap. No active Minecraft session remains.
