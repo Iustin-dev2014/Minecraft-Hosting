@@ -1,2 +1,2 @@
-UMN Minecraft Hosting deployment trigger.
-Revision: per-runner Root-CA HTTPS dashboard on Tailscale port 8443; queued without interrupting the current Hosting session.
+UMN Minecraft Hosting V-2.0 deployment request
+Preserve any currently active session; do not cancel an active world/server.
