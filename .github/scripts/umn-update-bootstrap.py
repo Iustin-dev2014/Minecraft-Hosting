@@ -161,20 +161,23 @@ def main():
         write_state(state)
         print(f"[UMN UPDATE] Signed release {version} already matches the current app.py; no replacement was needed.")
         return
-    if not BACKUP_PATH.exists() and target.is_file():
-        BACKUP_PATH.write_bytes(target.read_bytes())
+    # Refresh the rollback copy on EVERY replacement. A stale backup from an
+    # interrupted older run must never become the rollback target for this one.
+    if target.is_file():
+        backup_tmp = BASE / "app.py.v2-backup.tmp"
+        backup_tmp.write_bytes(target.read_bytes())
+        os.replace(backup_tmp, BACKUP_PATH)
     temporary = BASE / "app.py.bootstrap-tmp"
     temporary.write_bytes(source)
     os.replace(temporary, target)
     state = {
-        "stage": "installed", "phase": 3, "phase_percent": 100, "percent": 100,
-        "version": version, "installed_version": version,
+        "stage": "restarting", "phase": 3, "phase_percent": 99, "percent": 99,
+        "version": version, "installed_version": current_version,
         "target_app_sha256": hashlib.sha256(source).hexdigest(),
-        "installed_app_sha256": hashlib.sha256(source).hexdigest(),
         "package_verified": False, "title": manifest.get("title", ""),
         "description": manifest.get("description", ""),
         "sha256": release.get("sha256"),
-        "message": f"Loaded signed release {version} at workflow startup.",
+        "message": f"Signed release {version} staged. Waiting for supervisor startup and integrity verification.",
     }
     write_state(state)
     print(f"[UMN UPDATE] Verified and loaded signed Hosting release {version}.")
