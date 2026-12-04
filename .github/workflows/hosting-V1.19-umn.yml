@@ -1957,31 +1957,14 @@ jobs:
 
         @app.get('/health')
         def health():
+            # Liveness only. The supervisor performs the signed app.py SHA-256
+            # check before and after startup, then marks the release installed.
             state = read_json(UPDATE_STATE_PATH, {})
-            if state.get('stage') == 'restarting':
-                expected = str(state.get('target_app_sha256', '')).lower()
-                try:
-                    actual = hashlib.sha256((BASE / 'app.py').read_bytes()).hexdigest()
-                except OSError:
-                    actual = ''
-                if not expected or not hmac.compare_digest(actual, expected):
-                    return jsonify(
-                        ok=False,
-                        error='Updated app.py does not match the verified release payload.',
-                        expected_sha256=expected,
-                        actual_sha256=actual,
-                    ), 503
-                state.update({
-                    'stage': 'installed', 'phase': 3, 'phase_percent': 100,
-                    'percent': 100,
-                    'installed_version': state.get('version', state.get('installed_version', 'beta_v2.0')),
-                    'message': 'Update installed, exact payload hash verified, and dashboard restarted successfully.',
-                    'installed_app_sha256': actual,
-                    'installed_at': utc(),
-                    'updated_at': utc(),
-                })
-                write_json(UPDATE_STATE_PATH, state)
-            return jsonify(ok=True, version=state.get('installed_version', 'beta_v2.0'))
+            return jsonify(
+                ok=True,
+                version=state.get('installed_version', state.get('version', 'beta_v2.0')),
+                stage=state.get('stage', 'idle'),
+            )
 
         @app.get('/')
         def index():
