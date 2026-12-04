@@ -46,6 +46,14 @@ def installed_version():
     return CURRENT_VERSION
 
 
+def mark_builtin(message):
+    write_state({
+        "stage": "installed", "phase": 0, "phase_percent": 100, "percent": 100,
+        "version": CURRENT_VERSION, "installed_version": CURRENT_VERSION,
+        "package_verified": False, "message": message,
+    })
+
+
 def write_state(value):
     RUNTIME.mkdir(parents=True, exist_ok=True)
     temporary = STATE_PATH.with_suffix(".json.tmp")
@@ -100,7 +108,9 @@ def main():
     admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
     instance_id = os.environ.get("UMN_INSTANCE_ID", "").strip()
     if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
-        print("[UMN UPDATE] Private Admin endpoint unavailable; using built-in V-2.0 app.")
+        message = "Private Admin endpoint unavailable; built-in V-2.0 app is active."
+        mark_builtin(message)
+        print("[UMN UPDATE] " + message)
         return
     if not re.fullmatch(r"umn-[0-9]{5,20}", instance_id):
         raise SystemExit("UMN instance identity is invalid.")
@@ -110,11 +120,15 @@ def main():
         feed_response.raise_for_status()
         feed = feed_response.json()
     except Exception as exc:
-        print(f"[UMN UPDATE] Admin release feed unavailable ({type(exc).__name__}); using built-in V-2.0 app.")
+        message = f"Admin release feed unavailable ({type(exc).__name__}); built-in V-2.0 app is active."
+        mark_builtin(message)
+        print("[UMN UPDATE] " + message)
         return
     release = feed.get("latest")
     if not release:
-        print("[UMN UPDATE] No signed release is published; using built-in V-2.0 app.")
+        message = "No signed release is published; built-in V-2.0 app is active."
+        mark_builtin(message)
+        print("[UMN UPDATE] " + message)
         return
     version = str(release.get("version", ""))
     current_version = installed_version()
