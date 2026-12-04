@@ -153,9 +153,20 @@ def main():
         print("[UMN UPDATE] " + message)
         return
     download_url = f"http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}"
-    response = requests.get(download_url, timeout=60)
-    response.raise_for_status()
-    source, manifest = verify_and_extract(response.content, release, feed["public_key"])
+    try:
+        response = requests.get(download_url, timeout=60)
+        response.raise_for_status()
+        source, manifest = verify_and_extract(response.content, release, feed["public_key"])
+    except Exception as exc:
+        # A bad or incomplete signed release must never take down the Hosting
+        # session. Keep the known-good built-in app and expose the exact reason.
+        message = (
+            f"Signed release {version} was rejected or unavailable "
+            f"({type(exc).__name__}: {exc}); built-in {CURRENT_VERSION} remains active."
+        )
+        mark_builtin(message)
+        print("[UMN UPDATE] " + message)
+        return
     target = BASE / "app.py"
     source_hash = hashlib.sha256(source).hexdigest()
     current_hash = hashlib.sha256(target.read_bytes()).hexdigest() if target.is_file() else ""
