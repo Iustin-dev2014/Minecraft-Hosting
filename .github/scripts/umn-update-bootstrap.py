@@ -118,14 +118,30 @@ def main():
         return
     version = str(release.get("version", ""))
     current_version = installed_version()
-    if version_tuple(version) <= version_tuple(current_version):
-        print(f"[UMN UPDATE] Latest release {version} is already installed (current: {current_version}); no reinstall is needed.")
-        return
+    if version_tuple(version) < version_tuple(current_version):
+        raise SystemExit(
+            f"[UMN UPDATE] Admin release feed is older than the recorded installed version "
+            f"({version} < {current_version}); refusing an automatic downgrade."
+        )
     download_url = f"http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}"
     response = requests.get(download_url, timeout=60)
     response.raise_for_status()
     source, manifest = verify_and_extract(response.content, release, feed["public_key"])
     target = BASE / "app.py"
+    source_hash = hashlib.sha256(source).hexdigest()
+    current_hash = hashlib.sha256(target.read_bytes()).hexdigest() if target.is_file() else ""
+    if current_hash == source_hash:
+        state = {
+            "stage": "installed", "phase": 3, "phase_percent": 100, "percent": 100,
+            "version": version, "installed_version": version,
+            "target_app_sha256": source_hash, "installed_app_sha256": source_hash,
+            "package_verified": False, "title": manifest.get("title", ""),
+            "description": manifest.get("description", ""), "sha256": release.get("sha256"),
+            "message": f"Signed release {version} is already the exact app.py running in this workflow.",
+        }
+        write_state(state)
+        print(f"[UMN UPDATE] Signed release {version} already matches the current app.py; no replacement was needed.")
+        return
     if not BACKUP_PATH.exists() and target.is_file():
         BACKUP_PATH.write_bytes(target.read_bytes())
     temporary = BASE / "app.py.bootstrap-tmp"
