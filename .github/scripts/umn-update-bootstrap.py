@@ -101,6 +101,16 @@ def verify_and_extract(raw, release, public_pem):
             raise ValueError("Payload SHA-256 inventory or size is invalid.")
         source = content.decode("utf-8")
         compile(source, "app.py", "exec")
+        # Reject incomplete signed apps before replacing the running dashboard.
+        if not re.search(rb"if\s+__name__\s*==\s*['\"]__main__['\"]\s*:", content):
+            raise ValueError("Signed app.py is missing its __main__ dashboard startup entrypoint.")
+        run_call = re.search(rb"app\.run\s*\((.*?)\)", content, re.S)
+        if not run_call:
+            raise ValueError("Signed app.py does not start the Flask dashboard with app.run().")
+        run_args = run_call.group(1)
+        if (not re.search(rb"host\s*=\s*['\"]127\.0\.0\.1['\"]", run_args)
+                or not re.search(rb"port\s*=\s*8080\b", run_args)):
+            raise ValueError("Signed app.py must bind its dashboard to 127.0.0.1:8080.")
         return content, manifest
 
 
