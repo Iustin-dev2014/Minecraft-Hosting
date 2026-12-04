@@ -1,12 +1,6 @@
 name: Minecraft Hosting - Start UMN Instance
 
 'on':
-  # One-time recovery hook; removed immediately after the restart request.
-  push:
-    branches:
-      - main
-    paths:
-      - .github/umn-restart-hosting.trigger
   workflow_dispatch:
     inputs:
       session_minutes:
