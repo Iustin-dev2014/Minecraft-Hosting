@@ -1,2 +1,3 @@
 UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Admin blob-hash OIDC verification is live; start the corrected Java gateway, dashboard tunnel and signed-update bootstrap session.
+[restart-hosting] UMN signed-update validation and supervisor diagnostics repair 2026-12-04
