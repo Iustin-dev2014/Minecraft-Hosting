@@ -1,6 +1,12 @@
 name: Minecraft Hosting - Start UMN Instance
 
 'on':
+  # One-time recovery hook; removed immediately after the restart request.
+  push:
+    branches:
+      - main
+    paths:
+      - .github/umn-restart-hosting.trigger
   workflow_dispatch:
     inputs:
       session_minutes:
@@ -41,4 +47,4 @@ jobs:
     with:
       session_minutes: ${{ github.event.inputs.session_minutes || '300' }}
       java_version: ${{ github.event.inputs.java_version || '21' }}
-      restart_existing: ${{ inputs.restart_existing }}
+      restart_existing: ${{ github.event.inputs.restart_existing || false }}
