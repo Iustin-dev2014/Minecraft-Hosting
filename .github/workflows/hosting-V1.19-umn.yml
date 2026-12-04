@@ -2168,8 +2168,9 @@ jobs:
                     phase = 3
                     phase_started = time.monotonic()
                     publish_phase(3, 'installing', 2, 'Step 3/3 · Installing the signed Hosting update…')
-                    if not UPDATE_BACKUP_PATH.exists():
-                        shutil.copy2(BASE / 'app.py', UPDATE_BACKUP_PATH)
+                    # Always refresh rollback from the currently running,
+                    # known-good app; never reuse a stale backup from an older attempt.
+                    shutil.copy2(BASE / 'app.py', UPDATE_BACKUP_PATH)
                     temporary = BASE / 'app.py.update-tmp'
                     with temporary.open('wb') as handle:
                         handle.write(source)
