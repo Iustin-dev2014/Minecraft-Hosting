@@ -88,7 +88,7 @@ PY
     continue
   fi
 
-  .venv/bin/python "$APP" >>"$LOG" 2>&1 &
+  PYTHONFAULTHANDLER=1 .venv/bin/python "$APP" >>"$LOG" 2>&1 &
   APP_PID=$!
   HEALTHY=0
   LAST_HTTP="not-started"
@@ -164,9 +164,14 @@ PY
   fi
 
   PROCESS_STATE="alive"
-  if ! kill -0 "$APP_PID" 2>/dev/null; then PROCESS_STATE="exited"; fi
-  APP_LOG_TAIL="$(tail -n 70 "$LOG" 2>/dev/null || true)"
-  FAILURE="Dashboard root readiness check failed after 90 seconds. Last HTTP result: $LAST_HTTP. Process: $PROCESS_STATE. curl error: $LAST_CURL_ERROR. Response: $LAST_BODY. Recent app log: $APP_LOG_TAIL"
+  APP_EXIT_CODE="not-exited"
+  if ! kill -0 "$APP_PID" 2>/dev/null; then
+    PROCESS_STATE="exited"
+    wait "$APP_PID"
+    APP_EXIT_CODE=$?
+  fi
+  APP_LOG_TAIL="$(tail -n 100 "$LOG" 2>/dev/null || true)"
+  FAILURE="Dashboard root readiness check failed after 90 seconds. Last HTTP result: $LAST_HTTP. Process: $PROCESS_STATE. Exit code: $APP_EXIT_CODE. curl error: $LAST_CURL_ERROR. Response: $LAST_BODY. Recent app log: $APP_LOG_TAIL"
   kill "$APP_PID" 2>/dev/null || true
   wait "$APP_PID" 2>/dev/null || true
   if ! rollback "$FAILURE"; then exit 1; fi
