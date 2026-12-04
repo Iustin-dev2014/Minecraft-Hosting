@@ -3009,8 +3009,25 @@ jobs:
           for i in $(seq 1 30); do
             CANDIDATE_URL="$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' "$ATTEMPT_LOG" | head -n 1 || true)"
             if [ -n "$CANDIDATE_URL" ] && grep -q "Registered tunnel connection" "$ATTEMPT_LOG" && kill -0 "$TUNNEL_PID" 2>/dev/null; then
-              URL="$CANDIDATE_URL"
-              echo "[UMN] Cloudflare registered the tunnel. Public edge reachability may take a few more seconds."
+              echo "[UMN] Tunnel connection registered; verifying public Cloudflare DNS and the live dashboard before publishing this URL."
+              EDGE_READY=0
+              for edge_attempt in $(seq 1 20); do
+                EDGE_CODE="$(curl --silent --show-error --connect-timeout 2 --max-time 4 \
+                  -o /tmp/umn-cloudflare-edge-health -w '%{http_code}' \
+                  "$CANDIDATE_URL/health" 2>/tmp/umn-cloudflare-edge.err || true)"
+                if [ "$EDGE_CODE" = "200" ] && grep -q '"ok"[[:space:]]*:[[:space:]]*true' /tmp/umn-cloudflare-edge-health; then
+                  EDGE_READY=1
+                  break
+                fi
+                sleep 3
+              done
+              if [ "$EDGE_READY" -eq 1 ]; then
+                URL="$CANDIDATE_URL"
+                echo "[UMN] Cloudflare public edge and dashboard /health both returned HTTP 200."
+              else
+                echo "[UMN] Cloudflare tunnel registered but its public DNS/edge did not become reachable; discarding this URL and retrying a fresh tunnel."
+                cat /tmp/umn-cloudflare-edge.err 2>/dev/null || true
+              fi
               break
             fi
             kill -0 "$TUNNEL_PID" 2>/dev/null || break
