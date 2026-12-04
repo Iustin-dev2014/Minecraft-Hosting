@@ -137,6 +137,11 @@ def main():
             f"[UMN UPDATE] Admin release feed is older than the recorded installed version "
             f"({version} < {current_version}); refusing an automatic downgrade."
         )
+    if version_tuple(version) <= version_tuple(CURRENT_VERSION):
+        message = f"Latest signed release {version} is not newer than the built-in {CURRENT_VERSION}; built-in app is active."
+        mark_builtin(message)
+        print("[UMN UPDATE] " + message)
+        return
     download_url = f"http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}"
     response = requests.get(download_url, timeout=60)
     response.raise_for_status()
