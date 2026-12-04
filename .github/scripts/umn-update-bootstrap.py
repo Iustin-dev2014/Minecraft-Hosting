@@ -19,14 +19,31 @@ STATE_PATH = RUNTIME / "update-state.json"
 BACKUP_PATH = BASE / "app.py.v2-backup"
 CURRENT_VERSION = "beta_v2.0"
 MARKER = ".umn-update-package"
-VERSION_RE = re.compile(r"^beta_v(\d+)\.(\d+)(?:\.(\d+))?$")
+VERSION_RE = re.compile(r"^(?:(alpha|beta)_)?v(\d+)\.(\d+)(?:\.(\d+))?$")
 
 
 def version_tuple(value):
     match = VERSION_RE.fullmatch(str(value or ""))
     if not match:
         raise ValueError("Invalid UMN release version.")
-    return tuple(int(part or 0) for part in match.groups())
+    channel, major, minor, patch = match.groups()
+    channel_rank = {"alpha": 0, "beta": 1, None: 2}[channel]
+    return (int(major), int(minor), int(patch or 0), channel_rank)
+
+
+def installed_version():
+    try:
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        state = {}
+    value = state.get("installed_version") or state.get("version")
+    if state.get("stage") == "installed" and value:
+        try:
+            version_tuple(value)
+            return str(value)
+        except ValueError:
+            pass
+    return CURRENT_VERSION
 
 
 def write_state(value):
@@ -100,8 +117,9 @@ def main():
         print("[UMN UPDATE] No signed release is published; using built-in V-2.0 app.")
         return
     version = str(release.get("version", ""))
-    if version_tuple(version) <= version_tuple(CURRENT_VERSION):
-        print(f"[UMN UPDATE] Latest release {version} is not newer than {CURRENT_VERSION}; using built-in app.")
+    current_version = installed_version()
+    if version_tuple(version) <= version_tuple(current_version):
+        print(f"[UMN UPDATE] Latest release {version} is already installed (current: {current_version}); no reinstall is needed.")
         return
     download_url = f"http://{admin_ip}:8787/api/v1/updates/{version}/download/{instance_id}"
     response = requests.get(download_url, timeout=60)
@@ -114,8 +132,11 @@ def main():
     temporary.write_bytes(source)
     os.replace(temporary, target)
     state = {
-        "stage": "installed", "percent": 100, "version": version,
-        "installed_version": version, "title": manifest.get("title", ""),
+        "stage": "installed", "phase": 3, "phase_percent": 100, "percent": 100,
+        "version": version, "installed_version": version,
+        "target_app_sha256": hashlib.sha256(source).hexdigest(),
+        "installed_app_sha256": hashlib.sha256(source).hexdigest(),
+        "package_verified": False, "title": manifest.get("title", ""),
         "description": manifest.get("description", ""),
         "sha256": release.get("sha256"),
         "message": f"Loaded signed release {version} at workflow startup.",
