@@ -2126,6 +2126,7 @@ jobs:
                         install_log('UPDATE: Minecraft server stopped gracefully.')
                     else:
                         install_log('UPDATE: Minecraft server is already stopped; stop operation skipped.')
+                        publish_phase(1, 'preparing', 35, 'Step 1/3 · Minecraft is already stopped; stop skipped. Checking system readiness…')
                     while time.monotonic() - phase_started < 5.0:
                         elapsed = time.monotonic() - phase_started
                         publish_phase(1, 'preparing', min(95, 35 + int(elapsed / 5.0 * 60)),
