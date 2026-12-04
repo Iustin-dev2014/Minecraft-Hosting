@@ -1,11 +1,6 @@
 name: Minecraft Hosting - Start UMN Instance
 
 'on':
-  push:
-    branches:
-      - main
-    paths:
-      - .github/umn-restart-hosting.trigger
   workflow_dispatch:
     inputs:
       session_minutes:
