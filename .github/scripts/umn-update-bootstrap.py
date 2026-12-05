@@ -17,7 +17,7 @@ BASE = Path(__file__).resolve().parents[2]
 RUNTIME = BASE / "runtime"
 STATE_PATH = RUNTIME / "update-state.json"
 BACKUP_PATH = BASE / "app.py.v2-backup"
-CURRENT_VERSION = "beta_v2.0"
+CURRENT_VERSION = "beta_v2.2"
 MARKER = ".umn-update-package"
 VERSION_RE = re.compile(r"^(?:(alpha|beta)_)?v(\d+)\.(\d+)(?:\.(\d+))?$")
 
@@ -118,7 +118,7 @@ def main():
     admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
     instance_id = os.environ.get("UMN_INSTANCE_ID", "").strip()
     if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
-        message = "Private Admin endpoint unavailable; built-in V-2.0 app is active."
+        message = "Private Admin endpoint unavailable; built-in V-2.2 app is active."
         mark_builtin(message)
         print("[UMN UPDATE] " + message)
         return
@@ -130,13 +130,13 @@ def main():
         feed_response.raise_for_status()
         feed = feed_response.json()
     except Exception as exc:
-        message = f"Admin release feed unavailable ({type(exc).__name__}); built-in V-2.0 app is active."
+        message = f"Admin release feed unavailable ({type(exc).__name__}); built-in V-2.2 app is active."
         mark_builtin(message)
         print("[UMN UPDATE] " + message)
         return
     release = feed.get("latest")
     if not release:
-        message = "No signed release is published; built-in V-2.0 app is active."
+        message = "No signed release is published; built-in V-2.2 app is active."
         mark_builtin(message)
         print("[UMN UPDATE] " + message)
         return
