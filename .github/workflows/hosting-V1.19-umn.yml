@@ -3470,7 +3470,7 @@ jobs:
           echo "Private Owner credentials purged by explicit full purge."
         elif [ -s runtime/users.json ]; then
           python3 - "$UMN_INSTANCE_ID" <<'PY'
-        import json, sys, urllib.request
+        import json, sys, time, urllib.request, urllib.error
         from pathlib import Path
         admin = __import__("os").environ["ADMIN_IP"]
         version_path=Path("runtime/umn-owner-credential-version")
@@ -3478,9 +3478,34 @@ jobs:
             raise SystemExit("Owner credential version is missing; refusing to overwrite the central credential record.")
         version=int(version_path.read_text(encoding="ascii").strip())
         payload=json.dumps({"instance_id":sys.argv[1],"users":json.loads(Path("runtime/users.json").read_text()),"credential_version":version}).encode()
-        req=urllib.request.Request(f"http://{admin}:8787/api/v1/credentials",data=payload,headers={"Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=15) as response:
-            print(response.read().decode())
+        url=f"http://{admin}:8787/api/v1/credentials"
+        last_error=None
+        for attempt in range(1,7):
+            req=urllib.request.Request(url,data=payload,headers={"Content-Type":"application/json"},method="POST")
+            try:
+                with urllib.request.urlopen(req,timeout=20) as response:
+                    result=response.read().decode("utf-8","replace")
+                    if response.status not in (200,201):
+                        raise RuntimeError(f"Admin returned unexpected HTTP {response.status}: {result[:300]}")
+                    print(result)
+                    print(f"[UMN] Owner credentials synchronized at version {version} (attempt {attempt}/6).")
+                    break
+            except urllib.error.HTTPError as exc:
+                detail=exc.read(500).decode("utf-8","replace")
+                if exc.code not in (500,502,503,504) or attempt==6:
+                    raise SystemExit(f"Admin rejected Owner credential synchronization (HTTP {exc.code}): {detail[:300]}") from exc
+                last_error=f"HTTP {exc.code}: {detail[:200]}"
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+                last_error=f"{type(exc).__name__}: {exc}"
+                if attempt==6:
+                    raise SystemExit(
+                        f"Admin remained unreachable after {attempt} attempts; local runtime/users.json "
+                        f"and credential version {version} were left untouched for the next synchronization. "
+                        f"Last error: {last_error}"
+                    ) from exc
+            delay=min(2 ** attempt,20)
+            print(f"::warning::Admin credential endpoint temporarily unavailable ({last_error}); retrying in {delay}s ({attempt}/6).")
+            time.sleep(delay)
         PY
           echo "Owner credentials synchronized to private Admin storage at the verified credential version."
         fi
