@@ -1,6 +1,6 @@
 # Minecraft Hosting V-2.0 — Complete User Guide
 
-A GitHub Actions-powered Minecraft Java Edition hosting project with a web-based dashboard, automated server installation, server management, and public connectivity.
+A GitHub Actions-powered Minecraft hosting project with a web dashboard, automated server installation and server management. Dashboard access uses a Cloudflare Quick Tunnel; Minecraft game traffic stays private over Tailscale.
 
 This guide explains everything from setting up the project for the first time to managing your Minecraft server directly from the dashboard.
 
@@ -162,7 +162,7 @@ The dashboard URL opens your web control panel. The Minecraft address is used by
 
 ### Owner password
 
-The Owner password is generated automatically by the private Admin Node during first registration. Minecraft Hosting does not require an Owner-password secret or manually configured variable, and plaintext credentials are never printed in public Actions logs. The private Admin repository stores only the password hash. Use the private DASHBIRD Admin Dashboard's **Reset password** action to create a one-time link and set a custom Owner password.
+The Owner credential is provisioned and managed by the central Admin service during registration. Minecraft Hosting does not require an Owner-password secret or manually configured variable. The central registry stores a password hash and an encrypted recovery copy; the private Admin Vault mirrors persistent state. Use DASHBIRD's **Reset password** action to create a one-time link and set a custom Owner password. Never treat public repository files or Actions logs as private.
 
 The default username is `owner`.
 
@@ -1006,9 +1006,9 @@ Inspect the console for:
 
 ### Q17. The server says Done, but nobody can join.
 
-A successful startup does not guarantee that the public tunnel is working.
+A successful startup does not guarantee that the private game endpoint is reachable.
 
-Check that Bore is active and that you are using the correct public Minecraft address.
+Check that the Hosting runner is connected to Tailscale, the Minecraft process is running, and you are using the current private Tailscale address.
 
 ---
 
@@ -1176,17 +1176,15 @@ Do not attempt to bypass account authentication as a workaround.
 
 ### Q45. I can open the dashboard, but Minecraft cannot connect.
 
-The dashboard and Minecraft use separate tunnels.
+The dashboard and Minecraft use separate network paths: Cloudflare Quick Tunnel for the browser dashboard, and Tailscale for private Minecraft traffic.
 
-The dashboard can work while the Bore Minecraft tunnel is disconnected.
+The dashboard can work while the Hosting runner or Minecraft Tailscale endpoint is disconnected.
 
 Inspect the Bore startup and connection logs.
 
 ### Q46. Why does my Minecraft address change?
 
-The Bore tunnel address may be different in a new workflow session.
-
-Use the address printed by the active workflow.
+The Minecraft endpoint is a private Tailscale address, not a public Bore address. The registered Tailscale device is intended to retain its identity and IP between workflow sessions. If the address changes, inspect the encrypted state restore and Admin device record before creating another device.
 
 ### Q47. Can Bedrock players join?
 
@@ -1391,6 +1389,6 @@ Have fun, explore, build, and create amazing Minecraft experiences!
 
 Forks call the central V1.19 reusable workflow and authenticate to the Tailscale network using GitHub Actions OIDC. The Tailscale federated identity accepts only tokens whose `job_workflow_ref` identifies the approved central reusable workflow. The manual Start workflow in this repository is a thin dispatcher to that same reusable workflow, so it uses the same restricted identity.
 
-The central Admin API and DASHBIRD dashboard remain private over the Tailscale network. A temporary Cloudflare HTTPS tunnel is used only for the initial persistent-device state bootstrap; it forwards the two `/get/tailscale-state/...` operations through a path-restricted relay and does not expose the dashboard or general Admin API. Every state operation requires a short-lived GitHub Actions OIDC token validated by the private Admin API.
+The central Admin API and DASHBIRD dashboard remain private over Tailscale. Admin does not start a Cloudflare tunnel; Hosting uses Cloudflare Quick Tunnel only for the browser dashboard. Persistent Tailscale state requests use the encrypted GitHub Contents bridge and are authenticated with short-lived GitHub Actions OIDC claims.
 
-The Tailscale federated Client ID and Audience, policy verification public key, and current bootstrap URL are published in `umn-gateway.json`. The bootstrap URL is public metadata, not a credential. The repository file `.github/umn-tailscale-device.json` stores only the non-secret device ID, hostname, tag, and last known Tailscale IP. The actual `tailscaled` state is encrypted and stored in the private Admin repository, then re-encrypted to a one-run RSA key when restored. The workflow registers the device with `ephemeral=false`, restores the same state on later runs, and does not log out at shutdown. No new secrets or variables are required in this repository or in forks. See the Admin repository's `docs/TAILSCALE-SETUP.md` and `docs/REUSABLE-WORKFLOW.md` for setup.
+The Tailscale federated Client ID and Audience, policy verification public key, and current bootstrap URL are published in `umn-gateway.json`. The bootstrap URL is public metadata, not a credential. The repository file `.github/umn-tailscale-device.json` stores only the non-secret device ID, hostname, tag, and last known Tailscale IP. The actual `tailscaled` state is encrypted in transit and at rest; Admin keeps a runtime working copy and mirrors persistent state to private Admin Vault. Hosting state is re-wrapped to a one-run RSA key when restored. The workflow registers the device with `ephemeral=false`, restores the same state on later runs, and does not log out at shutdown. No new secrets or variables are required in this repository or in forks. See the Admin repository README and `docs/V2.0.md` for the current Admin runtime and signed-update architecture.
