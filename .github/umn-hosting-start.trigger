@@ -3,3 +3,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] UMN signed-update validation and supervisor diagnostics repair 2026-12-04
 [restart-hosting] Install repaired signed beta_v2.2 release from Admin
 [restart-hosting] Verify public Cloudflare edge and keep beta_v2.2 installed
+
+[restart-hosting] Reload UMN Root CA and renew the live HTTPS leaf certificate after CA rotation (2026-12-05).
