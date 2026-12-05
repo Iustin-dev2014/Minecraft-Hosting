@@ -37,11 +37,11 @@ rollback() {
   if [ -f "$BACKUP" ]; then
     mv -f "$BACKUP" "$APP"
     mark_failed "$reason"
-    echo "V-2.0 supervisor: rollback completed. Cause: $reason" >>"$SUPERVISOR_LOG"
+    echo "V-2.2 supervisor: rollback completed. Cause: $reason" >>"$SUPERVISOR_LOG"
     return 0
   fi
   mark_failed "$reason"
-  echo "V-2.0 supervisor: no rollback copy exists. Cause: $reason" >>"$SUPERVISOR_LOG"
+  echo "V-2.2 supervisor: no rollback copy exists. Cause: $reason" >>"$SUPERVISOR_LOG"
   return 1
 }
 
@@ -74,7 +74,7 @@ else:
             print(f"PAYLOAD_HASH_OK:{actual}")
 PY
 )"
-  echo "V-2.0 supervisor: pre-start integrity check: $VERIFY_RESULT" >>"$SUPERVISOR_LOG"
+  echo "V-2.2 supervisor: pre-start integrity check: $VERIFY_RESULT" >>"$SUPERVISOR_LOG"
   case "$VERIFY_RESULT" in
     HASH_MISMATCH:*|MISSING_EXPECTED_HASH:*|APP_READ_ERROR:*)
       if ! rollback "Signed update integrity check failed before startup: $VERIFY_RESULT"; then exit 1; fi
@@ -132,7 +132,7 @@ if d.get("stage") == "restarting":
         raise SystemExit(2)
     d.update({
         "stage":"installed", "phase":3, "phase_percent":100, "percent":100,
-        "installed_version":d.get("version",d.get("installed_version","beta_v2.0")),
+        "installed_version":d.get("version",d.get("installed_version","beta_v2.2")),
         "installed_app_sha256":actual,
         "installed_at":datetime.now(timezone.utc).isoformat(),
         "message":"Update installed successfully. Dashboard root route is responding and the exact signed app.py SHA-256 is verified.",
@@ -157,7 +157,7 @@ PY
     wait "$APP_PID"
     RESULT=$?
     if [ "$RESULT" -eq 75 ]; then
-      echo "V-2.0 supervisor: controlled application restart requested." >>"$SUPERVISOR_LOG"
+      echo "V-2.2 supervisor: controlled application restart requested." >>"$SUPERVISOR_LOG"
       continue
     fi
     exit "$RESULT"
