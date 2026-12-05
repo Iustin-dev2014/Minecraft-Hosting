@@ -2756,7 +2756,7 @@ jobs:
         <p class="muted">You can change or remove this additional address at any time. Your mailbox, password, folders and messages stay intact.</p>
         <div class="row"><label for="mailPassword">Mailbox password</label><input id="mailPassword" type="password" readonly><button onclick="toggleOwnerMailPassword()">Show / hide</button><button onclick="recoverOwnerMailbox()">Recover password</button></div>
         <h3>Mail client settings</h3><p>Username: <strong id="mailUsername"></strong></p>
-        <p>Incoming IMAP: <strong>mail.umn.internal · 993 · SSL/TLS</strong></p><p>Outgoing SMTP: <strong>mail.umn.internal · 465 · SSL/TLS</strong></p>
+        <p>Incoming IMAP: <strong>mail.umn.internal · 993 · SSL/TLS</strong></p><p>Outgoing SMTP: <strong>mail.umn.internal · 465 · SSL/TLS</strong></p><p>Optional incoming POP3: <strong>mail.umn.internal · 995 · SSL/TLS</strong> (downloads mail; IMAP is preferred for synchronized folders).</p>
         <p class="muted">Use the same mailbox password for incoming and outgoing authentication. IMAP is recommended for synchronized folders and read status.</p>
         <div id="mailCaArea" class="hidden"><label for="mailCaCert">UMN Mail public trust certificate</label><textarea id="mailCaCert" rows="5" readonly></textarea><p class="muted">Your device already trusts the current UMN Root CA. This is provided only as a diagnostic copy.</p></div>
         </div></div></section>
