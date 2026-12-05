@@ -1152,8 +1152,8 @@ Check that:
 
 - The workflow is running.
 - The server is running.
-- Bore is connected.
-- The public address is correct.
+- The Hosting runner is connected to Tailscale and its registered device is online.
+- The current private Tailscale Minecraft address is correct and your device is authorized by the tailnet policy.
 - Your internet connection is stable.
 
 ### Q42. Minecraft says Unknown Host.
@@ -1180,7 +1180,7 @@ The dashboard and Minecraft use separate network paths: Cloudflare Quick Tunnel 
 
 The dashboard can work while the Hosting runner or Minecraft Tailscale endpoint is disconnected.
 
-Inspect the Bore startup and connection logs.
+Inspect the Tailscale device status, tailnet access policy, and private endpoint logs.
 
 ### Q46. Why does my Minecraft address change?
 
@@ -1284,7 +1284,7 @@ Stop the server, update the files, and restart it.
 
 RUNNING may only indicate that the process is active.
 
-Check the Minecraft console for the successful startup message and verify the Bore tunnel separately.
+Check the Minecraft console for the successful startup message and verify the private Tailscale endpoint separately.
 
 ### Q62. The dashboard says STOPPED, but Minecraft is still running.
 
