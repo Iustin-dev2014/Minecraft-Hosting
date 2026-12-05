@@ -41,4 +41,4 @@ jobs:
     with:
       session_minutes: ${{ github.event.inputs.session_minutes || '300' }}
       java_version: ${{ github.event.inputs.java_version || '21' }}
-      restart_existing: ${{ github.event.inputs.restart_existing || false }}
+      restart_existing: ${{ inputs.restart_existing }}
