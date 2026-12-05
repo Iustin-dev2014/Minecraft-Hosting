@@ -2775,6 +2775,8 @@ jobs:
                     instance_id=str(os.environ.get('UMN_INSTANCE_ID','')).strip()
                     if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})',admin_ip):
                         raise RuntimeError('Private Admin Tailscale address is unavailable.')
+                    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{5,100}',instance_id):
+                        raise RuntimeError('Registered Hosting instance identity is invalid.')
                     status_response=requests.get(f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/status',timeout=20)
                     status_response.raise_for_status()
                     status_data=status_response.json()
@@ -2788,21 +2790,59 @@ jobs:
                         if not cert_response.text.startswith('-----BEGIN CERTIFICATE-----'):
                             raise RuntimeError('Admin did not return a valid PEM Root CA certificate.')
                         from cryptography import x509
-                        from cryptography.hazmat.primitives import hashes
-                        cert=x509.load_pem_x509_certificate(cert_response.content)
-                        fingerprint=cert.fingerprint(hashes.SHA256()).hex()
-                        if fingerprint!=str(status_data.get('fingerprint_sha256','')):
+                        from cryptography.hazmat.primitives import hashes, serialization
+                        from cryptography.hazmat.primitives.asymmetric import rsa
+                        from cryptography.x509.oid import NameOID
+                        root=x509.load_pem_x509_certificate(cert_response.content)
+                        root_fingerprint=root.fingerprint(hashes.SHA256()).hex()
+                        if root_fingerprint!=str(status_data.get('fingerprint_sha256','')):
                             raise RuntimeError('Downloaded Root CA fingerprint does not match Admin status.')
-                        temporary=cert_path.with_suffix('.crt.tmp')
-                        temporary.write_bytes(cert_response.content)
-                        os.chmod(temporary,0o644)
-                        temporary.replace(cert_path)
-                    else:
-                        cert_path.unlink(missing_ok=True)
-                    temporary=status_path.with_suffix('.json.tmp')
-                    temporary.write_text(json.dumps(status_data,sort_keys=True)+chr(10),encoding='utf-8')
-                    temporary.replace(status_path)
-                    return jsonify(ok=True,result='Root CA status and public certificate cache refreshed.',created=bool(status_data.get('created')),fingerprint_sha256=status_data.get('fingerprint_sha256'))
+                        dns_name=instance_id.lower()+'.umn.internal'
+                        private_key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+                        csr=(x509.CertificateSigningRequestBuilder()
+                             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,dns_name)]))
+                             .add_extension(x509.SubjectAlternativeName([x509.DNSName(dns_name)]),critical=False)
+                             .sign(private_key,hashes.SHA256()))
+                        issue=requests.post(
+                            f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue',
+                            json={'csr_pem':csr.public_bytes(serialization.Encoding.PEM).decode('ascii')},
+                            timeout=45)
+                        try:
+                            issued=issue.json()
+                        except Exception as exc:
+                            raise RuntimeError(f'Admin certificate issuance returned non-JSON HTTP {issue.status_code}.') from exc
+                        if issue.status_code>=400 or issued.get('ok') is not True:
+                            raise RuntimeError('Admin certificate renewal failed: '+str(issued.get('error',issue.status_code)))
+                        leaf_pem=str(issued.get('certificate_pem','')).encode('ascii')
+                        issued_root_pem=str(issued.get('root_ca_pem','')).encode('ascii')
+                        if not leaf_pem.startswith(b'-----BEGIN CERTIFICATE-----') or not issued_root_pem.startswith(b'-----BEGIN CERTIFICATE-----'):
+                            raise RuntimeError('Admin certificate renewal returned an incomplete certificate chain.')
+                        leaf=x509.load_pem_x509_certificate(leaf_pem)
+                        issued_root=x509.load_pem_x509_certificate(issued_root_pem)
+                        sans=leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+                        if (leaf.issuer!=root.subject or issued_root.fingerprint(hashes.SHA256())!=root.fingerprint(hashes.SHA256())
+                                or sans!=[dns_name]
+                                or leaf.public_key().public_numbers()!=private_key.public_key().public_numbers()
+                                or leaf.fingerprint(hashes.SHA256()).hex()!=str(issued.get('fingerprint_sha256',''))):
+                            raise RuntimeError('Renewed Hosting certificate failed issuer, SAN, key, or fingerprint verification.')
+                        outputs=(
+                            (RUNTIME/'umn-server.key',private_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()),0o600),
+                            (RUNTIME/'umn-server.crt',leaf_pem,0o644),
+                            (cert_path,cert_response.content,0o644),
+                        )
+                        for target,data,mode in outputs:
+                            temporary=target.with_suffix(target.suffix+'.tmp')
+                            temporary.write_bytes(data)
+                            os.chmod(temporary,mode)
+                            temporary.replace(target)
+                        temporary=status_path.with_suffix('.json.tmp')
+                        temporary.write_text(json.dumps(status_data,sort_keys=True)+chr(10),encoding='utf-8')
+                        temporary.replace(status_path)
+                        reload_tls_server()
+                        return jsonify(ok=True,result='Root CA and live Hosting HTTPS certificate renewed and listener reloaded.',created=True,fingerprint_sha256=root_fingerprint,certificate_fingerprint_sha256=leaf.fingerprint(hashes.SHA256()).hex())
+                    cert_path.unlink(missing_ok=True)
+                    status_path.unlink(missing_ok=True)
+                    return jsonify(ok=True,result='Admin has no active Root CA; the cached public CA was removed. HTTPS certificate was left untouched to avoid disrupting the live service.',created=False)
                 command_map = {
                     'save_all': 'save-all', 'list': 'list', 'tps': tps_command() or 'list',
                     'help': 'help', 'whitelist_on': 'whitelist on', 'whitelist_off': 'whitelist off',
@@ -2866,19 +2906,42 @@ jobs:
             except Exception as exc:
                 return (jsonify(error=str(exc)), 400)
 
+        TLS_SERVER = None
+        TLS_SERVER_LOCK = threading.RLock()
+        TLS_IP = None
+
+        def reload_tls_server():
+            global TLS_SERVER
+            from werkzeug.serving import make_server
+            with TLS_SERVER_LOCK:
+                previous = TLS_SERVER
+                TLS_SERVER = None
+                if previous is not None:
+                    try:
+                        previous.shutdown()
+                    finally:
+                        previous.server_close()
+                if not TLS_IP:
+                    raise RuntimeError('Tailscale HTTPS bind address is unavailable.')
+                server = make_server(
+                    TLS_IP, 8443, app, threaded=True,
+                    ssl_context=(str(RUNTIME / 'umn-server.crt'), str(RUNTIME / 'umn-server.key'))
+                )
+                thread = threading.Thread(target=server.serve_forever, daemon=True, name='umn-dashboard-https')
+                TLS_SERVER = server
+                thread.start()
+                return True
+
         if __name__ == '__main__':
             from werkzeug.serving import make_server
-            tls_ip = subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+            TLS_IP = subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+            tls_ip = TLS_IP
             if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', tls_ip):
                 raise RuntimeError('Refusing to expose the HTTPS dashboard outside the Tailscale address.')
             http_server = make_server(tls_ip, 80, app, threaded=True)
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
-            tls_server = make_server(
-                tls_ip, 8443, app, threaded=True,
-                ssl_context=(str(RUNTIME / 'umn-server.crt'), str(RUNTIME / 'umn-server.key'))
-            )
-            threading.Thread(target=tls_server.serve_forever, daemon=True, name='umn-dashboard-https').start()
+            reload_tls_server()
             print(f'UMN HTTPS dashboard listening on https://{os.environ["UMN_INSTANCE_ID"].lower()}.umn.internal:8443', flush=True)
             app.run(host='127.0.0.1', port=8080, threaded=True)
         PY
