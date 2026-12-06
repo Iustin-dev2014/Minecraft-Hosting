@@ -2345,6 +2345,74 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)), 502
 
+        def owner_2fa_reauthenticate(data):
+            users = read_json(USERS, {})
+            username = str(session.get('username') or '')
+            user = users.get(username, {})
+            return user.get('role') == 'Owner' and verify_password(str(data.get('password') or ''), user.get('password', ''))
+
+        @app.post('/api/2fa/email/send')
+        @roles('Owner')
+        def owner_2fa_email_send():
+            data = request.get_json(silent=True) or {}
+            if not owner_2fa_reauthenticate(data):
+                return jsonify(error='Confirmă parola Owner pentru a activa verificarea prin e-mail.'), 401
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'email-send', {}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.post('/api/2fa/email/verify')
+        @roles('Owner')
+        def owner_2fa_email_verify():
+            data = request.get_json(silent=True) or {}
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'email-verify', {'code': data.get('code')}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.post('/api/2fa/email/disable')
+        @roles('Owner')
+        def owner_2fa_email_disable():
+            data = request.get_json(silent=True) or {}
+            if not owner_2fa_reauthenticate(data):
+                return jsonify(error='Confirmă parola Owner pentru a elimina verificarea prin e-mail.'), 401
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'email-disable', {}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.post('/api/2fa/passkey/options')
+        @roles('Owner')
+        def owner_2fa_passkey_options():
+            data = request.get_json(silent=True) or {}
+            if not owner_2fa_reauthenticate(data):
+                return jsonify(error='Confirmă parola Owner pentru a crea o Passkey.'), 401
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'passkey-options', {}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.post('/api/2fa/passkey/verify')
+        @roles('Owner')
+        def owner_2fa_passkey_verify():
+            data = request.get_json(silent=True) or {}
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'passkey-verify', {'credential': data.get('credential'), 'name': data.get('name') or 'Passkey'}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.post('/api/2fa/passkey/delete')
+        @roles('Owner')
+        def owner_2fa_passkey_delete():
+            data = request.get_json(silent=True) or {}
+            if not owner_2fa_reauthenticate(data):
+                return jsonify(error='Confirmă parola Owner pentru a elimina Passkey-ul.'), 401
+            try:
+                return jsonify(admin_owner_2fa_call('POST', 'passkey-delete', {'credential_id': data.get('credential_id')}))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
         @app.post('/api/2fa/session-refresh')
         def owner_2fa_session_refresh():
             username = str(session.get('username') or '')
@@ -3083,7 +3151,20 @@ jobs:
         <p>Current status: <strong id="owner2faStatus">Checking with Admin…</strong></p>
         <div id="owner2faOff"><button onclick="openOwner2FASetup()">Enable 2FA</button></div>
         <div id="owner2faOn" class="hidden"><label for="owner2faPassword">Re-enter your Minecraft Hosting Owner password to disable 2FA</label><input id="owner2faPassword" type="password" autocomplete="current-password"><button class="danger" onclick="openOwner2FADisable()">Disable 2FA</button></div>
-        <p class="muted">Setup uses a real QR code or manual secret, a confirmation code sent to your registered UMN Mail address, and a live six-digit Authenticator code. Recovery codes are shown once after activation.</p><p id="owner2faMessage" role="status"></p></div></section><section id="domain" class="hidden"><h2>Choose a domain for your Minecraft server</h2>\n<div class="card">\n<p>Choose a unique name for this UMN instance. Admin validates ownership, reserves the name and publishes it to the private UMN DNS network.</p>\n<label for="domainLabel">Your Minecraft domain name</label>\n<div class="row"><input id="domainLabel" maxlength="63" placeholder="example"><strong>.mc.umn.internal</strong></div>\n<p class="muted">Use lowercase letters, numbers and hyphens. The name cannot start or end with a hyphen.</p>\n<button id="applyDomainButton" onclick="applyOwnerDomain()">Apply domain</button>\n<div class="progress"><div class="bar" id="domainProgressBar" style="width:0%"></div></div>\n<p id="domainProgressText" class="muted">No custom domain assigned yet.</p>\n<p id="domainCurrent" class="big"></p>\n<p class="muted">This is a private Tailscale DNS name. Devices using UMN's private DNS can resolve it. A recipient on a different tailnet who only accepts a device-share invite does not automatically inherit UMN's custom DNS zone; until their resolver is configured, give them the shared node's Tailscale MagicDNS name or private IP as a fallback.</p>\n</div></section>\n        <section id="dashboard-url" class="hidden"><h2>Dashboard URL</h2>
+        <p class="muted">Setup uses a real QR code or manual secret, a confirmation code sent to your registered UMN Mail address, and a live six-digit Authenticator code. Recovery codes are shown once after activation.</p>
+        <div id="owner2faMethods" class="hidden" style="border-top:1px solid #34516e;margin-top:22px;padding-top:16px">
+          <h4>Mai multe metode de verificare</h4>
+          <div class="card"><strong>Verificare prin e-mail · UMN Mail</strong><p id="owner2faEmailStatus">Checking…</p>
+            <label for="owner2faMethodPassword">Confirmă parola Owner pentru modificarea metodelor</label><input id="owner2faMethodPassword" type="password" autocomplete="current-password">
+            <div id="owner2faEmailOff"><button onclick="enableOwner2FAEmail()">Activează verificarea prin e-mail</button></div>
+            <div id="owner2faEmailCodePanel" class="hidden"><p>Am solicitat un cod către căsuța ta poștală UMN. Introdu codul primit pentru a activa metoda.</p><label for="owner2faEmailCode">Cod din UMN Mail</label><input id="owner2faEmailCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button onclick="verifyOwner2FAEmail()">Confirmă e-mailul</button></div>
+            <div id="owner2faEmailOn" class="hidden"><button class="danger" onclick="disableOwner2FAEmail()">Elimină verificarea prin e-mail</button></div>
+          </div>
+          <div class="card"><strong>Passkeys · autentificare biometrică / PIN</strong><p id="owner2faPasskeySupport">Verificăm compatibilitatea browserului…</p>
+            <button onclick="registerOwnerPasskey()">Creează o Passkey</button><div id="owner2faPasskeys" class="muted">Nu există Passkey-uri înregistrate.</div>
+          </div>
+        </div>
+        <p id="owner2faMessage" role="status"></p></div></section><section id="domain" class="hidden"><h2>Choose a domain for your Minecraft server</h2>\n<div class="card">\n<p>Choose a unique name for this UMN instance. Admin validates ownership, reserves the name and publishes it to the private UMN DNS network.</p>\n<label for="domainLabel">Your Minecraft domain name</label>\n<div class="row"><input id="domainLabel" maxlength="63" placeholder="example"><strong>.mc.umn.internal</strong></div>\n<p class="muted">Use lowercase letters, numbers and hyphens. The name cannot start or end with a hyphen.</p>\n<button id="applyDomainButton" onclick="applyOwnerDomain()">Apply domain</button>\n<div class="progress"><div class="bar" id="domainProgressBar" style="width:0%"></div></div>\n<p id="domainProgressText" class="muted">No custom domain assigned yet.</p>\n<p id="domainCurrent" class="big"></p>\n<p class="muted">This is a private Tailscale DNS name. Devices using UMN's private DNS can resolve it. A recipient on a different tailnet who only accepts a device-share invite does not automatically inherit UMN's custom DNS zone; until their resolver is configured, give them the shared node's Tailscale MagicDNS name or private IP as a fallback.</p>\n</div></section>\n        <section id="dashboard-url" class="hidden"><h2>Dashboard URL</h2>
           <div class="card">
             <p class="muted">Alege adresa privată HTTPS pentru panoul Minecraft Hosting. Fiecare instanță primește automat o adresă generică; poți folosi o adresă personalizată sau poți reveni oricând la cea generică.</p>
             <div class="mail-preview"><span>ADRESA ACTIVĂ</span><strong id="dashboardUrlCurrent">Se încarcă…</strong><p id="dashboardUrlKind" class="mail-hint"></p></div>
@@ -3190,6 +3271,14 @@ jobs:
             status.textContent=d.enabled?\'ENABLED · Authenticator active\':\'DISABLED · Password only\';
             document.getElementById(\'owner2faOff\').classList.toggle(\'hidden\',!!d.enabled);
             document.getElementById(\'owner2faOn\').classList.toggle(\'hidden\',!d.enabled);
+            document.getElementById(\'owner2faMethods\').classList.toggle(\'hidden\',!d.enabled);
+            document.getElementById(\'owner2faEmailStatus\').textContent=d.email_factor_enabled?\'ACTIVATĂ · Codurile ajung în \'+(d.email||\'căsuța UMN Mail\'):\'DEZACTIVATĂ · Necesită confirmare prin cod\';
+            document.getElementById(\'owner2faEmailOff\').classList.toggle(\'hidden\',!!d.email_factor_enabled);
+            document.getElementById(\'owner2faEmailOn\').classList.toggle(\'hidden\',!d.email_factor_enabled);
+            const passkeys=document.getElementById(\'owner2faPasskeys\');passkeys.replaceChildren();
+            (d.passkeys||[]).forEach(item=>{const row=document.createElement(\'div\');row.style.cssText=\'display:flex;gap:8px;align-items:center;margin:8px 0\';const label=document.createElement(\'span\');label.textContent=item.name||\'Passkey\';const remove=document.createElement(\'button\');remove.className=\'danger\';remove.textContent=\'Elimină\';remove.onclick=()=>deleteOwnerPasskey(item.id);row.append(label,remove);passkeys.append(row);});
+            if(!(d.passkeys||[]).length)passkeys.textContent=\'Nu există Passkey-uri înregistrate.\';
+            document.getElementById(\'owner2faPasskeySupport\').textContent=window.PublicKeyCredential&&navigator.credentials?\'Browser compatibil cu WebAuthn.\':\'Acest browser nu oferă WebAuthn.\';
           }catch(e){status.textContent=\'Unavailable · \'+e.message;}
         }
         async function openOwner2FASetup(){
@@ -3198,6 +3287,22 @@ jobs:
           try{const d=await call(\'/api/2fa/setup\',{});if(!d.url)throw new Error(\'Admin nu a returnat linkul securizat.\');owner2faPopup=popup;popup.location=owner2faProxyUrl(d.url);}
           catch(e){popup.close();document.getElementById(\'owner2faMessage\').textContent=e.message;}
         }
+        function owner2faMethodPassword(){const value=document.getElementById('owner2faMethodPassword').value;if(!value)throw new Error('Introdu parola Owner pentru a continua.');return value;}
+        async function enableOwner2FAEmail(){try{await call('/api/2fa/email/send',{password:owner2faMethodPassword()});document.getElementById('owner2faEmailCodePanel').classList.remove('hidden');document.getElementById('owner2faMessage').textContent='Codul de verificare a fost trimis către UMN Mail.';}catch(e){document.getElementById('owner2faMessage').textContent=e.message;}}
+        async function verifyOwner2FAEmail(){try{await call('/api/2fa/email/verify',{code:document.getElementById('owner2faEmailCode').value});document.getElementById('owner2faMethodPassword').value='';document.getElementById('owner2faEmailCode').value='';document.getElementById('owner2faEmailCodePanel').classList.add('hidden');await loadOwner2FAStatus();document.getElementById('owner2faMessage').textContent='Verificarea prin e-mail UMN este activată.';}catch(e){document.getElementById('owner2faMessage').textContent=e.message;}}
+        async function disableOwner2FAEmail(){try{await call('/api/2fa/email/disable',{password:owner2faMethodPassword()});document.getElementById('owner2faMethodPassword').value='';await loadOwner2FAStatus();document.getElementById('owner2faMessage').textContent='Verificarea prin e-mail a fost eliminată.';}catch(e){document.getElementById('owner2faMessage').textContent=e.message;}}
+        function owner2faDecode(value){const raw=atob(value.replaceAll('-','+').replaceAll('_','/')+'='.repeat((4-value.length%4)%4));return Uint8Array.from(raw,ch=>ch.charCodeAt(0));}
+        function owner2faEncode(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');}
+        async function registerOwnerPasskey(){
+          try{if(!window.PublicKeyCredential||!navigator.credentials)throw new Error('Acest browser nu acceptă Passkeys/WebAuthn.');
+            const d=await call('/api/2fa/passkey/options',{password:owner2faMethodPassword()});const p=d.options;p.challenge=owner2faDecode(p.challenge);p.user.id=owner2faDecode(p.user.id);
+            if(p.excludeCredentials)p.excludeCredentials=p.excludeCredentials.map(x=>({...x,id:owner2faDecode(x.id)}));
+            const credential=await navigator.credentials.create({publicKey:p});const r=credential.response;
+            const serialized={id:credential.id,rawId:owner2faEncode(credential.rawId),type:credential.type,response:{clientDataJSON:owner2faEncode(r.clientDataJSON),attestationObject:owner2faEncode(r.attestationObject),transports:r.getTransports?r.getTransports():[]},clientExtensionResults:credential.getClientExtensionResults()};
+            await call('/api/2fa/passkey/verify',{credential:serialized,name:'Passkey'});document.getElementById('owner2faMethodPassword').value='';await loadOwner2FAStatus();document.getElementById('owner2faMessage').textContent='Passkey înregistrată cu succes! 🎉';
+          }catch(e){document.getElementById('owner2faMessage').textContent=e.message||'Înregistrarea Passkey a eșuat.';}
+        }
+        async function deleteOwnerPasskey(id){try{await call('/api/2fa/passkey/delete',{password:owner2faMethodPassword(),credential_id:id});document.getElementById('owner2faMethodPassword').value='';await loadOwner2FAStatus();document.getElementById('owner2faMessage').textContent='Passkey eliminată.';}catch(e){document.getElementById('owner2faMessage').textContent=e.message;}}
         async function openOwner2FADisable(){
           const password=document.getElementById(\'owner2faPassword\').value;
           if(!password){document.getElementById(\'owner2faMessage\').textContent=\'Introdu parola Owner pentru reautentificare.\';return;}
