@@ -2278,6 +2278,54 @@ jobs:
                 raise RuntimeError(str(result.get('error') or result.get('message') or f'Admin returned HTTP {response.status_code}'))
             return result
 
+        @app.route('/api/2fa/page/<kind>/<token>', methods=['GET', 'POST'])
+        def owner_2fa_page_proxy(kind, token):
+            if kind not in {'configure', 'login', 'disable'} or not re.fullmatch(r'[A-Za-z0-9_-]{40,60}', token):
+                return jsonify(error='Invalid 2FA page link.'), 404
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP', '')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', admin_ip):
+                return jsonify(error='Private Admin Tailscale address is unavailable.'), 502
+            target = f'http://{admin_ip}:8787/account/2fa/{kind}/{token}'
+            try:
+                upstream = requests.request(request.method, target,
+                    data=request.get_data(cache=True) if request.method == 'POST' else None,
+                    headers={'Content-Type': request.headers.get('Content-Type', 'application/json')} if request.method == 'POST' else {},
+                    timeout=45)
+                content = upstream.content
+                content_type = upstream.headers.get('Content-Type', 'text/html; charset=utf-8')
+                if kind == 'configure' and upstream.status_code == 200 and 'text/html' in content_type.lower():
+                    page = content.decode('utf-8')
+                    page = page.replace('<style>', '<style>\n#wizardStep2,#wizardStep3{display:none}.wizard-progress{display:flex;gap:8px;align-items:center;margin:18px 0 24px;color:#8cecf4;font-weight:800}.wizard-progress span{padding:7px 11px;border:1px solid #34516e;border-radius:999px}.wizard-progress .active{background:#123d4c;border-color:#28c5d5;color:#fff}.wizard-nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.wizard-nav button:disabled{opacity:.4;cursor:not-allowed}',1)
+                    page = page.replace('<div class="step"><h2>Pasul 1 · Adaugă contul</h2>',
+                        '<div class="wizard-progress" id="wizardProgress"><span class="active">1 · Cont</span><span>2 · E-mail</span><span>3 · Verificare</span></div><div class="step" id="wizardStep1"><h2>Pasul 1 · Adaugă contul</h2>',1)
+                    page = page.replace('<div class="step"><h2>Pasul 2 · Confirmă adresa UMN</h2>','<div class="step" id="wizardStep2"><h2>Pasul 2 · Confirmă adresa UMN</h2>',1)
+                    page = page.replace('<div class="step"><h2>Pasul 3 · Verifică aplicația</h2>','<div class="step" id="wizardStep3"><h2>Pasul 3 · Verifică aplicația</h2>',1)
+                    page = page.replace('Nu fotografia și nu distribui această pagină.</p></div>','Nu fotografia și nu distribui această pagină.</p><div class="wizard-nav"><button type="button" onclick="wizardShow(2)">Următorul pas →</button></div></div>',1)
+                    page = page.replace('onclick="verifyEmail()">Confirmă adresa</button></div>','onclick="verifyEmail()">Confirmă adresa</button><div class="wizard-nav"><button type="button" class="secondary" onclick="wizardShow(1)">← Înapoi</button><button type="button" id="nextEmail" disabled onclick="wizardShow(3)">Următorul pas →</button></div></div>',1)
+                    page = page.replace('<label for="totp">Cod Authenticator</label>','<div class="wizard-nav"><button type="button" class="secondary" onclick="wizardShow(2)">← Înapoi</button></div><label for="totp">Cod Authenticator</label>',1)
+                    page = page.replace("report('Adresa de e-mail a fost confirmată.');","window.umnEmailVerified=true;document.getElementById('nextEmail').disabled=false;report('Adresa de e-mail a fost confirmată.');",1)
+                    wizard_script = """<script>
+function wizardShow(step){
+  if(step===3&&!window.umnEmailVerified){report('Confirmă mai întâi adresa de e-mail UMN.',true);return;}
+  [1,2,3].forEach(n=>document.getElementById('wizardStep'+n).style.display=n===step?'block':'none');
+  document.querySelectorAll('#wizardProgress span').forEach((el,index)=>el.classList.toggle('active',index+1===step));
+  document.getElementById('wizardProgress').setAttribute('aria-label','Pasul '+step+' din 3');
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+window.umnEmailVerified=false;
+wizardShow(1);
+</script>"""
+                    page = page.replace('</body>',wizard_script+'</body>',1)
+                    content = page.encode('utf-8')
+                response = app.response_class(content,status=upstream.status_code,content_type=content_type)
+                response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
+                response.headers['Referrer-Policy']='no-referrer'
+                response.headers['X-Content-Type-Options']='nosniff'
+                return response
+            except Exception as exc:
+                app.logger.exception('Owner 2FA page proxy failed')
+                return jsonify(error='The secure 2FA page could not be loaded: '+str(exc)),502
+
         @app.get('/api/2fa/status')
         @roles('Owner')
         def owner_2fa_status():
@@ -3094,6 +3142,13 @@ jobs:
                 <p id="mailStatus" class="mail-status" role="status" aria-live="polite"></p>
                 </section>
                 <section id="certificate" class="hidden"><h2>Download certificate <span class="badge online">NEW</span></h2><div class="card">\n<p><strong>UMN Root Certificate Authority · public trust certificate</strong></p>\n<p>This is the public Root CA certificate used by the private UMN infrastructure. It lets your device verify TLS certificates issued by the UMN CA for services configured to use it, including UMN Mail when the live mail service has completed certificate renewal.</p>\n<p><strong>What it does:</strong> adds a trust anchor for the UMN internal DNS names covered by the certificate. It does not read your files, upload your data, access your mailbox, change your Minecraft account, or reveal any password. The download contains only a public X.509 certificate.</p>\n<p><strong>What it does not do:</strong> it does not automatically encrypt every service, replace Tailscale/WireGuard encryption, or add TLS to the native Minecraft Java protocol. Each HTTPS/mail service must present a certificate issued by this CA. Native Minecraft Java connections require a separate TLS-capable proxy if TLS is desired.</p>\n<p><strong>Security:</strong> the private CA signing key remains in Admin's encrypted database and is never included in this download. Installing a CA means trusting certificates it issues for its permitted names, so install it only on devices you control and only for the UMN private environment. The certificate itself cannot grant access to data.</p>\n<div id="rootCertificateWaiting" class="card" style="text-align:center"><div style="font-size:30px;animation:caSpin 1.4s linear infinite">◌</div><strong id="rootCertificateWaitingText">WAITING FOR CERTIFICATE TO BE CREATED...</strong>\n<p class="muted">The Admin Owner has not created a persistent UMN Root CA yet, or it was deleted during Nuclear Purge. This page checks Admin again whenever it is opened.</p></div>\n<div id="rootCertificateReady" class="card hidden"><p class="success">✓ UMN Root CA is available for this runner.</p>\n<p>Last updated: <strong id="rootCertificateUpdated">—</strong></p><p>SHA-256 fingerprint: <strong id="rootCertificateFingerprint" style="overflow-wrap:anywhere">—</strong></p><p>Valid until: <strong id="rootCertificateExpiry">—</strong></p>\n<button id="rootCertificateDownloadButton" onclick="downloadOwnerRootCertificate()">Download public Root CA (.crt)</button>\n<p class="muted">The downloaded file contains the public certificate only. Keep the SHA-256 fingerprint to verify that the certificate you install is the one published by your UMN Admin.</p></div></div></section><p id="message"></p></main></div>\n\n<script>let csrf=\'\';\nlet currentFile=\'\';\nlet consoleTimer=null;\nlet dashboardTimer=null;\nlet progressTimer=null;\nlet minecraftLoaded=false;\nlet loaderRequired=false;\nlet currentRole='';\n\nasync function readApi(response){\n  const body=await response.text();\n  let data={};\n  try{data=body?JSON.parse(body):{};}\n  catch(e){throw new Error(`Server returned non-JSON response (HTTP ${response.status}): ${body.slice(0,180)}`);}\n  if(!response.ok)throw new Error(data.error||`Request failed (HTTP ${response.status})`);\n  return data;\n}\nasync function call(url,data=null,method=\'POST\'){\n  const options={method,headers:{\'Content-Type\':\'application/json\',\'X-CSRF-Token\':csrf}};\n  if(data!==null)options.body=JSON.stringify(data);\n  return readApi(await fetch(url,options));\n}\nfunction message(t,bad=false){const el=document.getElementById(\'message\');el.textContent=t;el.className=bad?\'error\':\'success\';}\n        let owner2faPopup=null;
+        function owner2faProxyUrl(rawUrl){
+          const u=new URL(rawUrl);
+          if(u.origin!=='https://api.umn.internal:8443')throw new Error('Linkul 2FA nu provine de la Admin UMN.');
+          const m=u.pathname.match(/^\\/account\\/2fa\\/(configure|login|disable)\\/([A-Za-z0-9_-]{40,60})$/);
+          if(!m)throw new Error('Linkul temporar 2FA are un format neașteptat.');
+          return '/api/2fa/page/'+m[1]+'/'+m[2];
+        }
         async function submitOwnerLogin(){
           let preopened=null;
           try{
@@ -3102,7 +3157,7 @@ jobs:
             const d=await readApi(r);
             if(d.requires_2fa){
               owner2faPopup=preopened;
-              if(owner2faPopup)owner2faPopup.location=d.login_url;
+              if(owner2faPopup)owner2faPopup.location=owner2faProxyUrl(d.login_url);
               if(!owner2faPopup)throw new Error(\'Popup-ul 2FA a fost blocat. Permite ferestrele pop-up pentru dashboard și încearcă din nou.\');
               document.getElementById(\'loginmsg\').textContent=\'Parolă acceptată. Aștept confirmarea din Authenticator…\';
               return;
@@ -3112,7 +3167,7 @@ jobs:
           }catch(e){if(preopened&&!preopened.closed)preopened.close();owner2faPopup=null;document.getElementById(\'loginmsg\').textContent=e.message;}
         }
         window.addEventListener(\'message\',async event=>{
-          if(event.origin!==\'https://api.umn.internal:8443\'||event.source!==owner2faPopup||!event.data)return;
+          if(event.origin!==window.location.origin||event.source!==owner2faPopup||!event.data)return;
           try{
             if(event.data.type===\'umn-hosting-2fa-login\'){
               const d=await readApi(await fetch(\'/api/login/2fa/complete\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},body:JSON.stringify({assertion:event.data.assertion})}));
@@ -3138,7 +3193,7 @@ jobs:
         async function openOwner2FASetup(){
           const popup=window.open(\'about:blank\',\'umn-hosting-2fa-setup\',\'popup,width=560,height=820\');
           if(!popup){document.getElementById(\'owner2faMessage\').textContent=\'Permite pop-up-urile pentru a începe configurarea.\';return;}
-          try{const d=await call(\'/api/2fa/setup\',{});if(!d.url)throw new Error(\'Admin nu a returnat linkul securizat.\');owner2faPopup=popup;popup.location=d.url;}
+          try{const d=await call(\'/api/2fa/setup\',{});if(!d.url)throw new Error(\'Admin nu a returnat linkul securizat.\');owner2faPopup=popup;popup.location=owner2faProxyUrl(d.url);}
           catch(e){popup.close();document.getElementById(\'owner2faMessage\').textContent=e.message;}
         }
         async function openOwner2FADisable(){
@@ -3146,7 +3201,7 @@ jobs:
           if(!password){document.getElementById(\'owner2faMessage\').textContent=\'Introdu parola Owner pentru reautentificare.\';return;}
           const popup=window.open(\'about:blank\',\'umn-hosting-2fa-disable\',\'popup,width=520,height=700\');
           if(!popup){document.getElementById(\'owner2faMessage\').textContent=\'Permite pop-up-urile pentru a continua.\';return;}
-          try{const d=await call(\'/api/2fa/disable\',{password});if(!d.url)throw new Error(\'Admin nu a returnat linkul de confirmare.\');owner2faPopup=popup;popup.location=d.url;document.getElementById(\'owner2faPassword\').value=\'\';}
+          try{const d=await call(\'/api/2fa/disable\',{password});if(!d.url)throw new Error(\'Admin nu a returnat linkul de confirmare.\');owner2faPopup=popup;popup.location=owner2faProxyUrl(d.url);document.getElementById(\'owner2faPassword\').value=\'\';}
           catch(e){popup.close();document.getElementById(\'owner2faMessage\').textContent=e.message;}
         }
         function enterApp(){
