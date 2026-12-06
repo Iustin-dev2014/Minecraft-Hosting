@@ -2305,16 +2305,16 @@ jobs:
                     page = page.replace('<label for="totp">Cod Authenticator</label>','<div class="wizard-nav"><button type="button" class="secondary" onclick="wizardShow(2)">← Înapoi</button></div><label for="totp">Cod Authenticator</label>',1)
                     page = page.replace("report('Adresa de e-mail a fost confirmată.');","window.umnEmailVerified=true;document.getElementById('nextEmail').disabled=false;report('Adresa de e-mail a fost confirmată.');",1)
                     wizard_script = """<script>
-function wizardShow(step){
-  if(step===3&&!window.umnEmailVerified){report('Confirmă mai întâi adresa de e-mail UMN.',true);return;}
-  [1,2,3].forEach(n=>document.getElementById('wizardStep'+n).style.display=n===step?'block':'none');
-  document.querySelectorAll('#wizardProgress span').forEach((el,index)=>el.classList.toggle('active',index+1===step));
-  document.getElementById('wizardProgress').setAttribute('aria-label','Pasul '+step+' din 3');
-  window.scrollTo({top:0,behavior:'smooth'});
-}
-window.umnEmailVerified=false;
-wizardShow(1);
-</script>"""
+                    function wizardShow(step){
+                      if(step===3&&!window.umnEmailVerified){report('Confirmă mai întâi adresa de e-mail UMN.',true);return;}
+                      [1,2,3].forEach(n=>document.getElementById('wizardStep'+n).style.display=n===step?'block':'none');
+                      document.querySelectorAll('#wizardProgress span').forEach((el,index)=>el.classList.toggle('active',index+1===step));
+                      document.getElementById('wizardProgress').setAttribute('aria-label','Pasul '+step+' din 3');
+                      window.scrollTo({top:0,behavior:'smooth'});
+                    }
+                    window.umnEmailVerified=false;
+                    wizardShow(1);
+                    </script>"""
                     page = page.replace('</body>',wizard_script+'</body>',1)
                     content = page.encode('utf-8')
                 response = app.response_class(content,status=upstream.status_code,content_type=content_type)
