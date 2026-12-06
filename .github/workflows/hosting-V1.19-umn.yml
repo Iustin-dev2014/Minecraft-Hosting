@@ -1203,7 +1203,16 @@ jobs:
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
                 # The local runner controller is protected by its own high-entropy
                 # token and loopback-only check inside umn_control().
-                if request.endpoint in ('login', 'complete_owner_2fa_login', 'owner_2fa_page_proxy', 'umn_control'):
+                # The Owner 2FA page is a bearer-token flow opened BEFORE a
+                # Minecraft Hosting session exists. Flask endpoint-name checks
+                # alone are brittle when this dashboard is assembled dynamically;
+                # explicitly allow only the exact short-lived 2FA proxy URL shape.
+                is_owner_2fa_bearer_page = re.fullmatch(
+                    r'/api/2fa/page/(?:configure|login|disable)/[A-Za-z0-9_-]{40,60}',
+                    request.path,
+                ) is not None
+                if (request.endpoint in ('login', 'complete_owner_2fa_login', 'owner_2fa_page_proxy', 'umn_control')
+                        or is_owner_2fa_bearer_page):
                     return None
                 if not session.get('username'):
                     return (jsonify(error='Login required'), 401)
