@@ -3334,7 +3334,7 @@ function copyOwnerMailValue(id){
             for name, data, mode in (
                 ('umn-server.crt', leaf_pem, 0o644),
                 ('umn-root-ca.crt', root_pem, 0o644),
-                ('dashboard-fqdn.txt', (dns_name + '\\n').encode('utf-8'), 0o600),
+                ('dashboard-fqdn.txt', (dns_name + '\n').encode('utf-8'), 0o600),
                 ('dashboard-url.txt', ('https://' + dns_name + ':8443').encode('utf-8'), 0o600),
             ):
                 target = RUNTIME / name
