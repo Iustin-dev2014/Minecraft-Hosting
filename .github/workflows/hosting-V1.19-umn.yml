@@ -2435,6 +2435,7 @@ jobs:
                     payload.update({
                         'localpart': str(data.get('localpart', '')),
                         'password': str(data.get('password', '')),
+                        'newsletter_subscribed': data.get('newsletter_subscribed') is True,
                     })
                 return jsonify(admin_mail_call('POST', payload))
             except Exception as exc:
@@ -2798,7 +2799,7 @@ jobs:
                   </div>
                   <div id="mailStartArea" class="mail-start-area"><button type="button" onclick="startOwnerMailCreation()">Creează mail →</button></div>
                   <div id="mailStep1" class="mail-step hidden">
-                    <div class="mail-step-kicker">PASUL 1 DIN 2</div><h3>Alege-ți adresa</h3>
+                    <div class="mail-step-kicker">PASUL 1 DIN 3</div><h3>Alege-ți adresa</h3>
                     <p class="muted">Poți folosi un nume personalizat sau adresa implicită a instanței tale.</p>
                     <label for="mailLocalpart">Numele adresei</label>
                     <div class="mail-address-input"><input id="mailLocalpart" maxlength="64" autocomplete="off" placeholder="numele.tau"><span>@mail.umn.internal</span></div>
@@ -2807,19 +2808,30 @@ jobs:
                     <div class="mail-actions"><button type="button" onclick="goOwnerMailStep(2)">Continuă →</button></div>
                   </div>
                   <div id="mailStep2" class="mail-step hidden">
-                    <div class="mail-step-kicker">PASUL 2 DIN 2</div><h3>Setează parola</h3>
+                    <div class="mail-step-kicker">PASUL 2 DIN 3</div><h3>Setează parola</h3>
                     <p class="muted">Alege o parolă proprie, pe care să nu o folosești în alte servicii.</p>
                     <div class="mail-preview"><span>ADRESA TA</span><strong id="mailAddressPreview">—</strong></div>
                     <label for="mailNewPassword">Parolă nouă</label><input id="mailNewPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Minimum 12 caractere">
                     <label for="mailConfirmPassword">Confirmă parola</label><input id="mailConfirmPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Scrie parola încă o dată">
                     <p class="mail-hint">Parola este salvată criptat în Admin și verificată direct cu Stalwart.</p>
-                    <div class="mail-actions"><button type="button" class="mail-secondary" onclick="goOwnerMailStep(1)">← Înapoi</button><button id="mailFinalCreateButton" type="button" onclick="createOwnerMailbox()">Creează căsuța ✨</button></div>
+                    <div class="mail-actions"><button type="button" class="mail-secondary" onclick="goOwnerMailStep(1)">← Înapoi</button><button type="button" onclick="goOwnerMailStep(3)">Continuă →</button></div>
+                  </div>
+                  <div id="mailStep3" class="mail-step hidden">
+                    <div class="mail-step-kicker">PASUL 3 DIN 3 · OPȚIONAL</div><h3>Newsletter UMN</h3>
+                    <p class="muted">Alege dacă dorești să primești noutăți, anunțuri și ghiduri UMN prin e-mail. Alegerea este opțională și o poți modifica oricând din acest tab.</p>
+                    <label style="display:flex;align-items:flex-start;gap:12px;padding:15px;border:1px solid var(--line);border-radius:13px;background:rgba(7,14,30,.55)">
+                      <input id="mailNewsletterOptIn" type="checkbox" style="width:20px;height:20px;flex:0 0 20px;margin:2px 0 0">
+                      <span><strong>Da, doresc să mă abonez la newsletterul UMN.</strong><span class="mail-hint" style="display:block">Voi primi mesaje de la noreply-system@admin.umn.internal. Nu vom trimite newslettere dacă nu bifez această opțiune.</span></span>
+                    </label>
+                    <div class="mail-actions"><button type="button" class="mail-secondary" onclick="goOwnerMailStep(2)">← Înapoi</button><button id="mailFinalCreateButton" type="button" onclick="createOwnerMailbox()">Creează căsuța ✨</button></div>
                   </div>
                 </div>
                 <div id="mailActiveArea" class="card mail-active hidden">
                   <div class="mail-hero"><div class="mail-mark">✓</div><div><span class="mail-eyebrow">MAILBOX ACTIVE</span><h3>Căsuța ta este pregătită</h3><p class="muted">Totul este gata. Deschide Bulwark Full și bucură-te de UMN Mail.</p></div></div>
                   <div class="mail-preview"><span>ADRESA TA DE E-MAIL</span><strong id="mailAddress"></strong></div>
                   <label for="mailPassword">Parola căsuței</label><input id="mailPassword" type="text" readonly autocomplete="off">
+                  <label style="display:flex;align-items:center;gap:10px;margin-top:16px"><input id="mailNewsletterActive" type="checkbox" style="width:20px;height:20px;margin:0" onchange="saveOwnerNewsletterConsent(this.checked)"><span>Abonat la newsletterul UMN</span></label>
+                  <p class="mail-hint">Poți activa sau dezactiva newsletterul oricând. Mesajele sunt trimise numai dacă această opțiune este bifată.</p>
                   <div class="mail-actions"><button type="button" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Deschide Bulwark Full ↗</button><button type="button" class="mail-danger" onclick="deleteOwnerMailbox()">Șterge căsuța</button></div>
                   <p class="mail-hint">La ștergere, mesajele și atașamentele din această căsuță vor fi eliminate definitiv.</p>
                 </div>
@@ -2838,6 +2850,7 @@ jobs:
           document.getElementById('mailStartArea').classList.add('hidden');
           document.getElementById('mailStep1').classList.remove('hidden');
           document.getElementById('mailStep2').classList.add('hidden');
+          document.getElementById('mailStep3').classList.add('hidden');
           document.getElementById('mailStatus').textContent='';
         }
         function useDefaultOwnerMail(){
@@ -2868,6 +2881,7 @@ jobs:
           }
           document.getElementById('mailStep1').classList.toggle('hidden',step!==1);
           document.getElementById('mailStep2').classList.toggle('hidden',step!==2);
+          document.getElementById('mailStep3').classList.toggle('hidden',step!==3);
         }
         function showOwnerMailCredentials(d){
           document.getElementById('mailAddress').textContent=String(d.email||'');
@@ -2891,9 +2905,12 @@ jobs:
               document.getElementById('mailStartArea').classList.remove('hidden');
               document.getElementById('mailStep1').classList.add('hidden');
               document.getElementById('mailStep2').classList.add('hidden');
+              document.getElementById('mailStep3').classList.add('hidden');
+              document.getElementById('mailNewsletterOptIn').checked=false;
               status.textContent='';
               return;
             }
+            document.getElementById('mailNewsletterActive').checked=mailbox.newsletter_subscribed===true;
             showOwnerMailCredentials({email:mailbox.email,password:''});
             const credentials=await call('/api/umn/mail',{recover:true});
             if(!credentials.active||!credentials.email||!credentials.password)throw new Error('Admin nu a putut confirma datele de autentificare.');
@@ -2913,7 +2930,7 @@ jobs:
           button.disabled=true;
           document.getElementById('mailStatus').textContent='Se creează căsuța și se verifică autentificarea…';
           try{
-            const d=await call('/api/umn/mail',{localpart:umnChosenMailLocalpart||String(document.getElementById('mailLocalpart').value||'').trim().toLowerCase(),password});
+            const d=await call('/api/umn/mail',{localpart:umnChosenMailLocalpart||String(document.getElementById('mailLocalpart').value||'').trim().toLowerCase(),password,newsletter_subscribed:document.getElementById('mailNewsletterOptIn').checked});
             if(!d.active||!d.email||!d.password)throw new Error('Admin nu a confirmat crearea căsuței.');
             showOwnerMailCredentials(d);
             document.getElementById('mailNewPassword').value='';
@@ -2924,6 +2941,17 @@ jobs:
             document.getElementById('mailStatus').textContent='Crearea căsuței a eșuat: '+e.message;
             message(e.message,true);
           }finally{button.disabled=false;}
+        }
+        async function saveOwnerNewsletterConsent(subscribed){
+          const status=document.getElementById('mailStatus');
+          try{
+            const d=await call('/api/umn/mail',{newsletter_subscribed:subscribed});
+            if(d.active!==true)throw new Error('Admin nu a confirmat actualizarea preferinței.');
+            status.textContent=subscribed?'Abonarea la newsletter a fost activată.':'Abonarea la newsletter a fost dezactivată.';
+          }catch(e){
+            document.getElementById('mailNewsletterActive').checked=!subscribed;
+            status.textContent='Preferința newsletter nu a putut fi salvată: '+e.message;
+          }
         }
         async function deleteOwnerMailbox(){
           const email=document.getElementById('mailAddress').textContent;
@@ -2940,6 +2968,7 @@ jobs:
             document.getElementById('mailStartArea').classList.remove('hidden');
             document.getElementById('mailStep1').classList.add('hidden');
             document.getElementById('mailStep2').classList.add('hidden');
+            document.getElementById('mailStep3').classList.add('hidden');
             document.getElementById('mailStatus').textContent='Căsuța a fost ștearsă. Îți poți crea oricând una nouă.';
             message('Căsuța UMN Mail a fost ștearsă.');
           }catch(e){document.getElementById('mailStatus').textContent='Ștergerea a eșuat: '+e.message;message(e.message,true);}
