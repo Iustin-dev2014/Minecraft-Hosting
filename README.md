@@ -170,6 +170,21 @@ Never publish passwords or share private recovery links.
 
 ---
 
+## Minecraft Hosting Owner — two-factor authentication (2FA)
+
+The Owner account in Minecraft Hosting can enable optional TOTP-based two-factor authentication from **Dashboard → Settings → Security & Authentication**. This feature applies only to the Minecraft Hosting Owner account. **Dashbird Admin authentication is unchanged.**
+
+Enrollment uses a locally generated QR code or a manual Base32 secret, a confirmation code sent to the Owner's registered UMN Mail address, and a real six-digit code from an Authenticator app. After activation, the dashboard signs out and future Owner logins require both the password and the current TOTP code.
+
+- Compatible with Google Authenticator, Microsoft Authenticator, Aegis and other RFC 6238 TOTP apps.
+- A one-time set of recovery codes is shown after activation. Store them securely; each code can be used once.
+- TOTP codes are accepted in a narrow time window and cannot be replayed after successful use.
+- Disable requires the current Owner password and a valid authenticator or recovery code.
+- Temporary security links expire and are single-use.
+- If Admin cannot verify the 2FA state, Owner login fails closed rather than silently falling back to password-only access.
+
+The feature is centrally verified by the UMN Admin API over the private Tailscale network. The TOTP secret is encrypted at rest; the dashboard never stores the secret in plaintext in the Hosting repository or workflow logs.
+
 # 4. ACCESSING THE DASHBOARD
 
 ## Private Dashboard URL
