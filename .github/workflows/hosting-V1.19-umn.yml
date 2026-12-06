@@ -3272,7 +3272,7 @@ jobs:
             document.getElementById(\'owner2faOff\').classList.toggle(\'hidden\',!!d.enabled);
             document.getElementById(\'owner2faOn\').classList.toggle(\'hidden\',!d.enabled);
             document.getElementById(\'owner2faMethods\').classList.toggle(\'hidden\',!d.enabled);
-            document.getElementById(\'owner2faEmailStatus\').textContent=d.email_factor_enabled?\'ACTIVATĂ · Codurile ajung în \'+(d.email||\'căsuța UMN Mail\'):\'DEZACTIVATĂ · Necesită confirmare prin cod\';
+            document.getElementById(\'owner2faEmailStatus\').textContent=d.email_factor_enabled?\'ACTIVATĂ · Codurile ajung în \'+(d.email||\'căsuța UMN Mail\'):\'DEZACTIVATĂ · Codul va fi trimis la \'+(d.email||\'căsuța UMN Mail\');
             document.getElementById(\'owner2faEmailOff\').classList.toggle(\'hidden\',!!d.email_factor_enabled);
             document.getElementById(\'owner2faEmailOn\').classList.toggle(\'hidden\',!d.email_factor_enabled);
             const passkeys=document.getElementById(\'owner2faPasskeys\');passkeys.replaceChildren();
