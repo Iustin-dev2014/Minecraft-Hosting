@@ -2278,7 +2278,6 @@ jobs:
                 raise RuntimeError(str(result.get('error') or result.get('message') or f'Admin returned HTTP {response.status_code}'))
             return result
 
-        @app.route('/account/2fa/confirm/passkey/<token>', defaults={'kind': 'login'}, methods=['GET', 'POST'])
         @app.route('/api/2fa/page/<kind>/<token>', methods=['GET', 'POST'])
         def owner_2fa_page_proxy(kind, token):
             if kind not in {'configure', 'login', 'disable'} or not re.fullmatch(r'[A-Za-z0-9_-]{40,60}', token):
