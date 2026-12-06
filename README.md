@@ -188,7 +188,7 @@ Use **Apply** to publish a custom name or **Return to generic URL** to restore t
 
 When creating a mailbox in **Minecraft Hosting → Mail**, the final **Step 3** lets the Owner explicitly opt in to UMN newsletters. The choice is optional and can be changed later from the Mail tab. Accounts that do not opt in are excluded from newsletter delivery.
 
-The central DASHBIRD Admin dashboard has a **Newsletter** tab for viewing active subscribers and composing campaigns. Administrators can enter a subject, plain-text fallback, or full HTML email and preview the HTML before sending. Campaigns are sent by `noreply-system@admin.umn.internal` only to active mailboxes with saved explicit consent. The welcome email contains the full UMN Mail connection, security, and troubleshooting guide.
+The central DASHBIRD Admin dashboard includes a **Newsletter** section inside its **Mail** tab for viewing active subscribers and composing campaigns. Administrators can enter a subject, plain-text fallback, or full HTML email and preview the HTML before sending. Campaigns are sent by `noreply-system@admin.umn.internal` only to active mailboxes with saved explicit consent. The welcome email contains the full UMN Mail connection, security, and troubleshooting guide.
 
 
 ## STEP 1 — Open the Dashboard
