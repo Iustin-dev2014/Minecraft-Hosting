@@ -2454,7 +2454,24 @@ jobs:
         def owner_mail_create():
             data = request.get_json(silent=True) or {}
             try:
-                return jsonify(admin_mail_call('POST', {'recover': bool(data.get('recover'))}))
+                payload = {'recover': bool(data.get('recover'))}
+                if not payload['recover']:
+                    payload.update({
+                        'localpart': str(data.get('localpart', '')),
+                        'password': str(data.get('password', '')),
+                    })
+                return jsonify(admin_mail_call('POST', payload))
+            except Exception as exc:
+                return jsonify(error=str(exc)), 502
+
+        @app.delete('/api/umn/mail')
+        @roles('Owner')
+        def owner_mail_delete():
+            data = request.get_json(silent=True) or {}
+            try:
+                return jsonify(admin_mail_call('DELETE', {
+                    'confirmation': str(data.get('confirmation', '')),
+                }))
             except Exception as exc:
                 return jsonify(error=str(exc)), 502
 
