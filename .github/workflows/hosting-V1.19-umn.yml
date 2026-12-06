@@ -2921,7 +2921,7 @@ jobs:
         async function deleteOwnerMailbox(){
           const email=document.getElementById('mailAddress').textContent;
           if(!confirm('Ștergerea este definitivă. Stalwart va elimina căsuța, mesajele și atașamentele ei. Continui?'))return;
-          const confirmation=prompt('Pentru confirmare, scrie adresa completă:\\n'+email);
+          const confirmation=prompt('Pentru confirmare, scrie adresa completă:\n'+email);
           if(confirmation===null)return;
           try{
             const d=await call('/api/umn/mail',{confirmation},'DELETE');
