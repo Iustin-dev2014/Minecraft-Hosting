@@ -1203,7 +1203,7 @@ jobs:
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
                 # The local runner controller is protected by its own high-entropy
                 # token and loopback-only check inside umn_control().
-                if request.endpoint in ('login', 'complete_owner_2fa_login', 'umn_control'):
+                if request.endpoint in ('login', 'complete_owner_2fa_login', 'owner_2fa_page_proxy', 'umn_control'):
                     return None
                 if not session.get('username'):
                     return (jsonify(error='Login required'), 401)
