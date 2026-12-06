@@ -1,6 +1,6 @@
 # Minecraft Hosting V-2.0 — Complete User Guide
 
-A GitHub Actions-powered Minecraft hosting project with a web dashboard, automated server installation and server management. Dashboard access uses a Cloudflare Quick Tunnel; Minecraft game traffic stays private over Tailscale.
+A GitHub Actions-powered Minecraft hosting project with a web dashboard, automated server installation and server management. Dashboard access uses a private UMN HTTPS URL under `*.dashboard.umn.internal`, resolved only through the UMN/Tailscale network.
 
 This guide explains everything from setting up the project for the first time to managing your Minecraft server directly from the dashboard.
 
@@ -14,7 +14,7 @@ Whether you want to create a Vanilla Survival server, a Forge modded server, a P
 - **Browser handling:** opening the Minecraft hostname over HTTP shows a clear “Minecraft server address” page instead of a generic website.
 - **Signed updates:** DASHBIRD publishes versioned app packages. The Hosting dashboard can check, download and install them with SHA-256 verification, RSA signature validation, a persistent progress state and supervisor rollback. New workflow sessions reapply the latest signed app release.
 - **Owner security recovery:** unexpected workflow identities can lock runner API access. The authenticated DASHBIRD owner reviews the recorded claims and explicitly approves a new workflow SHA; previously archived workflow SHAs remain accepted.
-- **Runtime boundary:** `.mc.umn.internal` is private UMN DNS over Tailscale. The Cloudflare Quick Tunnel is only for the dashboard URL.
+- **Runtime boundary:** `.mc.umn.internal` is private UMN DNS over Tailscale. The Dashboard URL is a private HTTPS endpoint on the registered Hosting runner, protected by the UMN Root CA and Tailscale.
 
 # TABLE OF CONTENTS
 
@@ -53,7 +53,7 @@ Instead of manually installing Java, downloading server files, and configuring n
 - Private Minecraft networking over the UMN Tailscale network.
 - Java Edition smart domains through the Admin gateway, including offline status MOTD and start-on-login.
 - Bedrock connectivity remains direct to the registered worker endpoint; the Java TCP gateway does not proxy Bedrock UDP.
-- Dashboard access through a Cloudflare Quick Tunnel. The tunnel exposes the web dashboard, not the private Minecraft domain.
+- Private HTTPS Dashboard access through `instance.dashboard.umn.internal` or an Owner-selected custom `label.dashboard.umn.internal` address. No public tunnel is used.
 - Server console access.
 - Server startup and shutdown controls.
 - Live server status and resource information where supported.
@@ -172,6 +172,25 @@ Never publish passwords or share private recovery links.
 
 # 4. ACCESSING THE DASHBOARD
 
+## Private Dashboard URL
+
+Every registered Hosting instance receives a generic private URL:
+
+`https://instance-name.dashboard.umn.internal:8443`
+
+The Owner can open the **Dashboard URL** tab to see whether the current URL is generic or custom. A custom name uses the form:
+
+`https://chosen-name.dashboard.umn.internal:8443`
+
+Use **Apply** to publish a custom name or **Return to generic URL** to restore the instance name. Admin updates the private DNS record and Hosting refreshes the HTTPS certificate issued by the UMN Root CA. The previous DNS name is removed when a new one is applied. These names resolve only on devices configured for the UMN private DNS/Tailscale network; they are not public internet URLs.
+
+## UMN Mail newsletter
+
+When creating a mailbox in **Minecraft Hosting → Mail**, the final **Step 3** lets the Owner explicitly opt in to UMN newsletters. The choice is optional and can be changed later from the Mail tab. Accounts that do not opt in are excluded from newsletter delivery.
+
+The central DASHBIRD Admin dashboard has a **Newsletter** tab for viewing active subscribers and composing campaigns. Administrators can enter a subject, plain-text fallback, or full HTML email and preview the HTML before sending. Campaigns are sent by `noreply-system@admin.umn.internal` only to active mailboxes with saved explicit consent. The welcome email contains the full UMN Mail connection, security, and troubleshooting guide.
+
+
 ## STEP 1 — Open the Dashboard
 
 1. Open your browser.
@@ -179,7 +198,7 @@ Never publish passwords or share private recovery links.
 3. Press Enter.
 4. Wait for the dashboard to load.
 
-If the page does not load, make sure the GitHub Actions workflow is still running and the Cloudflare tunnel is active.
+If the page does not load, make sure the GitHub Actions workflow is running, Tailscale is connected, private UMN DNS is available, and the device trusts the UMN Root CA.
 
 ## STEP 2 — Log In
 
@@ -869,7 +888,7 @@ Then:
 2. Select the active workflow run.
 3. Inspect the logs.
 4. Look for the dashboard startup message.
-5. Check whether Cloudflare Quick Tunnel was successfully created.
+5. Check whether the private Dashboard DNS name resolves through UMN DNS and whether the HTTPS certificate is trusted.
 6. Copy the current dashboard URL again.
 
 ### Q2. I entered my password, but login does not work.
@@ -1176,7 +1195,7 @@ Do not attempt to bypass account authentication as a workaround.
 
 ### Q45. I can open the dashboard, but Minecraft cannot connect.
 
-The dashboard and Minecraft use separate network paths: Cloudflare Quick Tunnel for the browser dashboard, and Tailscale for private Minecraft traffic.
+The dashboard and Minecraft game service are both private UMN services carried over Tailscale. The browser dashboard uses its own HTTPS listener and UMN Root CA certificate.
 
 The dashboard can work while the Hosting runner or Minecraft Tailscale endpoint is disconnected.
 
@@ -1389,6 +1408,6 @@ Have fun, explore, build, and create amazing Minecraft experiences!
 
 Forks call the central V1.19 reusable workflow and authenticate to the Tailscale network using GitHub Actions OIDC. The Tailscale federated identity accepts only tokens whose `job_workflow_ref` identifies the approved central reusable workflow. The manual Start workflow in this repository is a thin dispatcher to that same reusable workflow, so it uses the same restricted identity.
 
-The central Admin API and DASHBIRD dashboard remain private over Tailscale. Admin does not start a Cloudflare tunnel; Hosting uses Cloudflare Quick Tunnel only for the browser dashboard. Persistent Tailscale state requests use the encrypted GitHub Contents bridge and are authenticated with short-lived GitHub Actions OIDC claims.
+The central Admin API and DASHBIRD dashboard remain private over Tailscale. Admin and Hosting do not create Cloudflare Quick Tunnels. The browser dashboard is served directly on the Hosting runner's private Tailscale address, with DNS managed by Admin and HTTPS certificates issued by the UMN Root CA. Persistent Tailscale state requests use the encrypted GitHub Contents bridge and are authenticated with short-lived GitHub Actions OIDC claims.
 
 The Tailscale federated Client ID and Audience, policy verification public key, and current bootstrap URL are published in `umn-gateway.json`. The bootstrap URL is public metadata, not a credential. The repository file `.github/umn-tailscale-device.json` stores only the non-secret device ID, hostname, tag, and last known Tailscale IP. The actual `tailscaled` state is encrypted in transit and at rest; Admin keeps a runtime working copy and mirrors persistent state to private Admin Vault. Hosting state is re-wrapped to a one-run RSA key when restored. The workflow registers the device with `ephemeral=false`, restores the same state on later runs, and does not log out at shutdown. No new secrets or variables are required in this repository or in forks. See the Admin repository README and `docs/V2.0.md` for the current Admin runtime and signed-update architecture.
