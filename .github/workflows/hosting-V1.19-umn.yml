@@ -1138,12 +1138,42 @@ jobs:
                 raise ValueError('Path outside server directory')
             return resolved
 
+        owner_2fa_status_cache = {'checked_at': 0.0, 'enabled': False, 'error': ''}
+        def owner_2fa_is_enabled():
+            now = time.time()
+            if now - owner_2fa_status_cache['checked_at'] < 1.0:
+                if owner_2fa_status_cache['error']:
+                    raise RuntimeError(owner_2fa_status_cache['error'])
+                return owner_2fa_status_cache['enabled']
+            try:
+                status = admin_owner_2fa_call('GET')
+                owner_2fa_status_cache.update({'checked_at': now, 'enabled': status.get('enabled') is True, 'error': ''})
+                return owner_2fa_status_cache['enabled']
+            except Exception as exc:
+                owner_2fa_status_cache.update({'checked_at': now, 'error': str(exc)})
+                raise
+
+        def owner_session_mfa_valid(username):
+            users = read_json(USERS, {})
+            user = users.get(username, {})
+            if user.get('role') != 'Owner':
+                return True
+            try:
+                enabled = owner_2fa_is_enabled()
+            except Exception:
+                return False
+            return not enabled or session.get('owner_2fa_verified') is True
+
         def logged_in(fn):
 
             @wraps(fn)
             def wrapper(*args, **kwargs):
-                if not session.get('username'):
+                username = str(session.get('username') or '')
+                if not username:
                     return (jsonify(error='Login required'), 401)
+                if not owner_session_mfa_valid(username):
+                    session.clear()
+                    return (jsonify(error='Owner 2FA verification is required. Please sign in again.'), 401)
                 return fn(*args, **kwargs)
             return wrapper
 
@@ -1153,12 +1183,17 @@ jobs:
 
                 @wraps(fn)
                 def wrapper(*args, **kwargs):
-                    if not session.get('username'):
+                    username = str(session.get('username') or '')
+                    if not username:
                         return (jsonify(error='Login required'), 401)
                     users = read_json(USERS, {})
-                    role = users.get(session['username'], {}).get('role')
+                    user = users.get(username, {})
+                    role = user.get('role')
                     if role not in allowed:
                         return (jsonify(error='Permission denied'), 403)
+                    if not owner_session_mfa_valid(username):
+                        session.clear()
+                        return (jsonify(error='Owner 2FA verification is required. Please sign in again.'), 401)
                     return fn(*args, **kwargs)
                 return wrapper
             return decorator
@@ -1168,10 +1203,13 @@ jobs:
             if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
                 # The local runner controller is protected by its own high-entropy
                 # token and loopback-only check inside umn_control().
-                if request.endpoint in ('login', 'umn_control'):
+                if request.endpoint in ('login', 'complete_owner_2fa_login', 'umn_control'):
                     return None
                 if not session.get('username'):
                     return (jsonify(error='Login required'), 401)
+                if request.endpoint != 'owner_2fa_session_refresh' and not owner_session_mfa_valid(str(session.get('username') or '')):
+                    session.clear()
+                    return (jsonify(error='Owner 2FA verification is required. Please sign in again.'), 401)
                 token = request.headers.get('X-CSRF-Token', '')
                 expected = session.get('csrf', '')
                 if not expected or not secrets.compare_digest(token, expected):
@@ -2257,6 +2295,17 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)), 502
 
+        @app.post('/api/2fa/session-refresh')
+        def owner_2fa_session_refresh():
+            username = str(session.get('username') or '')
+            users = read_json(USERS, {})
+            if not username or users.get(username, {}).get('role') != 'Owner':
+                return jsonify(error='Owner session required'), 401
+            owner_2fa_status_cache['checked_at'] = 0.0
+            owner_2fa_status_cache['error'] = ''
+            session.clear()
+            return jsonify(ok=True)
+
         @app.post('/api/2fa/disable')
         @roles('Owner')
         def owner_2fa_disable():
@@ -2299,6 +2348,7 @@ jobs:
             session.clear()
             session.permanent = True
             session['username'] = username
+            session['owner_2fa_verified'] = False
             session['csrf'] = secrets.token_urlsafe(32)
             return jsonify(ok=True, username=session['username'], role=user['role'], csrf=session['csrf'])
 
@@ -2341,6 +2391,7 @@ jobs:
             session.clear()
             session.permanent = True
             session['username'] = username
+            session['owner_2fa_verified'] = True
             session['csrf'] = secrets.token_urlsafe(32)
             return jsonify(ok=True, username=username, role='Owner', csrf=session['csrf'])
 
@@ -3067,10 +3118,8 @@ jobs:
               const d=await readApi(await fetch(\'/api/login/2fa/complete\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},body:JSON.stringify({assertion:event.data.assertion})}));
               owner2faPopup=null;csrf=d.csrf;currentRole=d.role||\'Owner\';enterApp();
               document.getElementById(\'loginmsg\').textContent=\'\';
-            }else if(event.data.type===\'umn-hosting-2fa-enabled\'){
-              owner2faPopup=null;await fetch(\'/api/logout\',{method:\'POST\',headers:{\'X-CSRF-Token\':csrf}});location.reload();
-            }else if(event.data.type===\'umn-hosting-2fa-disabled\'){
-              owner2faPopup=null;loadOwner2FAStatus();
+            }else if(event.data.type===\'umn-hosting-2fa-enabled\'||event.data.type===\'umn-hosting-2fa-disabled\'){
+              owner2faPopup=null;await fetch(\'/api/2fa/session-refresh\',{method:\'POST\',headers:{\'X-CSRF-Token\':csrf}});location.reload();
             }
           }catch(e){
             owner2faPopup=null;
