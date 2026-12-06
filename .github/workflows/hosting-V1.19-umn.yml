@@ -1057,7 +1057,17 @@ jobs:
         LOG = LOGS / 'minecraft.log'
         app = Flask(__name__)
         app.secret_key = os.environ['SESSION_SECRET']
-        app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE='Lax', PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_REFRESH_EACH_REQUEST=True)
+        instance_cookie_id = re.sub(r'[^A-Za-z0-9]', '_', str(os.environ.get('UMN_INSTANCE_ID', 'instance')))
+        app.config.update(
+            SESSION_COOKIE_NAME=f'umn_hosting_{instance_cookie_id}',
+            SESSION_COOKIE_DOMAIN='.dashboard.umn.internal',
+            SESSION_COOKIE_PATH='/',
+            SESSION_COOKIE_HTTPONLY=True,
+            SESSION_COOKIE_SECURE=True,
+            SESSION_COOKIE_SAMESITE='Lax',
+            PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+            SESSION_REFRESH_EACH_REQUEST=True,
+        )
         lock = threading.RLock()
         process = None
         server_psutil = None
@@ -2329,11 +2339,17 @@ jobs:
                 })
                 fqdn = str(result.get('fqdn', ''))
                 def refresh_after_response():
-                    time.sleep(1.5)
-                    try:
-                        refresh_dashboard_certificate(fqdn)
-                    except Exception:
-                        app.logger.exception('Dashboard DNS changed but live HTTPS certificate refresh failed for %s.', fqdn)
+                    last_error = None
+                    for attempt in range(1, 9):
+                        time.sleep(1.5 if attempt == 1 else min(2.0 * attempt, 10.0))
+                        try:
+                            refresh_dashboard_certificate(fqdn)
+                            app.logger.info('Dashboard HTTPS certificate refresh completed for %s on attempt %s.', fqdn, attempt)
+                            return
+                        except Exception as exc:
+                            last_error = exc
+                            app.logger.warning('Dashboard HTTPS certificate refresh attempt %s/8 failed for %s: %s', attempt, fqdn, exc)
+                    app.logger.error('Dashboard DNS is active but HTTPS certificate refresh did not complete for %s after 8 attempts: %s', fqdn, last_error)
                 threading.Thread(target=refresh_after_response, daemon=True, name='umn-dashboard-cert-refresh').start()
                 result['https_refresh_pending'] = True
                 return jsonify(result)
@@ -2917,8 +2933,27 @@ jobs:
           current.textContent=d.url||('https://'+d.fqdn+':8443');
           kind.textContent=d.is_custom?'ADRESĂ PERSONALIZATĂ':'ADRESĂ GENERICĂ A INSTANȚEI';
           document.getElementById('dashboardUrlLabel').value=d.is_custom?String(d.fqdn||'').split('.')[0]:'';
-          status.textContent=d.https_certificate_matches?'DNS privat UMN activ. Certificatul HTTPS este valid pentru această adresă.':'DNS-ul este înregistrat; certificatul HTTPS este în curs de actualizare. Reîncarcă pagina peste câteva secunde.';
+          if(d.https_certificate_matches){
+           document.getElementById('dashboardUrlProgress').style.width='100%';
+           status.textContent='✓ DNS privat UMN activ. Certificatul HTTPS corespunde exact acestei adrese; o poți deschide în siguranță.';
+          }else{
+           status.textContent='DNS-ul este activ, dar certificatul HTTPS nu corespunde încă. Nu deschide noua adresă până când verificarea devine verde.';
+           pollDashboardCertificate(d.fqdn,0);
+          }
          }catch(e){current.textContent='Indisponibil';status.textContent='Nu am putut încărca adresa Dashboard: '+e.message;}
+        }
+        async function pollDashboardCertificate(expectedFqdn,attempt){
+         const status=document.getElementById('dashboardUrlStatus');
+         const bar=document.getElementById('dashboardUrlProgress');
+         if(attempt>=30){status.textContent='DNS-ul este salvat, dar certificatul HTTPS nu a fost confirmat după 60 de secunde. Verifică jurnalul Hosting pentru „Dashboard HTTPS certificate refresh”.';return;}
+         try{
+          const d=await readApi(await fetch('/api/umn/dashboard-url',{cache:'no-store'}));
+          if(d.fqdn!==expectedFqdn){status.textContent='Adresa a fost schimbată din nou. Reîncarcă secțiunea Dashboard URL.';return;}
+          if(d.https_certificate_matches){bar.style.width='100%';status.textContent='✓ Certificatul HTTPS este emis și verificat pentru '+expectedFqdn+'. Poți deschide: '+(d.url||('https://'+expectedFqdn+':8443'));return;}
+          bar.style.width=Math.min(95,10+attempt*3)+'%';
+          status.textContent='Se verifică certificatul HTTPS pentru '+expectedFqdn+'… ('+(attempt+1)+'/30)';
+          setTimeout(()=>pollDashboardCertificate(expectedFqdn,attempt+1),2000);
+         }catch(e){status.textContent='Verificarea HTTPS a fost întreruptă: '+e.message;}
         }
         async function applyOwnerDashboardUrl(){
          const label=document.getElementById('dashboardUrlLabel').value.trim().toLowerCase();
@@ -2937,7 +2972,8 @@ jobs:
           document.getElementById('dashboardUrlCurrent').textContent=d.url||('https://'+d.fqdn+':8443');
           document.getElementById('dashboardUrlKind').textContent=d.is_custom?'ADRESĂ PERSONALIZATĂ':'ADRESĂ GENERICĂ A INSTANȚEI';
           document.getElementById('dashboardUrlLabel').value=d.is_custom?String(d.fqdn||'').split('.')[0]:'';
-          status.textContent='DNS-ul a fost actualizat, iar reemiterea certificatului HTTPS a fost pornită. Așteaptă câteva secunde, apoi deschide noua adresă; adresa veche nu mai este publicată.';
+          status.textContent='DNS actualizat. Aștept emiterea și verificarea certificatului HTTPS; nu deschide încă noua adresă…';
+          pollDashboardCertificate(d.fqdn,0);
          }catch(e){bar.style.width='0%';status.textContent='Nu am putut aplica adresa: '+e.message;}
          finally{button.disabled=false;}
         }
