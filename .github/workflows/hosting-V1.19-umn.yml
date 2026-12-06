@@ -2318,13 +2318,15 @@ jobs:
                     'label': str(data.get('label', '')),
                     'use_generic': data.get('use_generic') is True,
                 })
-                try:
-                    refresh_dashboard_certificate(str(result.get('fqdn', '')))
-                    result['https_refreshed'] = True
-                except Exception as tls_exc:
-                    app.logger.exception('Dashboard DNS changed but live HTTPS certificate refresh failed.')
-                    result['https_refreshed'] = False
-                    result['https_warning'] = str(tls_exc)[:220]
+                fqdn = str(result.get('fqdn', ''))
+                def refresh_after_response():
+                    time.sleep(1.5)
+                    try:
+                        refresh_dashboard_certificate(fqdn)
+                    except Exception:
+                        app.logger.exception('Dashboard DNS changed but live HTTPS certificate refresh failed for %s.', fqdn)
+                threading.Thread(target=refresh_after_response, daemon=True, name='umn-dashboard-cert-refresh').start()
+                result['https_refresh_pending'] = True
                 return jsonify(result)
             except Exception as exc:
                 message_text = str(exc).lower()
@@ -2926,7 +2928,7 @@ async function saveOwnerDashboardUrl(payload){
   document.getElementById('dashboardUrlCurrent').textContent=d.url||('https://'+d.fqdn+':8443');
   document.getElementById('dashboardUrlKind').textContent=d.is_custom?'ADRESĂ PERSONALIZATĂ':'ADRESĂ GENERICĂ A INSTANȚEI';
   document.getElementById('dashboardUrlLabel').value=d.is_custom?String(d.fqdn||'').split('.')[0]:'';
-  status.textContent=d.https_refreshed?'DNS și certificatul HTTPS au fost actualizate. Noua adresă este activă; adresa veche a fost eliminată.':'DNS a fost actualizat, dar certificatul HTTPS nu a putut fi reîmprospătat: '+(d.https_warning||'repornește workflow-ul Hosting pentru reemitere.');
+  status.textContent='DNS-ul a fost actualizat, iar reemiterea certificatului HTTPS a fost pornită. Așteaptă câteva secunde, apoi deschide noua adresă; adresa veche nu mai este publicată.';
  }catch(e){bar.style.width='0%';status.textContent='Nu am putut aplica adresa: '+e.message;}
  finally{button.disabled=false;}
 }
@@ -3346,7 +3348,8 @@ function copyOwnerMailValue(id){
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             reload_tls_server()
-            print(f'UMN HTTPS dashboard listening on https://{os.environ["UMN_INSTANCE_ID"].lower()}.umn.internal:8443', flush=True)
+            dashboard_fqdn = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
+            print(f'UMN HTTPS dashboard listening on https://{dashboard_fqdn}:8443', flush=True)
             app.run(host='127.0.0.1', port=8080, threaded=True)
         PY
     - name: Apply latest signed V-2.2 Hosting release
@@ -3487,7 +3490,7 @@ function copyOwnerMailValue(id){
         fi
         printf '%s' "$URL" > runtime/dashboard-url.txt
         echo "PRIVATE DASHBOARD URL: $URL"
-        echo "Dashboard is reachable only through the private UMN/Tailscale network; no Cloudflare tunnel or public endpoint is created."
+        echo "Dashboard is reachable only through the private UMN/Tailscale network; no public endpoint is created."
         echo "OWNER PASSWORD: retained in the private Admin credential registry; never printed to public workflow logs."
         echo "MINECRAFT JAVA SERVER ADDRESS: $MINECRAFT_ADDRESS"
     - name: Prepare hosting session without starting Minecraft
