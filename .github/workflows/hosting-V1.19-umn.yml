@@ -2794,25 +2794,6 @@ async function createOwnerMailbox(){
           }catch(e){document.getElementById('mailStatus').textContent='Mailbox creation could not be confirmed: '+e.message;message(e.message,true);}
           finally{button.disabled=false;}
         }
-        async function recoverOwnerMailbox(){
-          try{
-            const d=await call('/api/umn/mail',{recover:true});
-            if(!d.active||!d.email||!d.password)throw new Error('Admin could not recover the mailbox credentials.');
-            showOwnerMailCredentials({email:d.email,primary_email:d.primary_email||d.email,password:d.password,selected_alias:!!d.selected_alias});
-            message('Mailbox password recovered from persistent encrypted state.');
-          }catch(e){message(e.message,true);}
-        }
-        async function deleteOwnerMailAddress(){
-          if(!confirm('Remove only your custom UMN email address? Your mailbox, password and messages will remain.'))return;
-          try{
-            const d=await call('/api/umn/mail/alias',{},'DELETE');
-            document.getElementById('mailAddress').textContent=d.email;
-            document.getElementById('mailUsername').textContent=d.email;
-            document.getElementById('mailAddressInput').value='';
-            document.getElementById('mailAddressDelete').disabled=true;
-            message('Custom address removed. Your original mailbox and all messages remain.');
-          }catch(e){message(e.message,true);}
-        }
         async function loadOwnerRootCa(){\n const waiting=document.getElementById("rootCertificateWaiting"),ready=document.getElementById("rootCertificateReady");\n waiting.classList.remove("hidden");ready.classList.add("hidden");\n try{const d=await readApi(await fetch("/api/umn/certificates/status",{cache:"no-store"}));\n  if(d.created===true&&d.runner_cache_ready===true){document.getElementById("rootCertificateUpdated").textContent=d.updated_at||d.created_at||"Not reported";\n   document.getElementById("rootCertificateFingerprint").textContent=d.fingerprint_sha256||"Not reported";\n   document.getElementById("rootCertificateExpiry").textContent=d.not_after||"Not reported";waiting.classList.add("hidden");ready.classList.remove("hidden");\n  }else document.getElementById("rootCertificateWaitingText").textContent=(d.created===true||d.state==="refresh_pending")?"WAITING FOR THIS RUNNER TO RECEIVE ITS CERTIFICATE UPDATE...":"WAITING FOR CERTIFICATE TO BE CREATED...";\n }catch(e){document.getElementById("rootCertificateWaitingText").textContent="WAITING FOR CERTIFICATE TO BE CREATED... · "+e.message;}\n}\nasync function downloadOwnerRootCertificate(){\n const button=document.getElementById("rootCertificateDownloadButton");button.disabled=true;\n try{const response=await fetch("/api/umn/certificates/root.pem",{cache:"no-store"});\n  if(!response.ok){const d=await readApi(response);throw new Error(d.error||"Certificate download failed.");}\n  const text=await response.text();if(!text.startsWith("-----BEGIN CERTIFICATE-----"))throw new Error("Admin did not return a valid public PEM certificate.");\n  const blob=new Blob([text],{type:"application/x-pem-file"}),url=URL.createObjectURL(blob);\n  const a=document.createElement("a");a.href=url;a.download="umn-root-ca.crt";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);\n  message("Public UMN Root CA certificate downloaded. Verify the SHA-256 fingerprint before installing it.");\n }catch(e){message(e.message,true);}finally{button.disabled=false;}\n}\nfunction openOwnerPasswordReauth(){document.getElementById("ownerPasswordReauth").classList.remove("hidden");document.getElementById("ownerPasswordReauthInput").value="";document.getElementById("ownerPasswordReauthInput").focus();}\nfunction cancelOwnerPasswordReauth(){document.getElementById("ownerPasswordReauth").classList.add("hidden");document.getElementById("ownerPasswordReauthInput").value="";}\nasync function confirmOwnerPasswordReveal(){\n const input=document.getElementById("ownerPasswordReauthInput"),password=input.value;if(!password){message("Re-enter your current Minecraft Hosting password first.",true);return;}\n try{const d=await call("/api/owner/password/reveal",{password});const field=document.getElementById("ownerPasswordValue");field.value=d.password;field.type="text";\n  document.getElementById("ownerPasswordReveal").classList.remove("hidden");cancelOwnerPasswordReauth();message("Owner password verified and displayed. Hide and clear it when finished.");\n }catch(e){message(e.message,true);}\n}\nfunction toggleOwnerPasswordVisibility(){const field=document.getElementById("ownerPasswordValue");field.type=field.type==="password"?"text":"password";}\nfunction hideOwnerPassword(){const field=document.getElementById("ownerPasswordValue");field.value="";field.type="password";document.getElementById("ownerPasswordReveal").classList.add("hidden");}\nlet umnUpdatePollTimer=null;
         function ensureUpdateInstallOverlay(){
           let overlay=document.getElementById('umnUpdateInstallOverlay');if(overlay)return overlay;
