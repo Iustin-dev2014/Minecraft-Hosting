@@ -2269,7 +2269,7 @@ jobs:
                 raise RuntimeError('UMN instance identity is unavailable.')
             suffix = '/' + action if action else ''
             response = requests.request(method, f'http://{admin_ip}:8787/api/v1/owner-2fa/{instance_id}{suffix}',
-                                        json=payload, timeout=25)
+                                        json=payload, timeout=45)
             try:
                 result = response.json()
             except Exception as exc:
