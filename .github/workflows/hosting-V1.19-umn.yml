@@ -2314,10 +2314,18 @@ jobs:
         def owner_dashboard_url_apply():
             data = request.get_json(silent=True) or {}
             try:
-                return jsonify(admin_dashboard_url_call('POST', {
+                result = admin_dashboard_url_call('POST', {
                     'label': str(data.get('label', '')),
                     'use_generic': data.get('use_generic') is True,
-                }))
+                })
+                try:
+                    refresh_dashboard_certificate(str(result.get('fqdn', '')))
+                    result['https_refreshed'] = True
+                except Exception as tls_exc:
+                    app.logger.exception('Dashboard DNS changed but live HTTPS certificate refresh failed.')
+                    result['https_refreshed'] = False
+                    result['https_warning'] = str(tls_exc)[:220]
+                return jsonify(result)
             except Exception as exc:
                 message_text = str(exc).lower()
                 status = 400 if 'invalid_dashboard_label' in message_text else 409 if 'taken' in message_text else 502
@@ -2918,7 +2926,7 @@ async function saveOwnerDashboardUrl(payload){
   document.getElementById('dashboardUrlCurrent').textContent=d.url||('https://'+d.fqdn+':8443');
   document.getElementById('dashboardUrlKind').textContent=d.is_custom?'ADRESĂ PERSONALIZATĂ':'ADRESĂ GENERICĂ A INSTANȚEI';
   document.getElementById('dashboardUrlLabel').value=d.is_custom?String(d.fqdn||'').split('.')[0]:'';
-  status.textContent='DNS actualizat. Pentru ca HTTPS să prezinte certificatul noului nume, repornește workflow-ul Minecraft Hosting; următoarea pornire va reemite certificatul. Adresa veche nu mai este publicată în DNS.';
+  status.textContent=d.https_refreshed?'DNS și certificatul HTTPS au fost actualizate. Noua adresă este activă; adresa veche a fost eliminată.':'DNS a fost actualizat, dar certificatul HTTPS nu a putut fi reîmprospătat: '+(d.https_warning||'repornește workflow-ul Hosting pentru reemitere.');
  }catch(e){bar.style.width='0%';status.textContent='Nu am putut aplica adresa: '+e.message;}
  finally{button.disabled=false;}
 }
@@ -3268,6 +3276,62 @@ function copyOwnerMailValue(id){
                 TLS_SERVER = server
                 thread.start()
                 return True
+
+        def refresh_dashboard_certificate(dns_name):
+            import hashlib
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.x509.oid import NameOID
+            import urllib.parse
+            dns_name = str(dns_name or '').strip().lower().rstrip('.')
+            if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.dashboard\.umn\.internal', dns_name):
+                raise RuntimeError('Admin returned an invalid private Dashboard DNS name.')
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP', '')).strip()
+            instance_id = str(os.environ.get('UMN_INSTANCE_ID', '')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})', admin_ip):
+                raise RuntimeError('Private Admin Tailscale address is unavailable for certificate refresh.')
+            key_path = RUNTIME / 'umn-server.key'
+            if not key_path.is_file():
+                raise RuntimeError('The local HTTPS private key is unavailable.')
+            private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+            csr = (x509.CertificateSigningRequestBuilder()
+                   .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, dns_name)]))
+                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(dns_name)]), critical=False)
+                   .sign(private_key, hashes.SHA256()))
+            response = requests.post(
+                f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue',
+                json={'csr_pem': csr.public_bytes(serialization.Encoding.PEM).decode('ascii')},
+                timeout=45
+            )
+            try:
+                result = response.json()
+            except Exception as exc:
+                raise RuntimeError(f'Admin certificate endpoint returned non-JSON HTTP {response.status_code}.') from exc
+            if response.status_code >= 400 or result.get('ok') is not True:
+                raise RuntimeError(str(result.get('error') or f'Admin returned HTTP {response.status_code}'))
+            leaf_pem = str(result.get('certificate_pem', '')).encode('ascii')
+            root_pem = str(result.get('root_ca_pem', '')).encode('ascii')
+            leaf = x509.load_pem_x509_certificate(leaf_pem)
+            root = x509.load_pem_x509_certificate(root_pem)
+            sans = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+            if (leaf.issuer != root.subject or sans != [dns_name]
+                    or leaf.public_key().public_numbers() != private_key.public_key().public_numbers()):
+                raise RuntimeError('The renewed HTTPS certificate failed issuer, SAN or private-key verification.')
+            for name, data, mode in (
+                ('umn-server.crt', leaf_pem, 0o644),
+                ('umn-root-ca.crt', root_pem, 0o644),
+                ('dashboard-fqdn.txt', (dns_name + '\\n').encode('utf-8'), 0o600),
+                ('dashboard-url.txt', ('https://' + dns_name + ':8443').encode('utf-8'), 0o600),
+            ):
+                target = RUNTIME / name
+                temporary = target.with_suffix(target.suffix + '.tmp')
+                temporary.write_bytes(data)
+                os.chmod(temporary, mode)
+                temporary.replace(target)
+            reload_tls_server()
+            app.logger.info('Live UMN HTTPS certificate refreshed for %s (SHA-256 %s).',
+                            dns_name, hashlib.sha256(leaf_pem).hexdigest())
+            return True
 
         if __name__ == '__main__':
             from werkzeug.serving import make_server
