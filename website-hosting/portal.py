@@ -1,5 +1,5 @@
 """Owner-facing UMN Website Hosting API (isolated tenant data)."""
-import hashlib, json, re, secrets, sqlite3, time
+import hashlib, html, json, re, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlparse
