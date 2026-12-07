@@ -122,14 +122,14 @@ def update_site(site):
     title=str(d.get("title",row["title"]))[:120];clean=sanitize(str(d.get("html",row["html"])));config=d.get("config",json.loads(row["config_json"]))
     if not isinstance(config,dict) or set(config)-(set(SIMPLE_FEATURES)|set(ADVANCED_FEATURES)):c.close();abort(400)
     # Reject toggles until their actual edge/Admin integration is installed.
-    implemented={"public_visibility","search_indexing","custom_title","custom_description","custom_theme","navigation","contact_section","custom_links","maintenance_page","language_selector","footer","content_security_policy","cache_control","redirect_rules","security_headers","content_versions"}
+    implemented={"public_visibility","search_indexing","custom_description","maintenance_page","language_selector"}
     unavailable=[k for k,v in config.items() if v is True and k not in implemented]
     if unavailable:c.close();return jsonify(ok=False,error="feature_not_available",features=unavailable),409
     now=int(time.time());c.execute("UPDATE websites SET title=?,html=?,config_json=?,updated_at=? WHERE site_id=? AND owner_instance=?",(title,clean,json.dumps(config,separators=(",",":")),now,site,owner))
     audit(c,site,owner,"site_updated");c.commit();c.close();return jsonify(ok=True,site_id=site,updated_at=now,sanitized=True)
 
 @app.post("/control/sites/<site>/publish")
-def publish_site():
+def publish_site(site):
     require_control();d=request.get_json(silent=True) or {};owner=str(d.get("owner_instance",""));c=db()
     row=c.execute("SELECT config_json FROM websites WHERE site_id=? AND owner_instance=? AND status!='deleted'",(site,owner)).fetchone()
     if row is None:c.close();abort(404)
