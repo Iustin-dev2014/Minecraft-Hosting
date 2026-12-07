@@ -1,5 +1,5 @@
 """Owner-facing UMN Website Hosting API (isolated tenant data)."""
-import hashlib, html, json, re, secrets, sqlite3, time
+import hashlib, html, json, os, re, requests, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlparse
@@ -61,6 +61,23 @@ def _safe_html(s):
  try:parser.feed(s);parser.close()
  except Exception:return None
  return "".join(parser.out)
+def _admin_request(action, payload=None):
+ instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
+ if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{5,100}",instance_id):
+  raise RuntimeError("Instanța UMN nu are o identitate verificată.")
+ base=os.environ.get("UMN_ADMIN_API_BASE","https://api.umn.internal:8443").rstrip("/")
+ ca=os.environ.get("UMN_ROOT_CA_CERT","")
+ verify=ca if ca and Path(ca).is_file() else True
+ url=base+"/api/v1/websites/"+instance_id+"/"+action
+ response=requests.post(url,json=payload or {},headers={"Accept":"application/json"},timeout=25,verify=verify)
+ try:
+  data=response.json()
+ except Exception as exc:
+  raise RuntimeError("Admin UMN a returnat un răspuns invalid.") from exc
+ if not response.ok or data.get("ok") is not True:
+  raise RuntimeError(str(data.get("error") or "Admin UMN nu a putut procesa solicitarea."))
+ return data
+
 def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
@@ -74,26 +91,21 @@ def sites():
 @bp.post("/api/website/trial")
 def trial():
  if not _owner():return _json_error("Login required",401)
- # A browser-supplied boolean is not proof of mailbox ownership. Fail closed
- # until the Admin-side mailbox verification exchange is configured.
- if session.get("umn_mailbox_verified") is not True:
-  return _json_error("Verificarea căsuței trebuie confirmată de Admin. Reîncearcă după conectarea UMN Mail.",503)
- c=_db();existing=c.execute("SELECT 1 FROM licenses WHERE owner=? AND kind='trial'",(_owner(),)).fetchone()
- if existing:c.close();return _json_error("Perioada de probă a fost deja revendicată.",409)
- raw="".join(str(secrets.randbelow(10)) for _ in range(25));digest=hashlib.sha256(raw.encode()).hexdigest();exp=int(time.time())+14*86400
- c.execute("INSERT INTO licenses(hash,owner,kind,expires,created) VALUES(?,?,?,?,?)",(digest,_owner(),"trial",exp,int(time.time())));c.commit();c.close()
- return jsonify(ok=True,license=raw,expires=exp,days=14,features="trial"),201
+ try:result=_admin_request("trial")
+ except Exception as exc:return _json_error(str(exc),503)
+ return jsonify(ok=True,license=result["license"],expires=result["expires"],days=result["days"],features=result.get("features",[])),201
 @bp.post("/api/website/redeem")
 def redeem():
  if not _owner():return _json_error("Login required",401)
- d=request.get_json(silent=True) or {};raw=re.sub(r"\D","",str(d.get("license","")))
+ d=request.get_json(silent=True) or {};raw=re.sub(r"\\D","",str(d.get("license","")))
  if len(raw)!=25:return _json_error("Licența trebuie să conțină exact 25 de cifre.")
- digest=hashlib.sha256(raw.encode()).hexdigest();c=_db();row=c.execute("SELECT * FROM licenses WHERE hash=? AND owner=?", (digest,_owner())).fetchone()
- if not row or row["expires"]<=int(time.time()):c.close();return _json_error("Licență invalidă, expirată sau atribuită altui cont.",402)
- if row["used"]:c.close();return _json_error("Această licență a fost deja utilizată.",409)
- c.execute("UPDATE licenses SET used=1 WHERE hash=? AND used=0",(digest,))
- if c.total_changes != 1:c.close();return _json_error("Licența a fost deja utilizată.",409)
- c.commit();c.close();return jsonify(ok=True,expires=row["expires"],kind=row["kind"])
+ try:claims=_admin_request("redeem",{"license":raw})
+ except Exception as exc:return _json_error(str(exc),402)
+ digest=hashlib.sha256(raw.encode()).hexdigest();c=_db()
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created) VALUES(?,?,?,?,1,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time())))
+ c.commit();c.close()
+ return jsonify(ok=True,expires=claims["expires"],kind=claims["kind"],features=claims.get("features",[]),max_sites=claims.get("max_sites",1))
 @bp.post("/api/website/sites")
 def create_site():
  if not _owner():return _json_error("Login required",401)
