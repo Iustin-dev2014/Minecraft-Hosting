@@ -326,12 +326,14 @@ def _serve_private_tenant_website():
  if cfg.get('footer'):content+='<footer>Website găzduit privat de UMN Website Hosting</footer>'
  if cfg.get('cookie_notice'):content+='<aside>Acest website poate utiliza cookie-uri tehnice necesare funcționării.</aside>'
  if cfg.get('analytics'):content+='<small>Vizualizări: '+str(views)+'</small>'
- if cfg.get('custom_404') and request.path not in {'/','/index.html'}:content='<main><h1>404 — Pagina nu a fost găsită</h1></main>'
- response=Response(''.join(head)+content+'</body></html>',mimetype='text/html; charset=utf-8')
+ status=200
+ if cfg.get('custom_404') and request.path not in {'/','/index.html'}:
+  content='<main><h1>404 — Pagina nu a fost găsită</h1></main>';status=404
+ response=Response(''.join(head)+content+'</body></html>',status=status,mimetype='text/html; charset=utf-8')
  response.headers['X-UMN-Website-Classification']='umn-user-website'
  response.headers['X-Content-Type-Options']='nosniff'
  response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
- response.headers['Content-Security-Policy']="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ response.headers['Content-Security-Policy']="default-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  response.headers['Strict-Transport-Security']='max-age=31536000'
  if cfg.get('headers') or cfg.get('security'):response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
  response.headers['Cache-Control']='public, max-age=60' if cfg.get('cache') else 'private, no-store'
