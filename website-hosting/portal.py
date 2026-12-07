@@ -36,8 +36,8 @@ def _label(v):
  if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",x) or x in RESERVED:return None
  return x
 class _SafeHTML(HTMLParser):
- ALLOWED=set("a abbr article aside b blockquote br caption code dd div dl dt em figcaption figure h1 h2 h3 h4 hr i li main nav ol p section small span strong sub sup table tbody td th thead tr u ul".split())
- VOID={"br","hr"}
+ ALLOWED=set("a abbr article aside b blockquote br caption code dd div dl dt em figcaption figure h1 h2 h3 h4 hr i img li main nav ol p section small span strong sub sup table tbody td th thead tr u ul".split())
+ VOID={"br","hr","img"}
  DROP={"script","style","iframe","object","embed","form","input","button","svg","math"}
  ATTRS={"class","id","title","alt","width","height","colspan","rowspan"}
  def __init__(self):
@@ -122,7 +122,7 @@ def trial():
 @bp.post("/api/website/redeem")
 def redeem():
  if not _owner():return _json_error("Login required",401)
- d=request.get_json(silent=True) or {};raw=re.sub(r"\\D","",str(d.get("license","")))
+ d=request.get_json(silent=True) or {};raw=re.sub(r"\D","",str(d.get("license","")))
  if len(raw)!=25:return _json_error("Licența trebuie să conțină exact 25 de cifre.")
  try:claims=_admin_request("redeem",{"license":raw})
  except Exception as exc:return _json_error(str(exc),402)
@@ -236,7 +236,7 @@ def site_audit(site):
 @bp.post("/api/website/sites/<site>/change-product")
 def change_product(site):
  if not _owner():return _json_error("Login required",401)
- d=request.get_json(silent=True) or {};raw=re.sub(r"\\D","",str(d.get("license","")))
+ d=request.get_json(silent=True) or {};raw=re.sub(r"\D","",str(d.get("license","")))
  if len(raw)!=25:return _json_error("Licența trebuie să conțină exact 25 de cifre.")
  c=_db();row=c.execute("SELECT id,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
  if not row:c.close();return _json_error("Site inexistent.",404)
