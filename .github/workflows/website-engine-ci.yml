@@ -7,6 +7,7 @@ on:
       - "umn-runtime"
     paths:
       - "website-hosting/**"
+      - ".github/workflows/hosting-V1.19-umn.yml"
       - ".github/workflows/website-engine-ci.yml"
 
 permissions:
