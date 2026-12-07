@@ -2930,6 +2930,36 @@ jobs:
                     tps = update_tps()
             return jsonify(running=is_running, state='running' if is_ready else 'starting' if is_running else 'stopped', installed=cfg.get('installed', False), config=cfg, addon_categories=addon_categories(), cpu=cpu, ram_used=ram_used, ram_limit=ram_limit, ram_percent=ram_percent, tps=tps, tps_command=tps_command(), uptime=int(time.time() - started_at) if is_running and started_at else 0, crash_detected=bool(crash_event and crash_event.get('detected')))
 
+        @app.get('/api/website/public-minecraft')
+        def website_public_minecraft():
+            observe_exit()
+            is_running = running()
+            is_ready = server_ready() if is_running else False
+            players_online = None
+            max_players = None
+            try:
+                max_players = int(cfg.get('max_players', 20))
+            except (TypeError, ValueError):
+                max_players = None
+            log_path = ROOT / 'logs' / 'latest.log'
+            try:
+                if log_path.is_file():
+                    lines = log_path.read_text(encoding='utf-8', errors='replace').splitlines()[-1200:]
+                    for line in reversed(lines):
+                        match = re.search(r'There are ([0-9]+) of a max of ([0-9]+) players online', line)
+                        if match:
+                            players_online = int(match.group(1))
+                            max_players = int(match.group(2))
+                            break
+            except OSError:
+                pass
+            return jsonify(
+                version=str(cfg.get('version') or cfg.get('minecraft_version') or 'Unknown')[:40],
+                status='online' if is_ready else 'starting' if is_running else 'offline',
+                players_online=players_online, max_players=max_players,
+                classification='public-minecraft-server-information'
+            )
+
         @app.post('/api/start')
         @roles('Owner', 'Admin')
         def start():
