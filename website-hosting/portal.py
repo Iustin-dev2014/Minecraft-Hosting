@@ -169,7 +169,12 @@ def update_site(site):
  lic=c.execute("SELECT features,expires FROM licenses WHERE hash=? AND owner=?",(site_row["license_hash"],_owner())).fetchone()
  if not lic or int(lic["expires"])<=int(time.time()):c.close();return _json_error("Licența site-ului a expirat.",402)
  allowed=set(json.loads(lic["features"] or "[]"))
+ source=str(d.get("html","")).lower()
  if set(cfg)-allowed:c.close();return _json_error("Configurația conține funcții care nu sunt incluse în licență.",403)
+ if "<img" in source and "images" not in allowed:c.close();return _json_error("Imaginile necesită funcția Images.",403)
+ if "<a " in source and "links" not in allowed:c.close();return _json_error("Linkurile necesită funcția Links.",403)
+ if " download" in source and "downloads" not in allowed:c.close();return _json_error("Descărcările necesită funcția Downloads.",403)
+ if "server minecraft" in source and not ({"minecraft_status","minecraft_version","minecraft_players"} & allowed):c.close();return _json_error("Cardul Minecraft necesită funcțiile publice Minecraft.",403)
  if cfg.get("versions"):
   previous=c.execute("SELECT title,html,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
   next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
