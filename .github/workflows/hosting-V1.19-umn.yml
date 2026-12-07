@@ -3237,7 +3237,7 @@ jobs:
         function owner2faProxyUrl(rawUrl){
           const u=new URL(rawUrl);
           if(u.origin!=='https://auth.api.umn.internal:8443')throw new Error('Linkul 2FA nu provine de la UMN Auth.');
-          const m=u.pathname.match(/^\\/account\\/2fa\\/(?:activate|configure|login|disable)\\/([A-Za-z0-9_-]{40,60})$/);
+          const m=u.pathname.match(/^\\/account\\/2fa\\/(?:activate(?:\\/passkey)?|configure|login|disable)\\/([A-Za-z0-9_-]{40,60})$/);
           if(!m)throw new Error('Linkul temporar 2FA are un format neașteptat.');
           return u.href;
         }
@@ -3261,7 +3261,8 @@ jobs:
         window.addEventListener(\'message\',async event=>{
           if(event.origin!=='https://auth.api.umn.internal:8443'||event.source!==owner2faPopup||!event.data)return;
           try{
-            if(event.data.type===\\'umn-hosting-passkey-enrolled\\'){owner2faPopup=null;document.getElementById(\\'owner2faMethodPassword\\').value=\\'\\';await loadOwner2FAStatus();document.getElementById(\\'owner2faMessage\\').textContent=\\'Passkey înregistrată pe UMN Auth!\\';}\n            if(event.data.type===\'umn-hosting-2fa-login\'){
+            if(event.data.type===\'umn-hosting-passkey-enrolled\'){owner2faPopup=null;document.getElementById(\'owner2faMethodPassword\').value=\'\';await loadOwner2FAStatus();document.getElementById(\'owner2faMessage\').textContent=\'Passkey înregistrată pe UMN Auth!\';}
+            else if(event.data.type===\'umn-hosting-2fa-login\'){
               const d=await readApi(await fetch(\'/api/login/2fa/complete\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},body:JSON.stringify({assertion:event.data.assertion})}));
               owner2faPopup=null;csrf=d.csrf;currentRole=d.role||\'Owner\';enterApp();
               document.getElementById(\'loginmsg\').textContent=\'\';
