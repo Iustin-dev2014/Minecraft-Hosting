@@ -97,7 +97,7 @@ def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
  if not _owner():return _json_error("Login required",401)
- trial_features=["custom_title","custom_description","seo","theme","navigation","images","links","minecraft_status","minecraft_version","minecraft_players","footer","language","visibility"]
+ trial_features=["custom_title","custom_description","seo","theme","navigation","favicon","contact","images","links","minecraft_status","minecraft_version","minecraft_players","maintenance","custom_404","analytics","language","social","downloads","footer","cookie_notice","csp","compression","cache","visibility","redirects"]
  c=_db();row=c.execute("SELECT features FROM licenses WHERE owner=? AND expires>? ORDER BY created DESC LIMIT 1",(_owner(),int(time.time()))).fetchone();c.close()
  enabled=json.loads(row["features"]) if row else trial_features
  return jsonify(simple=SIMPLE,advanced=ADVANCED,enabled_features=enabled,trial_features=trial_features,limits={"trial_days":14,"max_sites":1})
