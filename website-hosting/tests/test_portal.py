@@ -2,6 +2,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 PORTAL_PATH = Path(__file__).resolve().parents[1] / "portal.py"
@@ -36,15 +37,24 @@ class WebsitePortalTests(unittest.TestCase):
         response = self.client.post("/api/website/trial", json={"mailbox_verified": True})
         self.assertEqual(response.status_code, 503)
 
-    def test_license_is_single_use(self):
-        self.login(mailbox_verified=True)
-        issued = self.client.post("/api/website/trial", json={})
-        self.assertEqual(issued.status_code, 201)
-        key = issued.get_json()["license"]
-        first = self.client.post("/api/website/redeem", json={"license": key})
-        second = self.client.post("/api/website/redeem", json={"license": key})
-        self.assertEqual(first.status_code, 200)
-        self.assertEqual(second.status_code, 409)
+    def test_license_redeem_uses_admin_authority_and_rejects_reuse(self):
+        self.login()
+        claims = {"license_id": "license-test", "kind": "trial", "expires": 1999999999,
+                  "features": ["Editor"], "max_sites": 1}
+        with patch.object(portal, "_admin_request") as admin:
+            admin.side_effect = [
+                {"license": "1234567890123456789012345", "expires": 1999999999,
+                 "days": 14, "features": ["Editor"]},
+                claims,
+                RuntimeError("license_already_used"),
+            ]
+            issued = self.client.post("/api/website/trial", json={})
+            self.assertEqual(issued.status_code, 201)
+            key = issued.get_json()["license"]
+            first = self.client.post("/api/website/redeem", json={"license": key})
+            second = self.client.post("/api/website/redeem", json={"license": key})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(second.status_code, 402)
 
     def test_html_allowlist_removes_active_content_and_unsafe_urls(self):
         cleaned = portal._safe_html(
