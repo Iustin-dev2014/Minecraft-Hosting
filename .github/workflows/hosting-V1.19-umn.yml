@@ -2930,6 +2930,36 @@ jobs:
                     tps = update_tps()
             return jsonify(running=is_running, state='running' if is_ready else 'starting' if is_running else 'stopped', installed=cfg.get('installed', False), config=cfg, addon_categories=addon_categories(), cpu=cpu, ram_used=ram_used, ram_limit=ram_limit, ram_percent=ram_percent, tps=tps, tps_command=tps_command(), uptime=int(time.time() - started_at) if is_running and started_at else 0, crash_detected=bool(crash_event and crash_event.get('detected')))
 
+        @app.get('/api/website/public-minecraft')
+        def website_public_minecraft():
+            observe_exit()
+            is_running = running()
+            is_ready = server_ready() if is_running else False
+            players_online = None
+            max_players = None
+            try:
+                max_players = int(cfg.get('max_players', 20))
+            except (TypeError, ValueError):
+                max_players = None
+            log_path = ROOT / 'logs' / 'latest.log'
+            try:
+                if log_path.is_file():
+                    lines = log_path.read_text(encoding='utf-8', errors='replace').splitlines()[-1200:]
+                    for line in reversed(lines):
+                        match = re.search(r'There are ([0-9]+) of a max of ([0-9]+) players online', line)
+                        if match:
+                            players_online = int(match.group(1))
+                            max_players = int(match.group(2))
+                            break
+            except OSError:
+                pass
+            return jsonify(
+                version=str(cfg.get('version') or cfg.get('minecraft_version') or 'Unknown')[:40],
+                status='online' if is_ready else 'starting' if is_running else 'offline',
+                players_online=players_online, max_players=max_players,
+                classification='public-minecraft-server-information'
+            )
+
         @app.post('/api/start')
         @roles('Owner', 'Admin')
         def start():
@@ -3766,6 +3796,28 @@ jobs:
         TLS_SERVER = None
         TLS_SERVER_LOCK = threading.RLock()
         TLS_IP = None
+        WEBSITE_TLS_SERVER = None
+
+        def reload_website_tls_server():
+            global WEBSITE_TLS_SERVER
+            from werkzeug.serving import make_server
+            previous = WEBSITE_TLS_SERVER
+            WEBSITE_TLS_SERVER = None
+            if previous is not None:
+                try:
+                    previous.shutdown()
+                finally:
+                    previous.server_close()
+            if not TLS_IP:
+                raise RuntimeError('Tailscale HTTPS bind address is unavailable for tenant websites.')
+            server = make_server(
+                TLS_IP, 443, app, threaded=True,
+                ssl_context=(str(RUNTIME / 'umn-server.crt'), str(RUNTIME / 'umn-server.key'))
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True, name='umn-tenant-websites-https')
+            WEBSITE_TLS_SERVER = server
+            thread.start()
+            return True
 
         def reload_tls_server():
             global TLS_SERVER
@@ -3806,9 +3858,23 @@ jobs:
             if not key_path.is_file():
                 raise RuntimeError('The local HTTPS private key is unavailable.')
             private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+            host_response = requests.get(
+                f'http://{admin_ip}:8787/api/v1/websites/{instance_id}/hostnames',
+                timeout=20
+            )
+            try:
+                host_data = host_response.json()
+            except Exception as exc:
+                raise RuntimeError('Admin website hostname API returned invalid JSON.') from exc
+            if host_response.status_code >= 400 or host_data.get('ok') is not True:
+                raise RuntimeError(str(host_data.get('error') or 'Admin could not verify website TLS names.'))
+            san_names = sorted(set([dns_name] + [
+                str(name).strip().lower() for name in host_data.get('hostnames', [])
+                if isinstance(name, str) and name.strip().lower().endswith('.umn.internal')
+            ]))
             csr = (x509.CertificateSigningRequestBuilder()
                    .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, dns_name)]))
-                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(dns_name)]), critical=False)
+                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in san_names]), critical=False)
                    .sign(private_key, hashes.SHA256()))
             response = requests.post(
                 f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue',
@@ -3826,7 +3892,7 @@ jobs:
             leaf = x509.load_pem_x509_certificate(leaf_pem)
             root = x509.load_pem_x509_certificate(root_pem)
             sans = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
-            if (leaf.issuer != root.subject or sans != [dns_name]
+            if (leaf.issuer != root.subject or sans != san_names
                     or leaf.public_key().public_numbers() != private_key.public_key().public_numbers()):
                 raise RuntimeError('The renewed HTTPS certificate failed issuer, SAN or private-key verification.')
             for name, data, mode in (
@@ -3841,9 +3907,21 @@ jobs:
                 os.chmod(temporary, mode)
                 temporary.replace(target)
             reload_tls_server()
+            reload_website_tls_server()
             app.logger.info('Live UMN HTTPS certificate refreshed for %s (SHA-256 %s).',
                             dns_name, hashlib.sha256(leaf_pem).hexdigest())
             return True
+
+        @app.post('/api/website/certificates/refresh')
+        @roles('Owner')
+        def website_refresh_tls_certificate():
+            dns_name = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
+            try:
+                refresh_dashboard_certificate(dns_name)
+                return jsonify(ok=True, message='UMN Root CA certificate renewed for published website hostnames.')
+            except Exception as exc:
+                app.logger.exception('Tenant website HTTPS certificate refresh failed.')
+                return jsonify(ok=False, error=str(exc)[:240]), 503
 
         if __name__ == '__main__':
             from werkzeug.serving import make_server
@@ -3855,6 +3933,9 @@ jobs:
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             reload_tls_server()
+            python_binary = str(Path(sys.executable).resolve())
+            subprocess.run(['sudo', 'setcap', 'cap_net_bind_service=+ep', python_binary], check=True)
+            reload_website_tls_server()
             dashboard_fqdn = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
             print(f'UMN HTTPS dashboard listening on https://{dashboard_fqdn}:8443', flush=True)
             app.run(host='127.0.0.1', port=8080, threaded=True)
