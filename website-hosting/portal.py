@@ -1,5 +1,5 @@
 """Owner-facing UMN Website Hosting API (isolated tenant data)."""
-import hashlib, html, json, os, re, requests, secrets, sqlite3, time
+import hashlib, html, ipaddress, json, os, re, requests, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlparse
@@ -71,9 +71,15 @@ def _admin_request(action, payload=None, method="POST"):
  instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
  if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{5,100}",instance_id):
   raise RuntimeError("Instanța UMN nu are o identitate verificată.")
- base=os.environ.get("UMN_ADMIN_API_BASE","https://api.umn.internal:8443").rstrip("/")
+ admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
+ try:
+  address=ipaddress.ip_address(admin_ip)
+  if address.version!=4 or address not in ipaddress.ip_network("100.64.0.0/10"):raise ValueError()
+ except ValueError:
+  raise RuntimeError("Adresa privată Tailscale a Admin nu este disponibilă.")
+ base=os.environ.get("UMN_ADMIN_API_BASE","http://"+admin_ip+":8787").rstrip("/")
  ca=os.environ.get("UMN_ROOT_CA_CERT","")
- verify=ca if ca and Path(ca).is_file() else True
+ verify=ca if base.startswith("https://") and ca and Path(ca).is_file() else (True if base.startswith("https://") else True)
  url=base+"/api/v1/websites/"+instance_id+"/"+action
  response=requests.request(method,url,json=payload or {},headers={"Accept":"application/json"},timeout=25,verify=verify)
  try:
