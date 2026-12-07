@@ -12,10 +12,12 @@ ADVANCED = {
 RESERVED={"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","licenses","assets","static","cdn","vpn","tailscale"}
 bp=Blueprint("umn_website_portal",__name__)
 def _db():
- p=Path("runtime/website-hosting");p.mkdir(parents=True,exist_ok=True)
+ p=Path("server-data/website-hosting");p.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(p/"websites.sqlite3",timeout=10);c.row_factory=sqlite3.Row
  c.execute("""CREATE TABLE IF NOT EXISTS sites(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL UNIQUE,title TEXT NOT NULL,html TEXT NOT NULL,config TEXT NOT NULL,status TEXT NOT NULL,license_hash TEXT NOT NULL,expires INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL)""")
- c.execute("""CREATE TABLE IF NOT EXISTS licenses(hash TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL)""")
+ c.execute("""CREATE TABLE IF NOT EXISTS licenses(hash TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,license_id TEXT NOT NULL DEFAULT '')""")
+ if "license_id" not in [x[1] for x in c.execute("PRAGMA table_info(licenses)").fetchall()]:
+  c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
  c.commit();return c
 def _owner():
  u=str(session.get("username") or "")
@@ -61,7 +63,7 @@ def _safe_html(s):
  try:parser.feed(s);parser.close()
  except Exception:return None
  return "".join(parser.out)
-def _admin_request(action, payload=None):
+def _admin_request(action, payload=None, method="POST"):
  instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
  if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{5,100}",instance_id):
   raise RuntimeError("Instanța UMN nu are o identitate verificată.")
@@ -69,7 +71,7 @@ def _admin_request(action, payload=None):
  ca=os.environ.get("UMN_ROOT_CA_CERT","")
  verify=ca if ca and Path(ca).is_file() else True
  url=base+"/api/v1/websites/"+instance_id+"/"+action
- response=requests.post(url,json=payload or {},headers={"Accept":"application/json"},timeout=25,verify=verify)
+ response=requests.request(method,url,json=payload or {},headers={"Accept":"application/json"},timeout=25,verify=verify)
  try:
   data=response.json()
  except Exception as exc:
@@ -102,8 +104,8 @@ def redeem():
  try:claims=_admin_request("redeem",{"license":raw})
  except Exception as exc:return _json_error(str(exc),402)
  digest=hashlib.sha256(raw.encode()).hexdigest();c=_db()
- c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created) VALUES(?,?,?,?,1,?)",
-           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time())))
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id) VALUES(?,?,?,?,1,?,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"]))
  c.commit();c.close()
  return jsonify(ok=True,expires=claims["expires"],kind=claims["kind"],features=claims.get("features",[]),max_sites=claims.get("max_sites",1))
 @bp.post("/api/website/sites")
@@ -114,10 +116,16 @@ def create_site():
  c=_db();lic=c.execute("SELECT * FROM licenses WHERE owner=? AND expires>? ORDER BY expires DESC LIMIT 1",(_owner(),int(time.time()))).fetchone()
  if not lic:c.close();return _json_error("Activează o licență UMN Website Hosting.",402)
  if c.execute("SELECT COUNT(*) FROM sites WHERE owner=?",(_owner(),)).fetchone()[0]>= (1 if lic["kind"]=="trial" else 3):c.close();return _json_error("Ai atins limita de site-uri a licenței.",409)
- site=secrets.token_urlsafe(16);now=int(time.time())
+ try:
+  reserved=_admin_request("register",{"label":label,"license_id":lic["license_id"]})
+ except Exception as exc:
+  c.close();return _json_error(str(exc),503)
+ site=reserved["site_id"];now=int(time.time())
  try:c.execute("INSERT INTO sites VALUES(?,?,?,?,?,?,?,?,?,?,?)",(site,_owner(),label,label,"<main><h1>Bun venit pe site-ul meu!</h1><p>Editează această pagină din UMN Website Hosting.</p></main>","{}", "draft",lic["hash"],lic["expires"],now,now));c.commit()
- except sqlite3.IntegrityError:c.close();return _json_error("Acest hostname este deja rezervat.",409)
- c.close();return jsonify(ok=True,id=site,hostname=label+".umn.internal",status="draft"),201
+ except sqlite3.IntegrityError:
+  c.close()
+  return _json_error("Acest hostname este deja rezervat.",409)
+ c.close();return jsonify(ok=True,id=site,hostname=reserved["hostname"],status="draft",classification=reserved["classification"]),201
 @bp.get("/api/website/sites/<site>")
 def get_site(site):
  if not _owner():return _json_error("Login required",401)
@@ -137,15 +145,20 @@ def update_site(site):
 @bp.post("/api/website/sites/<site>/publish")
 def publish(site):
  if not _owner():return _json_error("Login required",401)
- c=_db();cur=c.execute("UPDATE sites SET status='published',updated=? WHERE id=? AND owner=?",(int(time.time()),site,_owner()))
- if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
- c.commit();c.close();return jsonify(ok=True,status="published",note="DNS/TLS provisioning must be completed by Admin before external hostname routing.")
+ c=_db();row=c.execute("SELECT * FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ try:_admin_request("sites/"+site+"/publish",{},method="POST")
+ except Exception as exc:c.close();return _json_error(str(exc),503)
+ c.execute("UPDATE sites SET status='published',updated=? WHERE id=? AND owner=?",(int(time.time()),site,_owner()))
+ c.commit();c.close();return jsonify(ok=True,status="published",hostname=row["label"]+".umn.internal",classification="umn-user-website")
 @bp.delete("/api/website/sites/<site>")
 def delete(site):
  if not _owner():return _json_error("Login required",401)
- c=_db();cur=c.execute("DELETE FROM sites WHERE id=? AND owner=?",(site,_owner()))
- if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
- c.commit();c.close();return jsonify(ok=True,deleted=True)
+ c=_db();row=c.execute("SELECT id FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ try:_admin_request("sites/"+site,{},method="DELETE")
+ except Exception as exc:c.close();return _json_error(str(exc),503)
+ c.execute("DELETE FROM sites WHERE id=? AND owner=?",(site,_owner()));c.commit();c.close();return jsonify(ok=True,deleted=True)
 
 @bp.get("/website")
 def website_page():
