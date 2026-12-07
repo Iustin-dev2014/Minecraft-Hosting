@@ -207,23 +207,52 @@ def delete(site):
 
 @bp.before_app_request
 def _serve_private_tenant_website():
- host=str(request.host or "").split(":",1)[0].strip().lower()
- if not host.endswith(".umn.internal") or host.count(".")!=2:
-  return None
- label=host[:-len(".umn.internal")]
- if _label(label) is None:
-  return None
+ host=str(request.host or '').split(':',1)[0].strip().lower()
+ if not host.endswith('.umn.internal') or host.count('.')!=2:return None
+ label=host[:-len('.umn.internal')]
+ if _label(label) is None:return None
  c=_db()
- site=c.execute("SELECT title,html,config FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
+ site=c.execute("SELECT id,title,html,config,license_hash FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
+ if not site:c.close();return None
+ cfg=json.loads(site['config'] or '{}')
+ c.execute("INSERT INTO site_views(site_id,views) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET views=views+1",(site['id'],))
+ views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site['id'],)).fetchone()['views']
+ license_row=c.execute("SELECT recipient FROM licenses WHERE hash=?",(site['license_hash'],)).fetchone()
  c.close()
- if not site:
-  return None
- response=Response(site["html"],mimetype="text/html; charset=utf-8")
- response.headers["X-UMN-Website-Classification"]="umn-user-website"
- response.headers["X-Content-Type-Options"]="nosniff"
- response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
- response.headers["Content-Security-Policy"]="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
- response.headers["Cache-Control"]="private, no-store"
+ title=html.escape(site['title'] or 'UMN Website')
+ head=['<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">']
+ head.append('<title>'+title+'</title>')
+ if cfg.get('custom_description'):head.append('<meta name="description" content="'+title+'">')
+ if cfg.get('seo'):head.append('<meta name="robots" content="index,follow">')
+ if cfg.get('social'):head.append('<meta property="og:title" content="'+title+'">')
+ if cfg.get('theme'):
+  head.append('<style>body{margin:0;background:#0b1424;color:#edf4ff;font:16px system-ui;line-height:1.65}main{max-width:980px;margin:36px auto;padding:24px}a{color:#70c8ff}img{max-width:100%;height:auto;border-radius:12px}footer{margin-top:42px;padding:24px;text-align:center;color:#91a2c2;border-top:1px solid #293b5c}</style>')
+ head.append('</head><body>')
+ content=site['html'] or ''
+ if cfg.get('maintenance'):content='<main><h1>Revenim în curând</h1><p>Website-ul este în mentenanță.</p></main>'
+ if cfg.get('navigation'):content='<nav><a href="/">Acasă</a> · <a href="#main">Conținut</a></nav>'+content
+ if cfg.get('minecraft_status') or cfg.get('minecraft_version') or cfg.get('minecraft_players'):
+  try:
+   info=requests.get('http://127.0.0.1:8080/api/website/public-minecraft',timeout=3).json()
+   parts=['<section><h2>Server Minecraft</h2>']
+   if cfg.get('minecraft_version'):parts.append('<p>Versiune: '+html.escape(str(info.get('version','Unknown')) )+'</p>')
+   if cfg.get('minecraft_status'):parts.append('<p>Stare: '+html.escape(str(info.get('status','unknown')) )+'</p>')
+   if cfg.get('minecraft_players'):parts.append('<p>Jucători: '+html.escape(str(info.get('players_online','—')) )+'/'+html.escape(str(info.get('max_players','—')) )+'</p>')
+   parts.append('</section>')
+   content+=''.join(parts)
+  except Exception:pass
+ if cfg.get('contact') and license_row and license_row['recipient']:
+  content+='<p><a href="mailto:'+html.escape(license_row['recipient'],quote=True)+'">Contactează proprietarul</a></p>'
+ if cfg.get('footer'):content+='<footer>Website găzduit privat de UMN Website Hosting</footer>'
+ if cfg.get('cookie_notice'):content+='<aside>Acest website poate utiliza cookie-uri tehnice necesare funcționării.</aside>'
+ if cfg.get('analytics'):content+='<small>Vizualizări: '+str(views)+'</small>'
+ if cfg.get('custom_404') and request.path not in {'/','/index.html'}:content='<main><h1>404 — Pagina nu a fost găsită</h1></main>'
+ response=Response(''.join(head)+content+'</body></html>',mimetype='text/html; charset=utf-8')
+ response.headers['X-UMN-Website-Classification']='umn-user-website'
+ response.headers['X-Content-Type-Options']='nosniff'
+ response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
+ response.headers['Content-Security-Policy']="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ response.headers['Cache-Control']='public, max-age=60' if cfg.get('cache') else 'private, no-store'
  return response
 
 
