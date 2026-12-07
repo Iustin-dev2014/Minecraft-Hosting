@@ -1,0 +1,66 @@
+import importlib.util
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+PORTAL_PATH = Path(__file__).resolve().parents[1] / "portal.py"
+SPEC = importlib.util.spec_from_file_location("umn_website_portal_test", PORTAL_PATH)
+portal = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(portal)
+
+
+class WebsitePortalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.previous_cwd = os.getcwd()
+        os.chdir(self.temp.name)
+        from flask import Flask
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-only-secret"
+        self.app.register_blueprint(portal.bp)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        os.chdir(self.previous_cwd)
+        self.temp.cleanup()
+
+    def login(self, mailbox_verified=False):
+        with self.client.session_transaction() as state:
+            state["username"] = "owner-test"
+            if mailbox_verified:
+                state["umn_mailbox_verified"] = True
+
+    def test_browser_boolean_cannot_claim_mailbox_verification(self):
+        self.login()
+        response = self.client.post("/api/website/trial", json={"mailbox_verified": True})
+        self.assertEqual(response.status_code, 503)
+
+    def test_license_is_single_use(self):
+        self.login(mailbox_verified=True)
+        issued = self.client.post("/api/website/trial", json={})
+        self.assertEqual(issued.status_code, 201)
+        key = issued.get_json()["license"]
+        first = self.client.post("/api/website/redeem", json={"license": key})
+        second = self.client.post("/api/website/redeem", json={"license": key})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+
+    def test_html_allowlist_removes_active_content_and_unsafe_urls(self):
+        cleaned = portal._safe_html(
+            '<h1 onclick="alert(1)">Hello</h1><script>alert(2)</script>'
+            '<a href="javascript:alert(3)">bad</a>'
+            '<a href="https://example.com">safe</a>'
+        )
+        self.assertIn("<h1>Hello</h1>", cleaned)
+        self.assertNotIn("script", cleaned.lower())
+        self.assertNotIn("onclick", cleaned.lower())
+        self.assertNotIn("javascript:", cleaned.lower())
+        self.assertIn('href="https://example.com"', cleaned)
+
+    def test_html_size_limit(self):
+        self.assertIsNone(portal._safe_html("x" * 400001))
+
+
+if __name__ == "__main__":
+    unittest.main()
