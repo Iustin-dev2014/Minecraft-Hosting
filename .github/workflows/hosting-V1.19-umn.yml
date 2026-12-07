@@ -1056,6 +1056,12 @@ jobs:
         CONFIG = RUNTIME / 'server.json'
         LOG = LOGS / 'minecraft.log'
         app = Flask(__name__)
+        import importlib.util as _umn_importlib_util
+        _umn_website_spec = _umn_importlib_util.spec_from_file_location('umn_website_portal', BASE / 'website-hosting' / 'portal.py')
+        if not _umn_website_spec or not _umn_website_spec.loader:
+            raise RuntimeError('UMN Website Hosting portal module is missing.')
+        _umn_website_portal = _umn_importlib_util.module_from_spec(_umn_website_spec)
+        _umn_website_spec.loader.exec_module(_umn_website_portal)
         app.secret_key = os.environ['SESSION_SECRET']
         instance_cookie_id = re.sub(r'[^A-Za-z0-9]', '_', str(os.environ.get('UMN_INSTANCE_ID', 'instance')))
         app.config.update(
@@ -1197,6 +1203,10 @@ jobs:
                     return fn(*args, **kwargs)
                 return wrapper
             return decorator
+
+        for _umn_endpoint, _umn_view in list(_umn_website_portal.bp.view_functions.items()):
+            _umn_website_portal.bp.view_functions[_umn_endpoint] = roles('Owner')(_umn_view)
+        app.register_blueprint(_umn_website_portal.bp)
 
         @app.before_request
         def csrf_guard():
