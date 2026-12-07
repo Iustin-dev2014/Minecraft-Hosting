@@ -2,8 +2,9 @@
 import hashlib, html, ipaddress, json, os, re, requests, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
+import threading
 from urllib.parse import urlparse
-from flask import Blueprint, Response, request, jsonify, session, render_template_string
+from flask import Blueprint, Response, redirect, request, jsonify, session, render_template_string
 
 SIMPLE = {
 "custom_title":"Titlu personalizat","custom_description":"Descriere SEO","seo":"Robots și metadate SEO","theme":"Temă vizuală","navigation":"Meniu de navigare","favicon":"Favicon","contact":"Secțiune contact","images":"Imagini","links":"Linkuri externe","minecraft_status":"Stare server Minecraft publică","minecraft_version":"Versiune Minecraft publică","minecraft_players":"Număr jucători public","maintenance":"Pagină mentenanță","custom_404":"Pagină 404","analytics":"Statistici agregate","language":"Limbă","social":"Previzualizare social media","downloads":"Linkuri de descărcare","footer":"Subsol personalizat","cookie_notice":"Notificare cookie","csp":"Politică CSP strictă","compression":"Compresie","cache":"Cache","visibility":"Vizibilitate publică","redirects":"Redirecționări"}
@@ -11,6 +12,8 @@ ADVANCED = {
 "visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","start_queue":"Coadă solicitări pornire","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate","ip_rules":"Reguli IP","rate_limit":"Limitare trafic","ddos":"Integrare protecție DDoS","tls_policy":"Politică TLS","redirect_rules":"Reguli redirecționare","quotas":"Limite resurse","scheduled":"Publicare programată","versions":"Istoric versiuni","forms":"Formulare","webhooks":"Webhook-uri semnate","backups":"Backup și restaurare","audit":"Export audit","errors":"Pagini eroare","logs":"Jurnale acces","origin_lock":"Blocare origin","security":"Antete securitate"}
 RESERVED={"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","licenses","assets","static","cdn","vpn","tailscale"}
 bp=Blueprint("umn_website_portal",__name__)
+_RATE_LOCK=threading.RLock()
+_RATE_BUCKETS={}
 def _db():
  p=Path("server-data/website-hosting");p.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(p/"websites.sqlite3",timeout=10);c.row_factory=sqlite3.Row
@@ -21,6 +24,8 @@ def _db():
  if "features" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'")
  if "recipient" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN recipient TEXT NOT NULL DEFAULT ''")
  c.execute("CREATE TABLE IF NOT EXISTS site_views(site_id TEXT PRIMARY KEY,views INTEGER NOT NULL DEFAULT 0)")
+ c.execute("CREATE TABLE IF NOT EXISTS site_versions(site_id TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,html TEXT NOT NULL,config TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(site_id,version))")
+ c.execute("CREATE TABLE IF NOT EXISTS site_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,site_id TEXT NOT NULL,owner TEXT NOT NULL,action TEXT NOT NULL,created INTEGER NOT NULL)")
  c.commit();return c
 def _owner():
  u=str(session.get("username") or "")
@@ -97,7 +102,7 @@ def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
  if not _owner():return _json_error("Login required",401)
- trial_features=["custom_title","custom_description","seo","theme","navigation","images","links","minecraft_status","minecraft_version","minecraft_players","footer","language","visibility"]
+ trial_features=["custom_title","custom_description","seo","theme","navigation","favicon","contact","images","links","minecraft_status","minecraft_version","minecraft_players","maintenance","custom_404","analytics","language","social","downloads","footer","cookie_notice","csp","compression","cache","visibility","redirects"]
  c=_db();row=c.execute("SELECT features FROM licenses WHERE owner=? AND expires>? ORDER BY created DESC LIMIT 1",(_owner(),int(time.time()))).fetchone();c.close()
  enabled=json.loads(row["features"]) if row else trial_features
  return jsonify(simple=SIMPLE,advanced=ADVANCED,enabled_features=enabled,trial_features=trial_features,limits={"trial_days":14,"max_sites":1})
@@ -163,9 +168,85 @@ def update_site(site):
  if not lic or int(lic["expires"])<=int(time.time()):c.close();return _json_error("Licența site-ului a expirat.",402)
  allowed=set(json.loads(lic["features"] or "[]"))
  if set(cfg)-allowed:c.close();return _json_error("Configurația conține funcții care nu sunt incluse în licență.",403)
+ if cfg.get("versions"):
+  previous=c.execute("SELECT title,html,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+  next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
+  if previous:c.execute("INSERT INTO site_versions VALUES(?,?,?,?,?,?)",(site,next_version,previous["title"],previous["html"],previous["config"],int(time.time())))
  cur=c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=? AND owner=?",(title or "Site UMN",clean,json.dumps(cfg),int(time.time()),site,_owner()))
  if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"updated",int(time.time())))
  c.commit();c.close();return jsonify(ok=True,sanitized=True,enabled_features=sorted(allowed))
+@bp.get("/api/website/sites/<site>/versions")
+def site_versions(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "versions" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Istoricul versiunilor necesită funcția Advanced Versions.",403)
+ rows=c.execute("SELECT version,title,created FROM site_versions WHERE site_id=? ORDER BY version DESC",(site,)).fetchall()
+ c.close();return jsonify(versions=[dict(x) for x in rows])
+
+
+@bp.post("/api/website/sites/<site>/versions/<int:version>/restore")
+def site_restore_version(site,version):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "versions" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Restaurarea versiunilor necesită funcția Advanced Versions.",403)
+ snap=c.execute("SELECT title,html,config FROM site_versions WHERE site_id=? AND version=?",(site,version)).fetchone()
+ if not snap:c.close();return _json_error("Versiunea nu există.",404)
+ current=c.execute("SELECT title,html,config FROM sites WHERE id=?",(site,)).fetchone()
+ next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
+ c.execute("INSERT INTO site_versions VALUES(?,?,?,?,?,?)",(site,next_version,current["title"],current["html"],current["config"],int(time.time())))
+ c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=?",(snap["title"],snap["html"],snap["config"],int(time.time()),site))
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"restored-version-"+str(version),int(time.time())))
+ c.commit();c.close();return jsonify(ok=True,restored=version)
+
+
+@bp.get("/api/website/sites/<site>/analytics")
+def site_analytics(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "analytics" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Statistici agregate indisponibile în licență.",403)
+ views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site,)).fetchone()
+ c.close();return jsonify(views=int(views["views"]) if views else 0)
+
+
+@bp.get("/api/website/sites/<site>/audit")
+def site_audit(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "audit" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Exportul audit necesită funcția Advanced Audit.",403)
+ rows=c.execute("SELECT action,created FROM site_audit WHERE site_id=? ORDER BY id DESC LIMIT 100",(site,)).fetchall()
+ c.close();return jsonify(events=[dict(x) for x in rows])
+
+
+@bp.post("/api/website/sites/<site>/change-product")
+def change_product(site):
+ if not _owner():return _json_error("Login required",401)
+ d=request.get_json(silent=True) or {};raw=re.sub(r"\\D","",str(d.get("license","")))
+ if len(raw)!=25:return _json_error("Licența trebuie să conțină exact 25 de cifre.")
+ c=_db();row=c.execute("SELECT id FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ try:
+  claims=_admin_request("redeem",{"license":raw})
+  _admin_request("sites/"+site+"/change-license",{"license_id":claims["license_id"]})
+ except Exception as exc:
+  c.close();return _json_error(str(exc),402)
+ digest=hashlib.sha256(raw.encode()).hexdigest()
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient) VALUES(?,?,?,?,1,?,?,?,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[])),claims.get("recipient","")))
+ c.execute("UPDATE sites SET license_hash=?,expires=?,updated=? WHERE id=? AND owner=?",
+           (digest,int(claims["expires"]),int(time.time()),site,_owner()))
+ c.commit();c.close()
+ return jsonify(ok=True,kind=claims["kind"],expires=claims["expires"],features=claims.get("features",[]))
+
+
 @bp.post("/api/website/sites/<site>/publish")
 def publish(site):
  if not _owner():return _json_error("Login required",401)
@@ -186,32 +267,80 @@ def delete(site):
 
 @bp.before_app_request
 def _serve_private_tenant_website():
- host=str(request.host or "").split(":",1)[0].strip().lower()
- if not host.endswith(".umn.internal") or host.count(".")!=2:
-  return None
- label=host[:-len(".umn.internal")]
- if _label(label) is None:
-  return None
+ host=str(request.host or '').split(':',1)[0].strip().lower()
+ if not host.endswith('.umn.internal') or host.count('.')!=2:return None
+ label=host[:-len('.umn.internal')]
+ if _label(label) is None:return None
+ if request.scheme!='https':return redirect('https://'+host+request.full_path,code=308)
  c=_db()
- site=c.execute("SELECT title,html,config FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
+ site=c.execute("SELECT id,title,html,config,license_hash FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
+ if not site:c.close();return None
+ cfg=json.loads(site['config'] or '{}')
+ if cfg.get("rate_limit") or cfg.get("ddos"):
+  key=(host,str(request.remote_addr or "unknown"));now=int(time.time())
+  with _RATE_LOCK:
+   recent=[x for x in _RATE_BUCKETS.get(key,[]) if now-x<60]
+   if len(recent)>=120:
+    c.close()
+    return Response("Too many requests",status=429,mimetype="text/plain")
+   recent.append(now);_RATE_BUCKETS[key]=recent
+ c.execute("INSERT INTO site_views(site_id,views) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET views=views+1",(site['id'],))
+ views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site['id'],)).fetchone()['views']
+ license_row=c.execute("SELECT recipient FROM licenses WHERE hash=?",(site['license_hash'],)).fetchone()
  c.close()
- if not site:
-  return None
- response=Response(site["html"],mimetype="text/html; charset=utf-8")
- response.headers["X-UMN-Website-Classification"]="umn-user-website"
- response.headers["X-Content-Type-Options"]="nosniff"
- response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
- response.headers["Content-Security-Policy"]="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
- response.headers["Cache-Control"]="private, no-store"
+ title=html.escape(site['title'] or 'UMN Website')
+ head=['<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">']
+ head.append('<title>'+title+'</title>')
+ if cfg.get('custom_description'):head.append('<meta name="description" content="'+title+'">')
+ if cfg.get('seo'):head.append('<meta name="robots" content="index,follow">')
+ if cfg.get('social'):head.append('<meta property="og:title" content="'+title+'">')
+ if cfg.get('theme'):
+  head.append('<style>body{margin:0;background:#0b1424;color:#edf4ff;font:16px system-ui;line-height:1.65}main{max-width:980px;margin:36px auto;padding:24px}a{color:#70c8ff}img{max-width:100%;height:auto;border-radius:12px}footer{margin-top:42px;padding:24px;text-align:center;color:#91a2c2;border-top:1px solid #293b5c}</style>')
+ head.append('</head><body>')
+ content=site['html'] or ''
+ if cfg.get('maintenance'):content='<main><h1>Revenim în curând</h1><p>Website-ul este în mentenanță.</p></main>'
+ if cfg.get('navigation'):content='<nav><a href="/">Acasă</a> · <a href="#main">Conținut</a></nav>'+content
+ if cfg.get('minecraft_status') or cfg.get('minecraft_version') or cfg.get('minecraft_players'):
+  try:
+   info=requests.get('http://127.0.0.1:8080/api/website/public-minecraft',timeout=3).json()
+   parts=['<section><h2>Server Minecraft</h2>']
+   if cfg.get('minecraft_version'):parts.append('<p>Versiune: '+html.escape(str(info.get('version','Unknown')) )+'</p>')
+   if cfg.get('minecraft_status'):parts.append('<p>Stare: '+html.escape(str(info.get('status','unknown')) )+'</p>')
+   if cfg.get('minecraft_players'):parts.append('<p>Jucători: '+html.escape(str(info.get('players_online','—')) )+'/'+html.escape(str(info.get('max_players','—')) )+'</p>')
+   parts.append('</section>')
+   content+=''.join(parts)
+  except Exception:pass
+ if cfg.get('contact') and license_row and license_row['recipient']:
+  content+='<p><a href="mailto:'+html.escape(license_row['recipient'],quote=True)+'">Contactează proprietarul</a></p>'
+ if cfg.get('footer'):content+='<footer>Website găzduit privat de UMN Website Hosting</footer>'
+ if cfg.get('cookie_notice'):content+='<aside>Acest website poate utiliza cookie-uri tehnice necesare funcționării.</aside>'
+ if cfg.get('analytics'):content+='<small>Vizualizări: '+str(views)+'</small>'
+ if cfg.get('custom_404') and request.path not in {'/','/index.html'}:content='<main><h1>404 — Pagina nu a fost găsită</h1></main>'
+ response=Response(''.join(head)+content+'</body></html>',mimetype='text/html; charset=utf-8')
+ response.headers['X-UMN-Website-Classification']='umn-user-website'
+ response.headers['X-Content-Type-Options']='nosniff'
+ response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
+ response.headers['Content-Security-Policy']="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ response.headers['Strict-Transport-Security']='max-age=31536000'
+ if cfg.get('headers') or cfg.get('security'):response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+ response.headers['Cache-Control']='public, max-age=60' if cfg.get('cache') else 'private, no-store'
  return response
+
+
+@bp.get("/website/trial/processing/<token>")
+def website_trial_processing(token):
+ if not _owner():return "Login required",401
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",str(token)):return "Invalid processing token",404
+ return render_template_string("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Processing</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#fff;color:#111;display:grid;place-items:center;font:16px Arial,sans-serif}.wrap{text-align:center}.dots span{display:inline-block;animation:pulse 1s infinite;font-size:28px}.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}@keyframes pulse{0%,80%,100%{opacity:.15}40%{opacity:1}}</style><main class="wrap"><h1>Processing</h1><p>Verifying your UMN Mail mailbox and preparing your trial license</p><div class="dots"><span>.</span><span>.</span><span>.</span></div></main><script>const csrf={{csrf|tojson}};async function run(){try{const a=await fetch('/api/website/trial',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});const d=await a.json();if(!a.ok)throw Error(d.error||'Trial request failed');const b=await fetch('/api/website/redeem',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({license:d.license})});const r=await b.json();if(!b.ok)throw Error(r.error||'License activation failed');sessionStorage.setItem('umnWebsiteTrialKey',d.license);sessionStorage.setItem('umnWebsiteTrialResult','success')}catch(e){sessionStorage.setItem('umnWebsiteTrialResult','error');sessionStorage.setItem('umnWebsiteTrialError',e.message)}setTimeout(()=>location.replace('/website?trial='+sessionStorage.getItem('umnWebsiteTrialResult')),3000)}run();</script></html>""",csrf=session.get("csrf",""))
 
 
 @bp.get("/website")
 def website_page():
  if not _owner():return "Login required",401
- return render_template_string("""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Website Hosting</title><style>body{margin:0;background:#07111f;color:#eef5ff;font:16px system-ui}main{max-width:980px;margin:35px auto;padding:20px}.card{background:#101f33;border:1px solid #28435f;border-radius:16px;padding:20px;margin:14px 0}input,textarea,button{font:inherit;border-radius:9px;padding:12px;margin:6px 0;max-width:100%}input,textarea{background:#081526;color:white;border:1px solid #34516e;width:95%}button{background:#2878d0;color:white;border:0;cursor:pointer}.muted{color:#a7bad0}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.grid label{background:#0b192a;padding:10px;border-radius:8px}pre{white-space:pre-wrap}</style><main><h1>🌐 UMN Website Hosting</h1><p class="muted">Website-urile utilizatorilor sunt izolate și marcate separat de serviciile UMN.</p><div class="card"><button onclick="currentSite=null;cfg={};wizard()">＋ Creează website</button><div id="sites">Se încarcă…</div></div><div id="wiz" class="card hidden"><p id="step">Pasul 1 din 5</p><div id="s1"><h2>1. Alege hostname</h2><input id="label" placeholder="site-ul-meu"><span>.umn.internal</span><button onclick="go(2)">Următorul</button></div><div id="s2" class="hidden"><h2>2. Funcții simple și avansate</h2><h3>Simple</h3><div id="simple" class="grid"></div><h3>Advanced</h3><div id="advanced" class="grid"></div><button onclick="go(3)">Următorul</button></div><div id="s3" class="hidden"><h2>3. Editor vizual</h2><input id="title" value="Site-ul meu UMN" placeholder="Titlul paginii"><div class="grid"><label>Imagine HTTPS<input id="imageUrl" placeholder="https://example.com/image.jpg"></label><label>Text alternativ<input id="imageAlt" placeholder="Descriere imagine"></label><button onclick="addImage()">＋ Adaugă imagine</button><label>Link HTTPS<input id="linkUrl" placeholder="https://example.com"></label><label>Text link<input id="linkText" placeholder="Deschide pagina"></label><button onclick="addLink()">＋ Adaugă link</button><button onclick="addMinecraftInfo()">＋ Adaugă informații publice Minecraft</button></div><textarea id="html" rows="12" oninput="updatePreview()"><main><h1>Bun venit!</h1><p>Acesta este site-ul meu.</p></main></textarea><iframe id="sitePreview" sandbox="" title="Previzualizare website" style="display:block;width:100%;height:240px;background:white;border:1px solid #34516e;border-radius:10px"></iframe><p class="muted">Editorul filtrează HTML-ul. Scripturile, formularele active și conținutul executabil nu sunt permise. Poți continua configurarea ulterior.</p><button onclick="saveExisting()">Salvează modificările</button><button onclick="go(4)">Sari peste / Următorul</button></div><div id="s4" class="hidden"><h2>4. Confirmă parola Minecraft Hosting Owner</h2><input id="ownerpass" type="password" placeholder="Parola Owner"><button onclick="verify()">Confirmă</button></div><div id="s5" class="hidden"><h2>5. Licență</h2><input id="license" maxlength="25" inputmode="numeric" placeholder="25 cifre"><button onclick="redeem()">Activează licența și creează site-ul</button><hr><p>Nu ai o licență?</p><button onclick="trial()">Nu am o licență</button><p class="muted">Trial-ul disponibil prin această versiune de portal generează cheia local; expedierea automată prin UMN Mail și provisioning DNS/TLS sunt încă în integrare.</p></div><p id="msg" role="status"></p></div></main><script>const csrf={{csrf|tojson}};let cfg={},cat={},currentSite=null;async function req(url,data,method){let r=await fetch(url,{method:method|| (data?'POST':'GET'),headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data?JSON.stringify(data):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}function go(n){for(let i=1;i<=5;i++)document.getElementById('s'+i).classList.toggle('hidden',i!==n);document.getElementById('step').textContent='Pasul '+n+' din 5'}async function wizard(){try{cat=await req('/api/website/catalog');for(let [id,items] of [['simple',cat.simple],['advanced',cat.advanced]]){let root=document.getElementById(id);root.innerHTML='';for(let [k,v] of Object.entries(items)){let l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=cfg[k]===true;c.disabled=!cat.enabled_features.includes(k);if(c.disabled&&cfg[k])delete cfg[k];c.onchange=()=>cfg[k]=c.checked;l.append(c,document.createTextNode(' '+v+(c.disabled?' · necesită licență superioară':'')));root.append(l)}}document.getElementById('wiz').classList.remove('hidden');go(1)}catch(e){msg(e.message)}}async function verify(){try{await req('/api/owner/password/verify',{password:ownerpass.value});ownerpass.value='';go(5)}catch(e){msg(e.message)}}async function trial(){try{let m=await req('/api/umn/mail');if(!m.active)throw Error('Creează mai întâi o căsuță UMN Mail.');let d=await req('/api/website/trial',{});license.value=d.license;msg('Trial de 14 zile emis. Cheia este afișată în câmpul de licență.')}catch(e){msg(e.message)}}async function redeem(){try{await req('/api/website/redeem',{license:license.value.replace(/\D/g,'')});let d=await req('/api/website/sites',{label:label.value});currentSite=d.id;await req('/api/website/sites/'+d.id,{title:title.value,html:html.value,config:cfg},'PUT');await req('/api/website/sites/'+d.id+'/publish',{});await req('/api/website/certificates/refresh',{});msg('Website publicat: https://'+d.hostname);wiz.classList.add('hidden');currentSite=null;load()}catch(e){msg(e.message)}}async function load(){try{let d=await req('/api/website/sites');sites.innerHTML='';for(let x of d.sites){let row=document.createElement('div');row.className='card';let name=document.createElement('strong');name.textContent=x.label+'.umn.internal · '+x.status;row.append(name);let edit=document.createElement('button');edit.textContent='Editează';edit.onclick=()=>editSite(x.id);row.append(edit);let publish=document.createElement('button');publish.textContent='Publică / Reînnoiește HTTPS';publish.onclick=()=>publishSite(x.id);row.append(publish);let del=document.createElement('button');del.textContent='Șterge';del.onclick=()=>deleteSite(x.id);row.append(del);let options={};try{options=JSON.parse(x.config||'{}')}catch(e){}for(let [feature,action,label] of [['visitor_start','start','Pornește serverul'],['visitor_stop','stop','Oprește serverul'],['visitor_restart','restart','Repornește serverul']]){if(options[feature]===true){let control=document.createElement('button');control.textContent=label;control.onclick=()=>serverAction(action);row.append(control)}}sites.append(row)}}catch(e){sites.textContent=e.message}}
+ return render_template_string("""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Website Hosting</title><style>body{margin:0;background:#07111f;color:#eef5ff;font:16px system-ui}main{max-width:980px;margin:35px auto;padding:20px}.card{background:#101f33;border:1px solid #28435f;border-radius:16px;padding:20px;margin:14px 0}input,textarea,button{font:inherit;border-radius:9px;padding:12px;margin:6px 0;max-width:100%}input,textarea{background:#081526;color:white;border:1px solid #34516e;width:95%}button{background:#2878d0;color:white;border:0;cursor:pointer}.muted{color:#a7bad0}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.grid label{background:#0b192a;padding:10px;border-radius:8px}pre{white-space:pre-wrap}</style><main><h1>🌐 UMN Website Hosting</h1><p class="muted">Website-urile utilizatorilor sunt izolate și marcate separat de serviciile UMN.</p><div class="card"><button onclick="currentSite=null;cfg={};wizard()">＋ Creează website</button><div id="sites">Se încarcă…</div></div><div id="wiz" class="card hidden"><p id="step">Pasul 1 din 5</p><div id="s1"><h2>1. Alege hostname</h2><input id="label" placeholder="site-ul-meu"><span>.umn.internal</span><button onclick="go(2)">Următorul</button></div><div id="s2" class="hidden"><h2>2. Funcții simple și avansate</h2><h3>Funcții simple (25)</h3><div id="simple" class="grid"></div><h3>Funcții avansate (25)</h3><div id="advanced" class="grid"></div><button onclick="go(3)">Următorul</button></div><div id="s3" class="hidden"><h2>3. Editor vizual</h2><input id="title" value="Site-ul meu UMN" placeholder="Titlul paginii"><div class="grid"><label>Imagine HTTPS<input id="imageUrl" placeholder="https://example.com/image.jpg"></label><label>Text alternativ<input id="imageAlt" placeholder="Descriere imagine"></label><button onclick="addImage()">＋ Adaugă imagine</button><label>Link HTTPS<input id="linkUrl" placeholder="https://example.com"></label><label>Text link<input id="linkText" placeholder="Deschide pagina"></label><button onclick="addLink()">＋ Adaugă link</button><button onclick="addMinecraftInfo()">＋ Adaugă informații publice Minecraft</button></div><textarea id="html" rows="12" oninput="updatePreview()"><main><h1>Bun venit!</h1><p>Acesta este site-ul meu.</p></main></textarea><iframe id="sitePreview" sandbox="" title="Previzualizare website" style="display:block;width:100%;height:240px;background:white;border:1px solid #34516e;border-radius:10px"></iframe><p class="muted">Editorul filtrează HTML-ul. Scripturile, formularele active și conținutul executabil nu sunt permise. Poți continua configurarea ulterior.</p><button onclick="saveExisting()">Salvează modificările</button><button onclick="go(4)">Sari peste / Următorul</button></div><div id="s4" class="hidden"><h2>4. Confirmă parola Minecraft Hosting Owner</h2><input id="ownerpass" type="password" placeholder="Parola Owner"><button onclick="verify()">Confirmă</button></div><div id="s5" class="hidden"><h2>5. Licență</h2><input id="license" maxlength="25" inputmode="numeric" placeholder="25 cifre"><button onclick="redeem()">Activează licența și creează site-ul</button><hr><p>Nu ai o licență?</p><button onclick="trial()">Nu am o licență</button><p class="muted">Trial-ul disponibil prin această versiune de portal generează cheia local; expedierea automată prin UMN Mail și provisioning DNS/TLS sunt încă în integrare.</p></div><p id="msg" role="status"></p></div></main><script>const csrf={{csrf|tojson}};let cfg={},cat={},currentSite=null;async function req(url,data,method){let r=await fetch(url,{method:method|| (data?'POST':'GET'),headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data?JSON.stringify(data):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}function go(n){for(let i=1;i<=5;i++)document.getElementById('s'+i).classList.toggle('hidden',i!==n);document.getElementById('step').textContent='Pasul '+n+' din 5'}async function wizard(){try{cat=await req('/api/website/catalog');for(let [id,items] of [['simple',cat.simple],['advanced',cat.advanced]]){let root=document.getElementById(id);root.innerHTML='';for(let [k,v] of Object.entries(items)){let l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=cfg[k]===true;c.disabled=!cat.enabled_features.includes(k);if(c.disabled&&cfg[k])delete cfg[k];c.onchange=()=>cfg[k]=c.checked;l.append(c,document.createTextNode(' '+v+(c.disabled?' · necesită licență superioară':'')));root.append(l)}}document.getElementById('wiz').classList.remove('hidden');go(1)}catch(e){msg(e.message)}}async function verify(){try{await req('/api/owner/password/verify',{password:ownerpass.value});ownerpass.value='';go(5)}catch(e){msg(e.message)}}async function trial(){try{let m=await req('/api/umn/mail');if(!m.active)throw Error('Creează mai întâi o căsuță UMN Mail.');let token=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('umnWebsiteDraft',JSON.stringify({label:label.value,title:title.value,html:html.value,cfg:cfg}));location.href='/website/trial/processing/'+token}catch(e){msg(e.message)}}async function redeem(){try{await req('/api/website/redeem',{license:license.value.replace(/\D/g,'')});let d=await req('/api/website/sites',{label:label.value});currentSite=d.id;await req('/api/website/sites/'+d.id,{title:title.value,html:html.value,config:cfg},'PUT');await req('/api/website/sites/'+d.id+'/publish',{});await req('/api/website/certificates/refresh',{});msg('Website publicat: https://'+d.hostname);wiz.classList.add('hidden');currentSite=null;load()}catch(e){msg(e.message)}}async function load(){try{let d=await req('/api/website/sites');sites.innerHTML='';for(let x of d.sites){let row=document.createElement('div');row.className='card';let name=document.createElement('strong');name.textContent=x.label+'.umn.internal · '+x.status;row.append(name);let edit=document.createElement('button');edit.textContent='Editează';edit.onclick=()=>editSite(x.id);row.append(edit);let publish=document.createElement('button');publish.textContent='Publică / Reînnoiește HTTPS';publish.onclick=()=>publishSite(x.id);row.append(publish);let change=document.createElement('button');change.textContent='Change product';change.onclick=()=>changeProduct(x.id);row.append(change);let del=document.createElement('button');del.textContent='Șterge';del.onclick=()=>deleteSite(x.id);row.append(del);let options={};try{options=JSON.parse(x.config||'{}')}catch(e){}for(let [feature,action,label] of [['visitor_start','start','Pornește serverul'],['visitor_stop','stop','Oprește serverul'],['visitor_restart','restart','Repornește serverul']]){if(options[feature]===true){let control=document.createElement('button');control.textContent=label;control.onclick=()=>serverAction(action);row.append(control)}}if(options.analytics){let stats=document.createElement('button');stats.textContent='Statistici';stats.onclick=async()=>{try{let v=await req('/api/website/sites/'+x.id+'/analytics');msg('Vizualizări agregate: '+v.views)}catch(e){msg(e.message)}};row.append(stats)}if(options.versions){let versions=document.createElement('button');versions.textContent='Versiuni';versions.onclick=async()=>{try{let v=await req('/api/website/sites/'+x.id+'/versions');let choice=prompt('Versiuni disponibile: '+v.versions.map(z=>z.version+' — '+z.title).join(', ')+'\\nIntrodu numărul versiunii de restaurat:');if(choice)await req('/api/website/sites/'+x.id+'/versions/'+choice+'/restore',{});load()}catch(e){msg(e.message)}};row.append(versions)}if(options.audit){let audit=document.createElement('button');audit.textContent='Audit';audit.onclick=async()=>{try{let v=await req('/api/website/sites/'+x.id+'/audit');msg('Evenimente audit: '+v.events.length)}catch(e){msg(e.message)}};row.append(audit)}sites.append(row)}}catch(e){sites.textContent=e.message}}
 async function editSite(id){try{let d=await req('/api/website/sites/'+id);currentSite=id;title.value=d.site.title;html.value=d.site.html;cfg=d.site.config||{};wiz.classList.remove('hidden');await wizard();go(2);updatePreview()}catch(e){msg(e.message)}}
 async function publishSite(id){try{await req('/api/website/sites/'+id+'/publish',{});await req('/api/website/certificates/refresh',{});msg('Website publicat și certificatul HTTPS reînnoit.');load()}catch(e){msg(e.message)}}
+async function changeProduct(id){const key=prompt('Introdu cheia UMN Website Hosting de 25 de cifre:');if(!key)return;try{const d=await req('/api/website/sites/'+id+'/change-product',{license:key});msg('Produsul site-ului a fost schimbat: '+d.kind.toUpperCase());load()}catch(e){msg(e.message)}}
 async function serverAction(action){try{let d=await req('/api/'+action,{});msg(d.message||'Comandă trimisă către Minecraft Hosting.')}catch(e){msg(e.message)}}
 async function deleteSite(id){if(!confirm('Ștergi definitiv acest website?'))return;try{await req('/api/website/sites/'+id,{},'DELETE');msg('Website șters.');load()}catch(e){msg(e.message)}}
 async function saveExisting(){if(!currentSite)return;try{await req('/api/website/sites/'+currentSite,{title:title.value,html:html.value,config:cfg},'PUT');msg('Modificările au fost salvate.');updatePreview();}catch(e){msg(e.message)}}
@@ -219,4 +348,4 @@ function updatePreview(){const frame=document.getElementById('sitePreview');if(f
 function addImage(){const url=imageUrl.value.trim();if(!url.startsWith('https://'))return msg('Imaginea trebuie să folosească HTTPS.');html.value+='\n<img src="'+url.replace(/"/g,'%22')+'" alt="'+(imageAlt.value||'Imagine').replace(/"/g,'')+'">';updatePreview()}
 function addLink(){const url=linkUrl.value.trim();if(!url.startsWith('https://'))return msg('Linkul trebuie să folosească HTTPS.');html.value+='\n<p><a href="'+url.replace(/"/g,'%22')+'">'+(linkText.value||url).replace(/</g,'&lt;')+'</a></p>';updatePreview()}
 async function addMinecraftInfo(){try{const r=await fetch('/api/website/public-minecraft',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error('Nu am putut citi informațiile publice Minecraft.');const players=d.players_online===null?'necunoscut':d.players_online;const max=d.max_players===null?'necunoscut':d.max_players;html.value+='\n<section><h2>Server Minecraft</h2><p>Versiune: '+String(d.version)+'</p><p>Stare: '+String(d.status)+'</p><p>Jucători: '+players+'/'+max+'</p></section>';updatePreview();msg('Au fost adăugate numai informații publice, fără date de administrare.')}catch(e){msg(e.message)}}
-function msg(t){document.getElementById('msg').textContent=t}load();</script></html>""",csrf=session.get("csrf",""))
+function msg(t){document.getElementById('msg').textContent=t}load();const trialResult=new URLSearchParams(location.search).get('trial');if(trialResult){const draft=JSON.parse(sessionStorage.getItem('umnWebsiteDraft')||'{}');if(draft.label)label.value=draft.label;if(draft.title)title.value=draft.title;if(draft.html)html.value=draft.html;cfg=draft.cfg||{};if(trialResult==='success'){license.value=sessionStorage.getItem('umnWebsiteTrialKey')||'';msg('🎉 Trial gratuit de 14 zile activat și trimis în UMN Mail: 25 din 50 de funcții (toate cele simple).');wizard().then(()=>go(5))}else{msg(sessionStorage.getItem('umnWebsiteTrialError')||'Trial-ul nu a putut fi activat.')}}</script></html>""",csrf=session.get("csrf",""))
