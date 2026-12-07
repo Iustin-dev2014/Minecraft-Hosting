@@ -179,6 +179,10 @@ def update_site(site):
   previous=c.execute("SELECT title,html,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
   next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
   if previous:c.execute("INSERT INTO site_versions VALUES(?,?,?,?,?,?)",(site,next_version,previous["title"],previous["html"],previous["config"],int(time.time())))
+ try:
+  _admin_request("sites/"+site+"/content",{"title":title or "Site UMN","html":clean,"config":cfg},method="PUT")
+ except Exception as exc:
+  c.close();return _json_error("Nu am putut salva conținutul durabil în Admin: "+str(exc),503)
  cur=c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=? AND owner=?",(title or "Site UMN",clean,json.dumps(cfg),int(time.time()),site,_owner()))
  if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
  c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"updated",int(time.time())))
@@ -285,10 +289,15 @@ def _serve_private_tenant_website():
  label=host[:-len('.umn.internal')]
  if _label(label) is None:return None
  if request.scheme!='https':return redirect('https://'+host+request.full_path,code=308)
+ try:
+  site=_admin_request("resolve/"+label,method="GET")
+ except Exception as exc:
+  if "published_site_not_found" in str(exc):
+   return None
+  return Response("Website registry temporarily unavailable",status=503,mimetype="text/plain")
+ cfg=site.get("config") if isinstance(site.get("config"),dict) else {}
+ site_id=str(site.get("site_id") or "")
  c=_db()
- site=c.execute("SELECT id,title,html,config,license_hash FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
- if not site:c.close();return None
- cfg=json.loads(site['config'] or '{}')
  if cfg.get("rate_limit") or cfg.get("ddos"):
   key=(host,str(request.remote_addr or "unknown"));now=int(time.time())
   with _RATE_LOCK:
@@ -297,11 +306,10 @@ def _serve_private_tenant_website():
     c.close()
     return Response("Too many requests",status=429,mimetype="text/plain")
    recent.append(now);_RATE_BUCKETS[key]=recent
- c.execute("INSERT INTO site_views(site_id,views) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET views=views+1",(site['id'],))
- views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site['id'],)).fetchone()['views']
- license_row=c.execute("SELECT recipient FROM licenses WHERE hash=?",(site['license_hash'],)).fetchone()
+ c.execute("INSERT INTO site_views(site_id,views) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET views=views+1",(site_id,))
+ views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site_id,)).fetchone()['views']
  c.close()
- title=html.escape(site['title'] or 'UMN Website')
+ title=html.escape(site.get('title') or 'UMN Website')
  head=['<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">']
  head.append('<title>'+title+'</title>')
  if cfg.get('custom_description'):head.append('<meta name="description" content="'+title+'">')
@@ -311,7 +319,7 @@ def _serve_private_tenant_website():
  if cfg.get('theme'):
   head.append('<style>body{margin:0;background:#0b1424;color:#edf4ff;font:16px system-ui;line-height:1.65}main{max-width:980px;margin:36px auto;padding:24px}a{color:#70c8ff}img{max-width:100%;height:auto;border-radius:12px}footer{margin-top:42px;padding:24px;text-align:center;color:#91a2c2;border-top:1px solid #293b5c}</style>')
  head.append('</head><body>')
- content=site['html'] or ''
+ content=site.get('html') or ''
  if cfg.get('maintenance'):content='<main><h1>Revenim în curând</h1><p>Website-ul este în mentenanță.</p></main>'
  if cfg.get('navigation'):content='<nav><a href="/">Acasă</a> · <a href="#main">Conținut</a></nav>'+content
  if cfg.get('minecraft_status') or cfg.get('minecraft_version') or cfg.get('minecraft_players'):
@@ -324,8 +332,8 @@ def _serve_private_tenant_website():
    parts.append('</section>')
    content+=''.join(parts)
   except Exception:pass
- if cfg.get('contact') and license_row and license_row['recipient']:
-  content+='<p><a href="mailto:'+html.escape(license_row['recipient'],quote=True)+'">Contactează proprietarul</a></p>'
+ if cfg.get('contact') and site.get('recipient'):
+  content+='<p><a href="mailto:'+html.escape(site.get('recipient',''),quote=True)+'">Contactează proprietarul</a></p>'
  if cfg.get('footer'):content+='<footer>Website găzduit privat de UMN Website Hosting</footer>'
  if cfg.get('cookie_notice'):content+='<aside>Acest website poate utiliza cookie-uri tehnice necesare funcționării.</aside>'
  if cfg.get('analytics'):content+='<small>Vizualizări: '+str(views)+'</small>'
