@@ -23,6 +23,6 @@ jobs:
       - name: Install isolated engine dependency
         run: python -m pip install --disable-pip-version-check Flask
       - name: Compile
-        run: python -m py_compile website-hosting/engine.py website-hosting/tests/test_engine.py
+        run: python -m py_compile website-hosting/engine.py website-hosting/portal.py website-hosting/tests/test_engine.py
       - name: Unit tests
         run: python -m unittest discover -s website-hosting/tests -v
