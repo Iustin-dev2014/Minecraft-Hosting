@@ -21,6 +21,8 @@ def _db():
  if "features" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'")
  if "recipient" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN recipient TEXT NOT NULL DEFAULT ''")
  c.execute("CREATE TABLE IF NOT EXISTS site_views(site_id TEXT PRIMARY KEY,views INTEGER NOT NULL DEFAULT 0)")
+ c.execute("CREATE TABLE IF NOT EXISTS site_versions(site_id TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,html TEXT NOT NULL,config TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(site_id,version))")
+ c.execute("CREATE TABLE IF NOT EXISTS site_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,site_id TEXT NOT NULL,owner TEXT NOT NULL,action TEXT NOT NULL,created INTEGER NOT NULL)")
  c.commit();return c
 def _owner():
  u=str(session.get("username") or "")
@@ -163,8 +165,13 @@ def update_site(site):
  if not lic or int(lic["expires"])<=int(time.time()):c.close();return _json_error("Licența site-ului a expirat.",402)
  allowed=set(json.loads(lic["features"] or "[]"))
  if set(cfg)-allowed:c.close();return _json_error("Configurația conține funcții care nu sunt incluse în licență.",403)
+ if cfg.get("versions"):
+  previous=c.execute("SELECT title,html,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+  next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
+  if previous:c.execute("INSERT INTO site_versions VALUES(?,?,?,?,?,?)",(site,next_version,previous["title"],previous["html"],previous["config"],int(time.time())))
  cur=c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=? AND owner=?",(title or "Site UMN",clean,json.dumps(cfg),int(time.time()),site,_owner()))
  if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"updated",int(time.time())))
  c.commit();c.close();return jsonify(ok=True,sanitized=True,enabled_features=sorted(allowed))
 @bp.post("/api/website/sites/<site>/change-product")
 def change_product(site):
