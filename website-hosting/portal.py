@@ -125,6 +125,17 @@ def _sync_remote_state():
  c.commit();c.close()
  return data
 
+def require_owner_feature(feature):
+ if not _owner():return jsonify(ok=False,error="Login required"),401
+ try:_sync_remote_state()
+ except Exception as exc:return jsonify(ok=False,error="Admin entitlement check failed: "+str(exc)),503
+ c=_db()
+ rows=c.execute("SELECT features,expires FROM licenses WHERE owner=? AND expires>? ORDER BY created DESC",(_owner(),int(time.time()))).fetchall()
+ c.close()
+ if not any(feature in json.loads(row["features"] or "[]") for row in rows):
+  return jsonify(ok=False,error="Această acțiune necesită funcția "+feature+" în licența Website Hosting."),403
+ return None
+
 def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
