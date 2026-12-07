@@ -3001,6 +3001,9 @@ jobs:
         @app.post('/api/start')
         @roles('Owner', 'Admin')
         def start():
+            _website_feature_denied = _umn_website_portal.require_owner_feature('visitor_start')
+            if _website_feature_denied:
+                return _website_feature_denied
             try:
                 ok, message = start_server()
                 return jsonify(ok=ok, message=message)
@@ -3010,12 +3013,18 @@ jobs:
         @app.post('/api/stop')
         @roles('Owner', 'Admin')
         def stop():
+            _website_feature_denied = _umn_website_portal.require_owner_feature('visitor_stop')
+            if _website_feature_denied:
+                return _website_feature_denied
             stop_server()
             return jsonify(ok=True)
 
         @app.post('/api/restart')
         @roles('Owner', 'Admin')
         def restart():
+            _website_feature_denied = _umn_website_portal.require_owner_feature('visitor_restart')
+            if _website_feature_denied:
+                return _website_feature_denied
             stop_server()
             time.sleep(2)
             ok, message = start_server()
