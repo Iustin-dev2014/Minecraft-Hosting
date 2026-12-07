@@ -25,13 +25,42 @@ def _label(v):
  x=str(v or "").strip().lower()
  if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",x) or x in RESERVED:return None
  return x
+class _SafeHTML(HTMLParser):
+ ALLOWED=set("a abbr article aside b blockquote br caption code dd div dl dt em figcaption figure h1 h2 h3 h4 hr i li main nav ol p section small span strong sub sup table tbody td th thead tr u ul".split())
+ VOID={"br","hr"}
+ DROP={"script","style","iframe","object","embed","form","input","button","svg","math"}
+ ATTRS={"class","id","title","alt","width","height","colspan","rowspan"}
+ def __init__(self):
+  super().__init__(convert_charrefs=True);self.out=[];self.skip=[]
+ def handle_starttag(self,tag,attrs):
+  if self.skip:
+   if tag in self.DROP:self.skip.append(tag)
+   return
+  if tag in self.DROP:self.skip.append(tag);return
+  if tag not in self.ALLOWED:return
+  safe=[]
+  for key,value in attrs:
+   if value is None:continue
+   if key in self.ATTRS:safe.append(f' {key}="{html.escape(value,quote=True)}"')
+   elif tag=="a" and key=="href":
+    u=urlparse(value)
+    if (value.startswith("/") and not value.startswith("//")) or (u.scheme=="https" and u.netloc):
+     safe.append(f' href="{html.escape(value,quote=True)}" rel="noopener noreferrer"')
+  self.out.append("<"+tag+"".join(safe)+">")
+ def handle_endtag(self,tag):
+  if self.skip:
+   if tag==self.skip[-1]:self.skip.pop()
+   return
+  if tag in self.ALLOWED and tag not in self.VOID:self.out.append("</"+tag+">")
+ def handle_data(self,data):
+  if not self.skip:self.out.append(html.escape(data))
 def _safe_html(s):
  s=str(s or "")
  if len(s.encode())>400000:return None
- s=re.sub(r"(?is)<(script|style|iframe|object|embed|form|svg|math)\b[^>]*>.*?</\1\s*>","",s)
- s=re.sub(r"(?is)\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)","",s)
- s=re.sub(r"(?is)\s+(href|src)\s*=\s*([\"'])\s*javascript:.*?\2","",s)
- return s
+ parser=_SafeHTML()
+ try:parser.feed(s);parser.close()
+ except Exception:return None
+ return "".join(parser.out)
 def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
