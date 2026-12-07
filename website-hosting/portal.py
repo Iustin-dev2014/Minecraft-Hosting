@@ -326,6 +326,17 @@ def _serve_private_tenant_website():
   return Response("Website registry temporarily unavailable",status=503,mimetype="text/plain")
  cfg=site.get("config") if isinstance(site.get("config"),dict) else {}
  site_id=str(site.get("site_id") or "")
+ if "visibility" in cfg and cfg.get("visibility") is False:
+  return Response("Website is not publicly visible",status=404,mimetype="text/plain")
+ if cfg.get("origin_lock"):
+  try:
+   client_ip=ipaddress.ip_address(str(request.remote_addr or ""))
+   if client_ip.version!=4 or client_ip not in ipaddress.ip_network("100.64.0.0/10"):
+    return Response("Origin access denied",status=403,mimetype="text/plain")
+  except ValueError:
+   return Response("Origin access denied",status=403,mimetype="text/plain")
+ if cfg.get("redirects") and request.path=="/index.html":
+  return redirect("/",code=301)
  c=_db()
  if cfg.get("rate_limit") or cfg.get("ddos"):
   key=(host,str(request.remote_addr or "unknown"));now=int(time.time())
