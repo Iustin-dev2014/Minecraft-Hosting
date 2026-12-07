@@ -19,6 +19,8 @@ def _db():
  columns=[x[1] for x in c.execute("PRAGMA table_info(licenses)").fetchall()]
  if "license_id" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
  if "features" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'")
+ if "recipient" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN recipient TEXT NOT NULL DEFAULT '')
+ c.execute("CREATE TABLE IF NOT EXISTS site_views(site_id TEXT PRIMARY KEY,views INTEGER NOT NULL DEFAULT 0)")
  c.commit();return c
 def _owner():
  u=str(session.get("username") or "")
@@ -118,8 +120,8 @@ def redeem():
  try:claims=_admin_request("redeem",{"license":raw})
  except Exception as exc:return _json_error(str(exc),402)
  digest=hashlib.sha256(raw.encode()).hexdigest();c=_db()
- c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features) VALUES(?,?,?,?,1,?,?,?)",
-           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[]))))
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient) VALUES(?,?,?,?,1,?,?,?,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[])),claims.get("recipient","")))
  c.commit();c.close()
  return jsonify(ok=True,expires=claims["expires"],kind=claims["kind"],features=claims.get("features",[]),max_sites=claims.get("max_sites",1))
 @bp.post("/api/website/sites")
