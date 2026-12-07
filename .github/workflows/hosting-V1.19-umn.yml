@@ -3806,9 +3806,23 @@ jobs:
             if not key_path.is_file():
                 raise RuntimeError('The local HTTPS private key is unavailable.')
             private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+            host_response = requests.get(
+                f'http://{admin_ip}:8787/api/v1/websites/{instance_id}/hostnames',
+                timeout=20
+            )
+            try:
+                host_data = host_response.json()
+            except Exception as exc:
+                raise RuntimeError('Admin website hostname API returned invalid JSON.') from exc
+            if host_response.status_code >= 400 or host_data.get('ok') is not True:
+                raise RuntimeError(str(host_data.get('error') or 'Admin could not verify website TLS names.'))
+            san_names = sorted(set([dns_name] + [
+                str(name).strip().lower() for name in host_data.get('hostnames', [])
+                if isinstance(name, str) and name.strip().lower().endswith('.umn.internal')
+            ]))
             csr = (x509.CertificateSigningRequestBuilder()
                    .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, dns_name)]))
-                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(dns_name)]), critical=False)
+                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in san_names]), critical=False)
                    .sign(private_key, hashes.SHA256()))
             response = requests.post(
                 f'http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue',
