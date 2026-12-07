@@ -19,7 +19,7 @@ def _db():
  columns=[x[1] for x in c.execute("PRAGMA table_info(licenses)").fetchall()]
  if "license_id" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
  if "features" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'")
- if "recipient" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN recipient TEXT NOT NULL DEFAULT '')
+ if "recipient" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN recipient TEXT NOT NULL DEFAULT ''")
  c.execute("CREATE TABLE IF NOT EXISTS site_views(site_id TEXT PRIMARY KEY,views INTEGER NOT NULL DEFAULT 0)")
  c.commit();return c
 def _owner():
