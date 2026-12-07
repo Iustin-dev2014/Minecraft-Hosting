@@ -231,7 +231,7 @@ def change_product(site):
  if not _owner():return _json_error("Login required",401)
  d=request.get_json(silent=True) or {};raw=re.sub(r"\\D","",str(d.get("license","")))
  if len(raw)!=25:return _json_error("Licența trebuie să conțină exact 25 de cifre.")
- c=_db();row=c.execute("SELECT id FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ c=_db();row=c.execute("SELECT id,config FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
  if not row:c.close();return _json_error("Site inexistent.",404)
  try:
   claims=_admin_request("redeem",{"license":raw})
@@ -241,8 +241,11 @@ def change_product(site):
  digest=hashlib.sha256(raw.encode()).hexdigest()
  c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient) VALUES(?,?,?,?,1,?,?,?,?)",
            (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[])),claims.get("recipient","")))
- c.execute("UPDATE sites SET license_hash=?,expires=?,updated=? WHERE id=? AND owner=?",
-           (digest,int(claims["expires"]),int(time.time()),site,_owner()))
+ allowed=set(claims.get("features",[]))
+ site_config=json.loads(row["config"] or "{}")
+ site_config={k:v for k,v in site_config.items() if k in allowed}
+ c.execute("UPDATE sites SET license_hash=?,expires=?,config=?,updated=? WHERE id=? AND owner=?",
+           (digest,int(claims["expires"]),json.dumps(site_config),int(time.time()),site,_owner()))
  c.commit();c.close()
  return jsonify(ok=True,kind=claims["kind"],expires=claims["expires"],features=claims.get("features",[]))
 
