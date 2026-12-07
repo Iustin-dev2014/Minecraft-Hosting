@@ -3237,7 +3237,7 @@ jobs:
         function owner2faProxyUrl(rawUrl){
           const u=new URL(rawUrl);
           if(u.origin!=='https://auth.api.umn.internal:8443')throw new Error('Linkul 2FA nu provine de la UMN Auth.');
-          const m=u.pathname.match(/^\\/account\\/2fa\\/(configure|login|disable)\\/([A-Za-z0-9_-]{40,60})$/);
+          const m=u.pathname.match(/^\\/account\\/2fa\\/(?:activate(?:\\/passkey)?|configure|login|disable)\\/([A-Za-z0-9_-]{40,60})$/);
           if(!m)throw new Error('Linkul temporar 2FA are un format neașteptat.');
           return u.href;
         }
@@ -3261,7 +3261,8 @@ jobs:
         window.addEventListener(\'message\',async event=>{
           if(event.origin!=='https://auth.api.umn.internal:8443'||event.source!==owner2faPopup||!event.data)return;
           try{
-            if(event.data.type===\'umn-hosting-2fa-login\'){
+            if(event.data.type===\'umn-hosting-passkey-enrolled\'){owner2faPopup=null;document.getElementById(\'owner2faMethodPassword\').value=\'\';await loadOwner2FAStatus();document.getElementById(\'owner2faMessage\').textContent=\'Passkey înregistrată pe UMN Auth!\';}
+            else if(event.data.type===\'umn-hosting-2fa-login\'){
               const d=await readApi(await fetch(\'/api/login/2fa/complete\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},body:JSON.stringify({assertion:event.data.assertion})}));
               owner2faPopup=null;csrf=d.csrf;currentRole=d.role||\'Owner\';enterApp();
               document.getElementById(\'loginmsg\').textContent=\'\';
@@ -3303,13 +3304,18 @@ jobs:
         function owner2faDecode(value){const raw=atob(value.replaceAll(\'-\',\'+\').replaceAll(\'_\',\'/\')+\'=\'.repeat((4-value.length%4)%4));return Uint8Array.from(raw,ch=>ch.charCodeAt(0));}
         function owner2faEncode(buffer){return btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll(\'+\',\'-\').replaceAll(\'/\',\'_\').replace(/=+$/,\'\');}
         async function registerOwnerPasskey(){
-          try{if(!window.PublicKeyCredential||!navigator.credentials)throw new Error(\'Acest browser nu acceptă Passkeys/WebAuthn.\');
-            const d=await call(\'/api/2fa/passkey/options\',{password:owner2faMethodPassword()});const p=d.options;p.challenge=owner2faDecode(p.challenge);p.user.id=owner2faDecode(p.user.id);
-            if(p.excludeCredentials)p.excludeCredentials=p.excludeCredentials.map(x=>({...x,id:owner2faDecode(x.id)}));
-            const credential=await navigator.credentials.create({publicKey:p});const r=credential.response;
-            const serialized={id:credential.id,rawId:owner2faEncode(credential.rawId),type:credential.type,response:{clientDataJSON:owner2faEncode(r.clientDataJSON),attestationObject:owner2faEncode(r.attestationObject),transports:r.getTransports?r.getTransports():[]},clientExtensionResults:credential.getClientExtensionResults()};
-            await call(\'/api/2fa/passkey/verify\',{credential:serialized,name:\'Passkey\'});document.getElementById(\'owner2faMethodPassword\').value=\'\';await loadOwner2FAStatus();document.getElementById(\'owner2faMessage\').textContent=\'Passkey înregistrată cu succes! 🎉\';
-          }catch(e){document.getElementById(\'owner2faMessage\').textContent=e.message||\'Înregistrarea Passkey a eșuat.\';}
+          let popup=null;
+          try{
+            if(!window.PublicKeyCredential||!navigator.credentials)throw new Error('Acest browser nu acceptă Passkeys/WebAuthn.');
+            popup=window.open('about:blank','umn-auth-passkey-enroll','popup,width=560,height=760');
+            if(!popup)throw new Error('Permite ferestrele pop-up pentru a înregistra Passkey.');
+            const d=await call('/api/2fa/passkey/options',{password:owner2faMethodPassword()});
+            if(!d.url)throw new Error('UMN Auth nu a returnat linkul securizat.');
+            owner2faPopup=popup;popup.location=owner2faProxyUrl(d.url);
+          }catch(e){
+            if(popup&&!popup.closed)popup.close();
+            document.getElementById('owner2faMessage').textContent=e.message||'Înregistrarea Passkey a eșuat.';
+          }
         }
         async function deleteOwnerPasskey(id){try{await call(\'/api/2fa/passkey/delete\',{password:owner2faMethodPassword(),credential_id:id});document.getElementById(\'owner2faMethodPassword\').value=\'\';await loadOwner2FAStatus();document.getElementById(\'owner2faMessage\').textContent=\'Passkey eliminată.\';}catch(e){document.getElementById(\'owner2faMessage\').textContent=e.message;}}
         async function openOwner2FADisable(){
