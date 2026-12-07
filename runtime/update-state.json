@@ -1,15 +1,10 @@
 {
-  "description": "Rebuilt from the authoritative Minecraft Hosting workflow app.py; includes a real supervised Flask startup on 127.0.0.1:8080.",
-  "installed_app_sha256": "e8eae4effa226e3c4409e2d26d4c4e11c4e1503cd34ae4d9f60fe1f1056873bb",
   "installed_version": "beta_v2.2",
-  "message": "Signed release beta_v2.2 is already the exact app.py running in this workflow.",
+  "message": "Latest signed release beta_v2.2 is not newer than the built-in beta_v2.2; built-in app is active.",
   "package_verified": false,
   "percent": 100,
-  "phase": 3,
+  "phase": 0,
   "phase_percent": 100,
-  "sha256": "12cf980ed4254b7efea83207038c48631c472a016e55253b50896fc2bc97e141",
   "stage": "installed",
-  "target_app_sha256": "e8eae4effa226e3c4409e2d26d4c4e11c4e1503cd34ae4d9f60fe1f1056873bb",
-  "title": "UMN V-2.2 production dashboard repair",
   "version": "beta_v2.2"
 }
