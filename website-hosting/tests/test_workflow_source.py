@@ -1,0 +1,18 @@
+import re
+import textwrap
+import unittest
+from pathlib import Path
+
+
+class HostingWorkflowSourceTests(unittest.TestCase):
+    def test_generated_flask_application_python_compiles(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        match = re.search(r"(?ms)^[ \t]*cat > app\\.py <<'PY'[ \t]*\n(.*?)^[ \t]*PY[ \t]*$", workflow)
+        self.assertIsNotNone(match, "Could not locate the generated Hosting Flask application.")
+        source = textwrap.dedent(match.group(1))
+        compile(source, "generated_app.py", "exec")
+
+
+if __name__ == "__main__":
+    unittest.main()
