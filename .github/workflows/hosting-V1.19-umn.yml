@@ -3339,7 +3339,7 @@ jobs:
         }
         function enterApp(){
           document.getElementById(\'login\').classList.add(\'hidden\');document.getElementById(\'app\').classList.remove(\'hidden\');
-          const owner=currentRole===\'Owner\';document.getElementById(\'navDomain\').classList.toggle(\'hidden\',!owner);document.getElementById(\'navDashboardUrl\').classList.toggle(\'hidden\',!owner);document.getElementById(\'navMail\').classList.toggle(\'hidden\',!owner);document.getElementById("navCertificate").classList.toggle("hidden",!owner);document.getElementById("navUpdates").classList.toggle("hidden",!owner);document.getElementById("ownerPasswordCard").classList.toggle("hidden",!owner);document.getElementById("owner2faCard").classList.toggle("hidden",!owner);if(owner)loadOwner2FAStatus();
+          const owner=currentRole===\'Owner\';document.getElementById(\'navDomain\').classList.toggle(\'hidden\',!owner);document.getElementById(\'navDashboardUrl\').classList.toggle(\'hidden\',!owner);document.getElementById(\'navMail\').classList.toggle(\'hidden\',!owner);document.getElementById("navWebsite").classList.toggle("hidden",!owner);document.getElementById("navCertificate").classList.toggle("hidden",!owner);document.getElementById("navUpdates").classList.toggle("hidden",!owner);document.getElementById("ownerPasswordCard").classList.toggle("hidden",!owner);document.getElementById("owner2faCard").classList.toggle("hidden",!owner);if(owner)loadOwner2FAStatus();
           refreshDashboard();refreshConsole();loadMinecraftVersions();
           if(dashboardTimer)clearInterval(dashboardTimer);dashboardTimer=setInterval(refreshDashboard,2500);
           if(consoleTimer)clearInterval(consoleTimer);consoleTimer=setInterval(refreshConsole,4500);
