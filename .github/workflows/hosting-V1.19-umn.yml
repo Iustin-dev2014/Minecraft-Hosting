@@ -2801,6 +2801,34 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)[:240]),502
 
+        @app.post('/api/owner/password/verify')
+        @roles('Owner')
+        def owner_password_verify():
+            data=request.get_json(silent=True) or {}
+            password=str(data.get('password',''))
+            if not password or len(password)>256:
+                return jsonify(error='Re-enter your current Minecraft Hosting Owner password.'),400
+            admin_ip=str(os.environ.get('UMN_ADMIN_TAILSCALE_IP','')).strip()
+            instance_id=str(os.environ.get('UMN_INSTANCE_ID','')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})',admin_ip):
+                return jsonify(error='Private Admin Tailscale address is unavailable.'),502
+            try:
+                response=requests.post(
+                    f'http://{admin_ip}:8787/api/v1/credentials/{instance_id}/verify',
+                    json={'password':password}, timeout=30
+                )
+                result=response.json()
+            except Exception:
+                return jsonify(error='Admin Owner password verification is unavailable.'),502
+            if response.status_code>=400:
+                return jsonify(error=str(result.get('error','Owner password verification failed.'))),response.status_code
+            if result.get('instance_id')!=instance_id or result.get('verified') is not True:
+                return jsonify(error='Admin Owner password verification response failed identity verification.'),409
+            reply=jsonify(ok=True,verified=True)
+            reply.headers['Cache-Control']='no-store, no-cache, must-revalidate'
+            reply.headers['Pragma']='no-cache'
+            return reply
+
         @app.post('/api/umn/mail')
         @roles('Owner')
         def owner_mail_create():
