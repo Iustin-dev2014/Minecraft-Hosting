@@ -3,7 +3,7 @@ import hashlib, html, json, os, re, requests, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlparse
-from flask import Blueprint, request, jsonify, session, render_template_string
+from flask import Blueprint, Response, request, jsonify, session, render_template_string
 
 SIMPLE = {
 "custom_title":"Titlu personalizat","custom_description":"Descriere SEO","theme":"Temă vizuală","navigation":"Meniu de navigare","favicon":"Favicon","contact":"Secțiune contact","images":"Imagini","links":"Linkuri externe","minecraft_status":"Stare server Minecraft publică","minecraft_version":"Versiune Minecraft publică","minecraft_players":"Număr jucători public","maintenance":"Pagină mentenanță","custom_404":"Pagină 404","analytics":"Statistici agregate","language":"Limbă","social":"Previzualizare social media","downloads":"Linkuri de descărcare","footer":"Subsol personalizat","cookie_notice":"Notificare cookie","csp":"Politică CSP strictă","compression":"Compresie","cache":"Cache","visibility":"Vizibilitate publică","redirects":"Redirecționări"}
@@ -159,6 +159,28 @@ def delete(site):
  try:_admin_request("sites/"+site,{},method="DELETE")
  except Exception as exc:c.close();return _json_error(str(exc),503)
  c.execute("DELETE FROM sites WHERE id=? AND owner=?",(site,_owner()));c.commit();c.close();return jsonify(ok=True,deleted=True)
+
+@bp.before_app_request
+def _serve_private_tenant_website():
+ host=str(request.host or "").split(":",1)[0].strip().lower()
+ if not host.endswith(".umn.internal") or host.count(".")!=2:
+  return None
+ label=host[:-len(".umn.internal")]
+ if _label(label) is None:
+  return None
+ c=_db()
+ site=c.execute("SELECT title,html,config FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
+ c.close()
+ if not site:
+  return None
+ response=Response(site["html"],mimetype="text/html; charset=utf-8")
+ response.headers["X-UMN-Website-Classification"]="umn-user-website"
+ response.headers["X-Content-Type-Options"]="nosniff"
+ response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+ response.headers["Content-Security-Policy"]="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ response.headers["Cache-Control"]="private, no-store"
+ return response
+
 
 @bp.get("/website")
 def website_page():
