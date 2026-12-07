@@ -87,11 +87,20 @@ def _admin_request(action, payload=None, method="POST"):
   if address.version!=4 or address not in ipaddress.ip_network("100.64.0.0/10"):raise ValueError()
  except ValueError:
   raise RuntimeError("Adresa privată Tailscale a Admin nu este disponibilă.")
- base=os.environ.get("UMN_ADMIN_API_BASE","http://"+admin_ip+":8787").rstrip("/")
+ base=os.environ.get("UMN_ADMIN_API_BASE","https://api.umn.internal:8443").rstrip("/")
  ca=os.environ.get("UMN_ROOT_CA_CERT","")
- verify=ca if base.startswith("https://") and ca and Path(ca).is_file() else (True if base.startswith("https://") else True)
+ verify=ca if base.startswith("https://") and ca and Path(ca).is_file() else True
  url=base+"/api/v2/"+instance_id+"/api/website/"+action
- response=requests.request(method,url,json=payload or {},headers={"Accept":"application/json"},timeout=10,verify=verify)
+ try:
+  response=requests.request(method,url,json=payload or {},headers={"Accept":"application/json"},timeout=10,verify=verify)
+ except requests.RequestException as primary_exc:
+  # Keep a private Tailscale fallback if the api.umn.internal HTTPS listener is temporarily unavailable.
+  fallback="http://"+admin_ip+":8787/api/v2/"+instance_id+"/api/website/"+action
+  try:
+   response=requests.request(method,fallback,json=payload or {},headers={"Accept":"application/json"},timeout=10,verify=True)
+   url=fallback
+  except requests.RequestException as fallback_exc:
+   raise RuntimeError("API v2 indisponibil pe "+url+" ("+type(primary_exc).__name__+": "+str(primary_exc)+") și pe fallback-ul privat "+fallback+" ("+type(fallback_exc).__name__+": "+str(fallback_exc)+").") from fallback_exc
  try:
   data=response.json()
  except Exception as exc:
