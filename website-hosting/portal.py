@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, Response, request, jsonify, session, render_template_string
 
 SIMPLE = {
-"custom_title":"Titlu personalizat","custom_description":"Descriere SEO","theme":"Temă vizuală","navigation":"Meniu de navigare","favicon":"Favicon","contact":"Secțiune contact","images":"Imagini","links":"Linkuri externe","minecraft_status":"Stare server Minecraft publică","minecraft_version":"Versiune Minecraft publică","minecraft_players":"Număr jucători public","maintenance":"Pagină mentenanță","custom_404":"Pagină 404","analytics":"Statistici agregate","language":"Limbă","social":"Previzualizare social media","downloads":"Linkuri de descărcare","footer":"Subsol personalizat","cookie_notice":"Notificare cookie","csp":"Politică CSP strictă","compression":"Compresie","cache":"Cache","visibility":"Vizibilitate publică","redirects":"Redirecționări"}
+"custom_title":"Titlu personalizat","custom_description":"Descriere SEO","seo":"Robots și metadate SEO","theme":"Temă vizuală","navigation":"Meniu de navigare","favicon":"Favicon","contact":"Secțiune contact","images":"Imagini","links":"Linkuri externe","minecraft_status":"Stare server Minecraft publică","minecraft_version":"Versiune Minecraft publică","minecraft_players":"Număr jucători public","maintenance":"Pagină mentenanță","custom_404":"Pagină 404","analytics":"Statistici agregate","language":"Limbă","social":"Previzualizare social media","downloads":"Linkuri de descărcare","footer":"Subsol personalizat","cookie_notice":"Notificare cookie","csp":"Politică CSP strictă","compression":"Compresie","cache":"Cache","visibility":"Vizibilitate publică","redirects":"Redirecționări"}
 ADVANCED = {
 "visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","start_queue":"Coadă solicitări pornire","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate","ip_rules":"Reguli IP","rate_limit":"Limitare trafic","ddos":"Integrare protecție DDoS","tls_policy":"Politică TLS","redirect_rules":"Reguli redirecționare","quotas":"Limite resurse","scheduled":"Publicare programată","versions":"Istoric versiuni","forms":"Formulare","webhooks":"Webhook-uri semnate","backups":"Backup și restaurare","audit":"Export audit","errors":"Pagini eroare","logs":"Jurnale acces","origin_lock":"Blocare origin","security":"Antete securitate"}
 RESERVED={"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","licenses","assets","static","cdn","vpn","tailscale"}
@@ -15,9 +15,10 @@ def _db():
  p=Path("server-data/website-hosting");p.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(p/"websites.sqlite3",timeout=10);c.row_factory=sqlite3.Row
  c.execute("""CREATE TABLE IF NOT EXISTS sites(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL UNIQUE,title TEXT NOT NULL,html TEXT NOT NULL,config TEXT NOT NULL,status TEXT NOT NULL,license_hash TEXT NOT NULL,expires INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL)""")
- c.execute("""CREATE TABLE IF NOT EXISTS licenses(hash TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,license_id TEXT NOT NULL DEFAULT '')""")
- if "license_id" not in [x[1] for x in c.execute("PRAGMA table_info(licenses)").fetchall()]:
-  c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
+ c.execute("""CREATE TABLE IF NOT EXISTS licenses(hash TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,license_id TEXT NOT NULL DEFAULT '',features TEXT NOT NULL DEFAULT '[]')""")
+ columns=[x[1] for x in c.execute("PRAGMA table_info(licenses)").fetchall()]
+ if "license_id" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN license_id TEXT NOT NULL DEFAULT ''")
+ if "features" not in columns:c.execute("ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'")
  c.commit();return c
 def _owner():
  u=str(session.get("username") or "")
@@ -114,8 +115,8 @@ def redeem():
  try:claims=_admin_request("redeem",{"license":raw})
  except Exception as exc:return _json_error(str(exc),402)
  digest=hashlib.sha256(raw.encode()).hexdigest();c=_db()
- c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id) VALUES(?,?,?,?,1,?,?)",
-           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"]))
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features) VALUES(?,?,?,?,1,?,?,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[]))))
  c.commit();c.close()
  return jsonify(ok=True,expires=claims["expires"],kind=claims["kind"],features=claims.get("features",[]),max_sites=claims.get("max_sites",1))
 @bp.post("/api/website/sites")
@@ -151,9 +152,15 @@ def update_site(site):
  if clean is None:return _json_error("Pagina depășește limita de 400 KB.")
  title=str(d.get("title",""))[:120];cfg=d.get("config",{})
  if not isinstance(cfg,dict) or set(cfg)-set(SIMPLE)-set(ADVANCED):return _json_error("Configurație invalidă.")
- c=_db();cur=c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=? AND owner=?",(title or "Site UMN",clean,json.dumps(cfg),int(time.time()),site,_owner()))
+ c=_db();site_row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not site_row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features,expires FROM licenses WHERE hash=? AND owner=?",(site_row["license_hash"],_owner())).fetchone()
+ if not lic or int(lic["expires"])<=int(time.time()):c.close();return _json_error("Licența site-ului a expirat.",402)
+ allowed=set(json.loads(lic["features"] or "[]"))
+ if set(cfg)-allowed:c.close();return _json_error("Configurația conține funcții care nu sunt incluse în licență.",403)
+ cur=c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=? AND owner=?",(title or "Site UMN",clean,json.dumps(cfg),int(time.time()),site,_owner()))
  if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
- c.commit();c.close();return jsonify(ok=True,sanitized=True)
+ c.commit();c.close();return jsonify(ok=True,sanitized=True,enabled_features=sorted(allowed))
 @bp.post("/api/website/sites/<site>/publish")
 def publish(site):
  if not _owner():return _json_error("Login required",401)
