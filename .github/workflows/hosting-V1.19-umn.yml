@@ -3766,6 +3766,28 @@ jobs:
         TLS_SERVER = None
         TLS_SERVER_LOCK = threading.RLock()
         TLS_IP = None
+        WEBSITE_TLS_SERVER = None
+
+        def reload_website_tls_server():
+            global WEBSITE_TLS_SERVER
+            from werkzeug.serving import make_server
+            previous = WEBSITE_TLS_SERVER
+            WEBSITE_TLS_SERVER = None
+            if previous is not None:
+                try:
+                    previous.shutdown()
+                finally:
+                    previous.server_close()
+            if not TLS_IP:
+                raise RuntimeError('Tailscale HTTPS bind address is unavailable for tenant websites.')
+            server = make_server(
+                TLS_IP, 443, app, threaded=True,
+                ssl_context=(str(RUNTIME / 'umn-server.crt'), str(RUNTIME / 'umn-server.key'))
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True, name='umn-tenant-websites-https')
+            WEBSITE_TLS_SERVER = server
+            thread.start()
+            return True
 
         def reload_tls_server():
             global TLS_SERVER
@@ -3840,7 +3862,7 @@ jobs:
             leaf = x509.load_pem_x509_certificate(leaf_pem)
             root = x509.load_pem_x509_certificate(root_pem)
             sans = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
-            if (leaf.issuer != root.subject or sans != [dns_name]
+            if (leaf.issuer != root.subject or sans != san_names
                     or leaf.public_key().public_numbers() != private_key.public_key().public_numbers()):
                 raise RuntimeError('The renewed HTTPS certificate failed issuer, SAN or private-key verification.')
             for name, data, mode in (
@@ -3855,6 +3877,7 @@ jobs:
                 os.chmod(temporary, mode)
                 temporary.replace(target)
             reload_tls_server()
+            reload_website_tls_server()
             app.logger.info('Live UMN HTTPS certificate refreshed for %s (SHA-256 %s).',
                             dns_name, hashlib.sha256(leaf_pem).hexdigest())
             return True
@@ -3869,6 +3892,9 @@ jobs:
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             reload_tls_server()
+            python_binary = str(Path(sys.executable).resolve())
+            subprocess.run(['sudo', 'setcap', 'cap_net_bind_service=+ep', python_binary], check=True)
+            reload_website_tls_server()
             dashboard_fqdn = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
             print(f'UMN HTTPS dashboard listening on https://{dashboard_fqdn}:8443', flush=True)
             app.run(host='127.0.0.1', port=8080, threaded=True)
