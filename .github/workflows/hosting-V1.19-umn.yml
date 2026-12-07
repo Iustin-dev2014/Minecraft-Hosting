@@ -3933,8 +3933,6 @@ jobs:
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             reload_tls_server()
-            python_binary = str(Path(sys.executable).resolve())
-            subprocess.run(['sudo', 'setcap', 'cap_net_bind_service=+ep', python_binary], check=True)
             reload_website_tls_server()
             dashboard_fqdn = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
             print(f'UMN HTTPS dashboard listening on https://{dashboard_fqdn}:8443', flush=True)
