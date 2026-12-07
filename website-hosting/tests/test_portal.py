@@ -76,7 +76,8 @@ class WebsitePortalTests(unittest.TestCase):
 
     def test_trial_catalog_has_25_simple_features_and_disables_advanced(self):
         self.login()
-        response = self.client.get("/api/website/catalog")
+        with patch.object(portal, "_sync_remote_state", return_value={"licenses": [], "sites": []}):
+            response = self.client.get("/api/website/catalog")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertEqual(len(data["simple"]), 25)
