@@ -2,6 +2,7 @@
 import hashlib, html, ipaddress, json, os, re, requests, secrets, sqlite3, time
 from pathlib import Path
 from html.parser import HTMLParser
+import threading
 from urllib.parse import urlparse
 from flask import Blueprint, Response, request, jsonify, session, render_template_string
 
@@ -11,6 +12,8 @@ ADVANCED = {
 "visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","start_queue":"Coadă solicitări pornire","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate","ip_rules":"Reguli IP","rate_limit":"Limitare trafic","ddos":"Integrare protecție DDoS","tls_policy":"Politică TLS","redirect_rules":"Reguli redirecționare","quotas":"Limite resurse","scheduled":"Publicare programată","versions":"Istoric versiuni","forms":"Formulare","webhooks":"Webhook-uri semnate","backups":"Backup și restaurare","audit":"Export audit","errors":"Pagini eroare","logs":"Jurnale acces","origin_lock":"Blocare origin","security":"Antete securitate"}
 RESERVED={"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","licenses","assets","static","cdn","vpn","tailscale"}
 bp=Blueprint("umn_website_portal",__name__)
+_RATE_LOCK=threading.RLock()
+_RATE_BUCKETS={}
 def _db():
  p=Path("server-data/website-hosting");p.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(p/"websites.sqlite3",timeout=10);c.row_factory=sqlite3.Row
@@ -272,6 +275,14 @@ def _serve_private_tenant_website():
  site=c.execute("SELECT id,title,html,config,license_hash FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
  if not site:c.close();return None
  cfg=json.loads(site['config'] or '{}')
+ if cfg.get("rate_limit") or cfg.get("ddos"):
+  key=(host,str(request.remote_addr or "unknown"));now=int(time.time())
+  with _RATE_LOCK:
+   recent=[x for x in _RATE_BUCKETS.get(key,[]) if now-x<60]
+   if len(recent)>=120:
+    c.close()
+    return Response("Too many requests",status=429,mimetype="text/plain")
+   recent.append(now);_RATE_BUCKETS[key]=recent
  c.execute("INSERT INTO site_views(site_id,views) VALUES(?,1) ON CONFLICT(site_id) DO UPDATE SET views=views+1",(site['id'],))
  views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site['id'],)).fetchone()['views']
  license_row=c.execute("SELECT recipient FROM licenses WHERE hash=?",(site['license_hash'],)).fetchone()
@@ -309,6 +320,8 @@ def _serve_private_tenant_website():
  response.headers['X-Content-Type-Options']='nosniff'
  response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
  response.headers['Content-Security-Policy']="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
+ if cfg.get('headers') or cfg.get('security'):response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
  response.headers['Cache-Control']='public, max-age=60' if cfg.get('cache') else 'private, no-store'
  return response
 
