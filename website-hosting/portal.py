@@ -144,7 +144,7 @@ def create_site():
  except Exception as exc:
   c.close();return _json_error(str(exc),503)
  site=reserved["site_id"];now=int(time.time())
- try:c.execute("INSERT INTO sites VALUES(?,?,?,?,?,?,?,?,?,?,?)",(site,_owner(),label,label,"<main><h1>Bun venit pe site-ul meu!</h1><p>Editează această pagină din UMN Website Hosting.</p></main>","{}", "draft",lic["hash"],lic["expires"],now,now));c.commit()
+ try:c.execute("INSERT INTO sites VALUES(?,?,?,?,?,?,?,?,?,?,?)",(site,_owner(),label,label,"<main><h1>Bun venit pe site-ul meu!</h1><p>Editează această pagină din UMN Website Hosting.</p></main>","{}", "draft",lic["hash"],lic["expires"],now,now));c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"created",now));c.commit()
  except sqlite3.IntegrityError:
   c.close()
   try:_admin_request("sites/"+site,{},method="DELETE")
@@ -253,6 +253,7 @@ def change_product(site):
  site_config={k:v for k,v in site_config.items() if k in allowed}
  c.execute("UPDATE sites SET license_hash=?,expires=?,config=?,updated=? WHERE id=? AND owner=?",
            (digest,int(claims["expires"]),json.dumps(site_config),int(time.time()),site,_owner()))
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"changed-product",int(time.time())))
  c.commit();c.close()
  return jsonify(ok=True,kind=claims["kind"],expires=claims["expires"],features=claims.get("features",[]))
 
@@ -265,6 +266,7 @@ def publish(site):
  try:_admin_request("sites/"+site+"/publish",{},method="POST")
  except Exception as exc:c.close();return _json_error(str(exc),503)
  c.execute("UPDATE sites SET status='published',updated=? WHERE id=? AND owner=?",(int(time.time()),site,_owner()))
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"published",int(time.time())))
  c.commit();c.close();return jsonify(ok=True,status="published",hostname=row["label"]+".umn.internal",classification="umn-user-website")
 @bp.delete("/api/website/sites/<site>")
 def delete(site):
@@ -273,6 +275,7 @@ def delete(site):
  if not row:c.close();return _json_error("Site inexistent.",404)
  try:_admin_request("sites/"+site,{},method="DELETE")
  except Exception as exc:c.close();return _json_error(str(exc),503)
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"deleted",int(time.time())))
  c.execute("DELETE FROM sites WHERE id=? AND owner=?",(site,_owner()));c.commit();c.close();return jsonify(ok=True,deleted=True)
 
 @bp.before_app_request
