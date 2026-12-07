@@ -51,7 +51,7 @@ class WebsitePortalTests(unittest.TestCase):
             issued = self.client.post("/api/website/trial", json={})
             self.assertEqual(issued.status_code, 201)
             key = issued.get_json()["license"]
-            first = self.client.post("/api/website/redeem", json={"license": key})
+            first = self.client.post("/api/website/redeem", json={"license": key[:5] + "-" + key[5:10] + "-" + key[10:15] + "-" + key[15:20] + "-" + key[20:]})
             second = self.client.post("/api/website/redeem", json={"license": key})
             self.assertEqual(first.status_code, 200)
             self.assertEqual(second.status_code, 402)
@@ -67,6 +67,23 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertNotIn("onclick", cleaned.lower())
         self.assertNotIn("javascript:", cleaned.lower())
         self.assertIn('href="https://example.com"', cleaned)
+
+    def test_html_images_survive_safe_allowlist(self):
+        cleaned = portal._safe_html('<img src="https://example.com/image.jpg" alt="Example">')
+        self.assertIn('<img', cleaned)
+        self.assertIn('src="https://example.com/image.jpg"', cleaned)
+        self.assertIn('alt="Example"', cleaned)
+
+    def test_trial_catalog_has_25_simple_features_and_disables_advanced(self):
+        self.login()
+        response = self.client.get("/api/website/catalog")
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(len(data["simple"]), 25)
+        self.assertEqual(len(data["advanced"]), 25)
+        self.assertEqual(len(data["trial_features"]), 25)
+        self.assertTrue(set(data["trial_features"]).issubset(set(data["simple"])))
+        self.assertFalse(set(data["trial_features"]) & set(data["advanced"]))
 
     def test_html_size_limit(self):
         self.assertIsNone(portal._safe_html("x" * 400001))
