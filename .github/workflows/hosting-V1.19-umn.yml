@@ -3882,6 +3882,17 @@ jobs:
                             dns_name, hashlib.sha256(leaf_pem).hexdigest())
             return True
 
+        @app.post('/api/website/certificates/refresh')
+        @roles('Owner')
+        def website_refresh_tls_certificate():
+            dns_name = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
+            try:
+                refresh_dashboard_certificate(dns_name)
+                return jsonify(ok=True, message='UMN Root CA certificate renewed for published website hostnames.')
+            except Exception as exc:
+                app.logger.exception('Tenant website HTTPS certificate refresh failed.')
+                return jsonify(ok=False, error=str(exc)[:240]), 503
+
         if __name__ == '__main__':
             from werkzeug.serving import make_server
             TLS_IP = subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
