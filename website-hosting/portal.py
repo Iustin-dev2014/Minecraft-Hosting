@@ -10,7 +10,7 @@ ADVANCED = {
 RESERVED={"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","licenses","assets","static","cdn","vpn","tailscale"}
 bp=Blueprint("umn_website_portal",__name__)
 def _db():
- p=Path("server-data/website-hosting");p.mkdir(parents=True,exist_ok=True)
+ p=Path("runtime/website-hosting");p.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(p/"websites.sqlite3",timeout=10);c.row_factory=sqlite3.Row
  c.execute("""CREATE TABLE IF NOT EXISTS sites(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL UNIQUE,title TEXT NOT NULL,html TEXT NOT NULL,config TEXT NOT NULL,status TEXT NOT NULL,license_hash TEXT NOT NULL,expires INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL)""")
  c.execute("""CREATE TABLE IF NOT EXISTS licenses(hash TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL)""")
