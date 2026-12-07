@@ -179,6 +179,8 @@ def change_product(site):
  except Exception as exc:
   c.close();return _json_error(str(exc),402)
  digest=hashlib.sha256(raw.encode()).hexdigest()
+ c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient) VALUES(?,?,?,?,1,?,?,?,?)",
+           (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[])),claims.get("recipient","")))
  c.execute("UPDATE sites SET license_hash=?,expires=?,updated=? WHERE id=? AND owner=?",
            (digest,int(claims["expires"]),int(time.time()),site,_owner()))
  c.commit();c.close()
