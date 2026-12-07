@@ -2801,6 +2801,34 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)[:240]),502
 
+        @app.post('/api/owner/password/verify')
+        @roles('Owner')
+        def owner_password_verify():
+            data=request.get_json(silent=True) or {}
+            password=str(data.get('password',''))
+            if not password or len(password)>256:
+                return jsonify(error='Re-enter your current Minecraft Hosting Owner password.'),400
+            admin_ip=str(os.environ.get('UMN_ADMIN_TAILSCALE_IP','')).strip()
+            instance_id=str(os.environ.get('UMN_INSTANCE_ID','')).strip()
+            if not re.fullmatch(r'100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})',admin_ip):
+                return jsonify(error='Private Admin Tailscale address is unavailable.'),502
+            try:
+                response=requests.post(
+                    f'http://{admin_ip}:8787/api/v1/credentials/{instance_id}/verify',
+                    json={'password':password}, timeout=30
+                )
+                result=response.json()
+            except Exception:
+                return jsonify(error='Admin Owner password verification is unavailable.'),502
+            if response.status_code>=400:
+                return jsonify(error=str(result.get('error','Owner password verification failed.'))),response.status_code
+            if result.get('instance_id')!=instance_id or result.get('verified') is not True:
+                return jsonify(error='Admin Owner password verification response failed identity verification.'),409
+            reply=jsonify(ok=True,verified=True)
+            reply.headers['Cache-Control']='no-store, no-cache, must-revalidate'
+            reply.headers['Pragma']='no-cache'
+            return reply
+
         @app.post('/api/umn/mail')
         @roles('Owner')
         def owner_mail_create():
@@ -2945,12 +2973,22 @@ jobs:
             try:
                 if log_path.is_file():
                     lines = log_path.read_text(encoding='utf-8', errors='replace').splitlines()[-1200:]
-                    for line in reversed(lines):
-                        match = re.search(r'There are ([0-9]+) of a max of ([0-9]+) players online', line)
-                        if match:
-                            players_online = int(match.group(1))
-                            max_players = int(match.group(2))
-                            break
+                    connected = set()
+                    for line in lines:
+                        joined = re.search(r': ([A-Za-z0-9_]{3,16}) joined the game', line)
+                        left = re.search(r': ([A-Za-z0-9_]{3,16}) left the game', line)
+                        if joined:
+                            connected.add(joined.group(1))
+                        if left:
+                            connected.discard(left.group(1))
+                        listed = re.search(r'There are ([0-9]+) of a max of ([0-9]+) players online', line)
+                        if listed:
+                            players_online = int(listed.group(1))
+                            max_players = int(listed.group(2))
+                    if players_online is None and is_ready:
+                        players_online = len(connected)
+                    if not is_ready:
+                        players_online = 0
             except OSError:
                 pass
             return jsonify(
@@ -3933,8 +3971,6 @@ jobs:
             threading.Thread(target=http_server.serve_forever, daemon=True, name='umn-minecraft-domain-http').start()
             print('Minecraft-domain browser explainer listening on private HTTP port 80.', flush=True)
             reload_tls_server()
-            python_binary = str(Path(sys.executable).resolve())
-            subprocess.run(['sudo', 'setcap', 'cap_net_bind_service=+ep', python_binary], check=True)
             reload_website_tls_server()
             dashboard_fqdn = (RUNTIME / 'dashboard-fqdn.txt').read_text(encoding='utf-8').strip()
             print(f'UMN HTTPS dashboard listening on https://{dashboard_fqdn}:8443', flush=True)
