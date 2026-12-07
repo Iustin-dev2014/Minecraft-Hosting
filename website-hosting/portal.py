@@ -4,7 +4,7 @@ from pathlib import Path
 from html.parser import HTMLParser
 import threading
 from urllib.parse import urlparse
-from flask import Blueprint, Response, request, jsonify, session, render_template_string
+from flask import Blueprint, Response, redirect, request, jsonify, session, render_template_string
 
 SIMPLE = {
 "custom_title":"Titlu personalizat","custom_description":"Descriere SEO","seo":"Robots și metadate SEO","theme":"Temă vizuală","navigation":"Meniu de navigare","favicon":"Favicon","contact":"Secțiune contact","images":"Imagini","links":"Linkuri externe","minecraft_status":"Stare server Minecraft publică","minecraft_version":"Versiune Minecraft publică","minecraft_players":"Număr jucători public","maintenance":"Pagină mentenanță","custom_404":"Pagină 404","analytics":"Statistici agregate","language":"Limbă","social":"Previzualizare social media","downloads":"Linkuri de descărcare","footer":"Subsol personalizat","cookie_notice":"Notificare cookie","csp":"Politică CSP strictă","compression":"Compresie","cache":"Cache","visibility":"Vizibilitate publică","redirects":"Redirecționări"}
@@ -271,6 +271,7 @@ def _serve_private_tenant_website():
  if not host.endswith('.umn.internal') or host.count('.')!=2:return None
  label=host[:-len('.umn.internal')]
  if _label(label) is None:return None
+ if request.scheme!='https':return redirect('https://'+host+request.full_path,code=308)
  c=_db()
  site=c.execute("SELECT id,title,html,config,license_hash FROM sites WHERE label=? AND status='published' ORDER BY updated DESC LIMIT 1",(label,)).fetchone()
  if not site:c.close();return None
@@ -320,7 +321,7 @@ def _serve_private_tenant_website():
  response.headers['X-Content-Type-Options']='nosniff'
  response.headers['Referrer-Policy']='strict-origin-when-cross-origin'
  response.headers['Content-Security-Policy']="default-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
- response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
+ response.headers['Strict-Transport-Security']='max-age=31536000'
  if cfg.get('headers') or cfg.get('security'):response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
  response.headers['Cache-Control']='public, max-age=60' if cfg.get('cache') else 'private, no-store'
  return response
