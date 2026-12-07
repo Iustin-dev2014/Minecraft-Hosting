@@ -100,17 +100,46 @@ def _admin_request(action, payload=None, method="POST"):
   raise RuntimeError(str(data.get("error") or "Admin UMN nu a putut procesa solicitarea."))
  return data
 
+def _sync_remote_state():
+ data=_admin_request("state",method="GET")
+ c=_db();owner=_owner();now=int(time.time())
+ by_id={}
+ for lic in data.get("licenses",[]):
+  license_id=str(lic.get("license_id") or "")
+  if not license_id:continue
+  digest=hashlib.sha256(license_id.encode()).hexdigest()
+  by_id[license_id]=(digest,lic)
+  c.execute("INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient) VALUES(?,?,?,?,1,?,?,?,?)",
+   (digest,owner,str(lic.get("kind") or "custom"),int(lic.get("expires_at") or 0),int(lic.get("created_at") or now),license_id,json.dumps(lic.get("features") or []),str(lic.get("recipient") or "")))
+ for site in data.get("sites",[]):
+  site_id=str(site.get("site_id") or "");license_id=str(site.get("license_id") or "")
+  if not site_id or not license_id:continue
+  item=by_id.get(license_id)
+  if not item:continue
+  digest,lic=item
+  hostname=str(site.get("hostname") or "")
+  label=hostname[:-len(".umn.internal")] if hostname.endswith(".umn.internal") else ""
+  if not _label(label):continue
+  c.execute("INSERT OR REPLACE INTO sites(id,owner,label,title,html,config,status,license_hash,expires,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+   (site_id,owner,label,str(site.get("title") or label),str(site.get("html") or ""),json.dumps(site.get("config") or {}),str(site.get("status") or "draft"),digest,int(lic.get("expires_at") or 0),int(site.get("created_at") or now),int(site.get("updated_at") or now)))
+ c.commit();c.close()
+ return data
+
 def _json_error(msg,code=400):return jsonify(ok=False,error=msg),code
 @bp.get("/api/website/catalog")
 def catalog():
  if not _owner():return _json_error("Login required",401)
  trial_features=["custom_title","custom_description","seo","theme","navigation","favicon","contact","images","links","minecraft_status","minecraft_version","minecraft_players","maintenance","custom_404","analytics","language","social","downloads","footer","cookie_notice","csp","compression","cache","visibility","redirects"]
- c=_db();row=c.execute("SELECT features FROM licenses WHERE owner=? AND expires>? ORDER BY created DESC LIMIT 1",(_owner(),int(time.time()))).fetchone();c.close()
- enabled=json.loads(row["features"]) if row else trial_features
+ try:remote=_sync_remote_state()
+ except Exception as exc:return _json_error("Nu pot sincroniza licențele din Admin: "+str(exc),503)
+ active=[x for x in remote.get("licenses",[]) if int(x.get("expires_at") or 0)>int(time.time())]
+ enabled=sorted({feature for item in active for feature in item.get("features",[])}) if active else trial_features
  return jsonify(simple=SIMPLE,advanced=ADVANCED,enabled_features=enabled,trial_features=trial_features,limits={"trial_days":14,"max_sites":1})
 @bp.get("/api/website/sites")
 def sites():
  if not _owner():return _json_error("Login required",401)
+ try:_sync_remote_state()
+ except Exception as exc:return _json_error("Nu pot restaura website-urile din Admin: "+str(exc),503)
  c=_db();rows=c.execute("SELECT id,label,title,status,expires,created,updated,config FROM sites WHERE owner=? ORDER BY created DESC",(_owner(),)).fetchall();c.close()
  return jsonify(sites=[dict(x) for x in rows])
 @bp.post("/api/website/trial")
