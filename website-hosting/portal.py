@@ -173,6 +173,56 @@ def update_site(site):
  if cur.rowcount!=1:c.close();return _json_error("Site inexistent.",404)
  c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"updated",int(time.time())))
  c.commit();c.close();return jsonify(ok=True,sanitized=True,enabled_features=sorted(allowed))
+@bp.get("/api/website/sites/<site>/versions")
+def site_versions(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "versions" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Istoricul versiunilor necesită funcția Advanced Versions.",403)
+ rows=c.execute("SELECT version,title,created FROM site_versions WHERE site_id=? ORDER BY version DESC",(site,)).fetchall()
+ c.close();return jsonify(versions=[dict(x) for x in rows])
+
+
+@bp.post("/api/website/sites/<site>/versions/<int:version>/restore")
+def site_restore_version(site,version):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "versions" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Restaurarea versiunilor necesită funcția Advanced Versions.",403)
+ snap=c.execute("SELECT title,html,config FROM site_versions WHERE site_id=? AND version=?",(site,version)).fetchone()
+ if not snap:c.close();return _json_error("Versiunea nu există.",404)
+ current=c.execute("SELECT title,html,config FROM sites WHERE id=?",(site,)).fetchone()
+ next_version=c.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM site_versions WHERE site_id=?",(site,)).fetchone()["n"]
+ c.execute("INSERT INTO site_versions VALUES(?,?,?,?,?,?)",(site,next_version,current["title"],current["html"],current["config"],int(time.time())))
+ c.execute("UPDATE sites SET title=?,html=?,config=?,updated=? WHERE id=?",(snap["title"],snap["html"],snap["config"],int(time.time()),site))
+ c.execute("INSERT INTO site_audit(site_id,owner,action,created) VALUES(?,?,?,?)",(site,_owner(),"restored-version-"+str(version),int(time.time())))
+ c.commit();c.close();return jsonify(ok=True,restored=version)
+
+
+@bp.get("/api/website/sites/<site>/analytics")
+def site_analytics(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "analytics" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Statistici agregate indisponibile în licență.",403)
+ views=c.execute("SELECT views FROM site_views WHERE site_id=?",(site,)).fetchone()
+ c.close();return jsonify(views=int(views["views"]) if views else 0)
+
+
+@bp.get("/api/website/sites/<site>/audit")
+def site_audit(site):
+ if not _owner():return _json_error("Login required",401)
+ c=_db();row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
+ if not row:c.close();return _json_error("Site inexistent.",404)
+ lic=c.execute("SELECT features FROM licenses WHERE hash=? AND owner=?",(row["license_hash"],_owner())).fetchone()
+ if not lic or "audit" not in json.loads(lic["features"] or "[]"):c.close();return _json_error("Exportul audit necesită funcția Advanced Audit.",403)
+ rows=c.execute("SELECT action,created FROM site_audit WHERE site_id=? ORDER BY id DESC LIMIT 100",(site,)).fetchall()
+ c.close();return jsonify(events=[dict(x) for x in rows])
+
+
 @bp.post("/api/website/sites/<site>/change-product")
 def change_product(site):
  if not _owner():return _json_error("Login required",401)
