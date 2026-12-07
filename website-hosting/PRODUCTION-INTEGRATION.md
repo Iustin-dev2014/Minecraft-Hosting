@@ -8,9 +8,9 @@ The Admin publisher writes DNS host records only for a published site whose Host
 
 ## Tenant data and serving
 
-- Site content is static HTML stored in the Hosting runner's persistent `server-data/website-hosting` database.
 - Admin stores hostname ownership, account/instance binding, license binding and publication state in its persistent tenant registry.
-- The Host-header dispatcher serves only a published local site record; the response carries the `umn-user-website` classification header.
+- Website HTML, title and configuration are encrypted with AES-256-GCM using the Admin state-encryption root and per-instance/site associated data before they are persisted. The private Admin Vault mirrors the encrypted state; the Owner portal rehydrates its local index from the authenticated Admin state API after a runner restart.
+- The Host-header dispatcher resolves only a published, unexpired tenant record through the authenticated private Admin API. The response carries the `umn-user-website` classification header.
 - Tenant HTML is allowlist-sanitized. Scripts, forms, embeds, SVG, objects and server-side code are not accepted.
 - The renderer applies security headers, HTTPS redirect, optional theme, SEO metadata, contact link, public Minecraft status, maintenance page, custom 404, aggregate analytics, cache policy, gzip and request-rate controls where entitled.
 - This is static multi-tenant isolation inside the Hosting application, not OS/container isolation. There is no tenant executable code.
@@ -29,7 +29,7 @@ Redeem is validated by Admin and is idempotent for the same instance while preve
 4. Re-authenticate with the Minecraft Hosting Owner password. Admin verifies it without returning the password.
 5. Redeem a 25-digit key or request the UMN Mail trial. The trial page shows a plain white Processing screen with animated dots for three seconds, then returns to the wizard with the key activated.
 
-Publishing reserves the hostname in Admin, updates private DNS, renews the Hosting runner certificate with the tenant SAN, and serves the static page over HTTPS. Site deletion releases the DNS reservation. Replacing a license uses Change product.
+Publishing reserves the hostname in Admin, updates private DNS, renews the Hosting runner certificate with the tenant SAN, and serves the static page over HTTPS. Publishing and deletion both refresh the certificate SAN list; expired licenses are excluded from DNS and certificate host lists. Site deletion releases the DNS reservation. Replacing a license uses Change product.
 
 ## Admin dashboard
 
