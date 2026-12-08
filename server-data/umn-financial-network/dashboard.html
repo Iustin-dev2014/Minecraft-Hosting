@@ -21,7 +21,7 @@ let api=sessionStorage.getItem('umnFinanceKey')||'';
 const $=id=>document.getElementById(id);
 function msg(t){$('message').textContent=t}
 function money(n){return (n/100).toFixed(2)+' RON'}
-async function req(path,body){let r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+api,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let j=await (r.headers.get('content-type')||'').includes('json')?r.json():r.text();if(!r.ok)throw Error(j.error||j);return j}
+async function req(path,body){let r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+api,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});let j=(r.headers.get('content-type')||'').includes('json')?await r.json():await r.text();if(!r.ok)throw Error(j.error||j);return j}
 async function login(){api=$('key').value.trim();try{await req('/v1/dashboard');sessionStorage.setItem('umnFinanceKey',api);$('login').classList.add('hidden');$('app').classList.remove('hidden');$('status').textContent='Conectat';await refresh()}catch(e){$('loginmsg').textContent='Conectare eșuată: '+e.message;api=''}}
 function logout(){sessionStorage.removeItem('umnFinanceKey');api='';location.reload()}
 function tab(id){document.querySelectorAll('section').forEach(x=>x.classList.remove('active'));$(id).classList.add('active')}
