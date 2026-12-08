@@ -179,7 +179,7 @@ def website_draft(draft_id):
 @bp.get("/api/website/catalog")
 def catalog():
  if not _owner():return _json_error("Login required",401)
- trial_features=["custom_title","custom_description","seo","theme","navigation","favicon","contact","images","links","minecraft_status","minecraft_version","minecraft_players","maintenance","custom_404","analytics","language","social","downloads","footer","cookie_notice","csp","compression","cache","visibility","redirects","visitor_start","visitor_stop","visitor_restart","versions","audit"]
+ trial_features=["custom_title","custom_description","seo","theme","navigation","favicon","contact","images","links","minecraft_status","minecraft_version","minecraft_players","maintenance","custom_404","analytics","language","social","downloads","footer","cookie_notice","csp","compression","cache","visibility","redirects"]
  try:remote=_sync_remote_state()
  except Exception as exc:return _json_error("Nu pot sincroniza licențele din Admin: "+str(exc),503)
  active=[x for x in remote.get("licenses",[]) if int(x.get("expires_at") or 0)>int(time.time())]
