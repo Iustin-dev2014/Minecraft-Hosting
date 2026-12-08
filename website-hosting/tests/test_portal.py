@@ -34,10 +34,11 @@ class WebsitePortalTests(unittest.TestCase):
                 state["umn_mailbox_verified"] = True
 
     def test_hosting_owner_session_maps_to_admin_account_login(self):
-        with self.client.session_transaction() as state:
-            state["username"] = "owner"
-        with patch.dict(os.environ, {"UMN_ACCOUNT_LOGIN": "Iustin-dev2014"}):
-            self.assertEqual(portal._umn_financial_module.who(), "Iustin-dev2014")
+        from flask import session
+        with self.app.test_request_context("/"):
+            session["username"] = "owner"
+            with patch.dict(os.environ, {"UMN_ACCOUNT_LOGIN": "Iustin-dev2014"}):
+                self.assertEqual(portal._umn_financial_module.who(), "Iustin-dev2014")
 
     def test_browser_boolean_cannot_claim_mailbox_verification(self):
         self.login()
