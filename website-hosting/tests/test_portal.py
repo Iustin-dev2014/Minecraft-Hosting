@@ -95,7 +95,8 @@ class WebsitePortalTests(unittest.TestCase):
         response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 401)
         self.login()
-        response = self.client.get("/api/bank/overview")
+        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 200)):
+            response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertIsNone(data["institution"])
@@ -120,7 +121,8 @@ class WebsitePortalTests(unittest.TestCase):
         card = issued.get_json()["card"]
         self.assertEqual(len(card["number"]), 16)
         self.assertEqual(card["cvv"], "•••")
-        overview = self.client.get("/api/bank/overview").get_json()
+        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 200)):
+            overview = self.client.get("/api/bank/overview").get_json()
         self.assertEqual(overview["account"]["balance_minor"], 0)
         self.assertEqual(overview["cards"][0]["last4"], card["number"][-4:])
 
