@@ -1,0 +1,149 @@
+"""UMN internal banking, virtual cards, Shop and checkout."""
+import hashlib,hmac,json,os,re,secrets,sqlite3,time
+from pathlib import Path
+from datetime import datetime,timezone
+from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
+bp=Blueprint("umn_financial",__name__)
+ROOT=Path(os.environ.get("UMN_BANK_DATA","server-data/umn-bank"))
+FEATURES={"priority_support":"Asistență prioritară","advanced_analytics":"Analize avansate","extra_sites":"Site-uri suplimentare","custom_branding":"Branding personalizat","automations":"Automatizări","extended_backups":"Backup extins","security_plus":"Securitate avansată","api_access":"Acces API"}
+def db():
+ ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
+ c.executescript("""CREATE TABLE IF NOT EXISTS institutions(owner TEXT PRIMARY KEY,bank_id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,legal_name TEXT NOT NULL,description TEXT NOT NULL,country TEXT NOT NULL,currency TEXT NOT NULL,website TEXT NOT NULL,contact_email TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS accounts(owner TEXT PRIMARY KEY,account_id TEXT UNIQUE NOT NULL,balance_minor INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY,owner TEXT NOT NULL,network TEXT NOT NULL,pan_digest TEXT UNIQUE NOT NULL,last4 TEXT NOT NULL,exp_month INTEGER NOT NULL,exp_year INTEGER NOT NULL,cvv_digest TEXT NOT NULL,holder TEXT NOT NULL,design TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL,kind TEXT NOT NULL,amount_minor INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL,metadata TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,months INTEGER NOT NULL,features TEXT NOT NULL,amount_minor INTEGER NOT NULL,status TEXT NOT NULL,invoice TEXT UNIQUE NOT NULL,created INTEGER NOT NULL,paid_at INTEGER);
+ CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");c.commit();return c
+def who():
+ x=str(session.get("username") or "").strip();return x if x and len(x)<=128 else None
+def secret():
+ x=str(os.environ.get("UMN_BANK_CARD_SECRET") or current_app.secret_key or "")
+ if len(x)<32:raise RuntimeError("UMN_BANK_CARD_SECRET requires at least 32 characters")
+ return x.encode()
+def mac(x):return hmac.new(secret(),x.encode(),hashlib.sha256).hexdigest()
+def csrf():
+ a=str(session.get("csrf") or "");b=str(request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf") or "")
+ return bool(a) and hmac.compare_digest(a,b)
+def err(s,n=400):return jsonify(ok=False,error=s),n
+def account(c,u):
+ r=c.execute("SELECT * FROM accounts WHERE owner=?",(u,)).fetchone()
+ if r:return r
+ c.execute("INSERT INTO accounts VALUES(?,?,0,?)",(u,"UMN-"+secrets.token_hex(8).upper(),int(time.time())))
+ return c.execute("SELECT * FROM accounts WHERE owner=?",(u,)).fetchone()
+def luhn(s):
+ total=0
+ for i,ch in enumerate(reversed(s)):
+  n=int(ch)
+  if i%2:n=n*2-9 if n*2>9 else n*2
+  total+=n
+ return total%10==0
+def newpan(network):
+ prefix="4" if network=="VISA" else "5"
+ while True:
+  b=prefix+"".join(str(secrets.randbelow(10)) for _ in range(14))
+  for d in "0123456789":
+   if luhn(b+d):return b+d
+def cvv_for(cid):return str(int(mac("cvv:"+cid)[:8],16)%1000).zfill(3)
+@bp.get("/bank")
+def bank_page():
+ if not who():return redirect("/login")
+ return render_template_string(BANK,csrf=session.get("csrf",""))
+@bp.get("/api/bank/overview")
+def overview():
+ u=who()
+ if not u:return err("Login required",401)
+ c=db();i=c.execute("SELECT * FROM institutions WHERE owner=?",(u,)).fetchone();a=c.execute("SELECT account_id,balance_minor FROM accounts WHERE owner=?",(u,)).fetchone()
+ cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,exp_month,exp_year,holder,design,status FROM cards WHERE owner=? ORDER BY created DESC",(u,))]
+ tx=[dict(x) for x in c.execute("SELECT kind,amount_minor,reference,created FROM ledger WHERE owner=? ORDER BY id DESC LIMIT 50",(u,))]
+ c.close();return jsonify(ok=True,institution=dict(i) if i else None,account=dict(a) if a else None,cards=cards,transactions=tx,currency="RON",mode="UMN_INTERNAL_SIMULATION")
+@bp.post("/api/bank/create")
+def create_bank():
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};f={k:str(d.get(k) or "").strip() for k in ("name","legal_name","description","country","website","contact_email")}
+ if not 3<=len(f["name"])<=64 or not 3<=len(f["legal_name"])<=120 or len(f["description"])>500 or len(f["country"])<2:return err("Verifică numele, denumirea juridică, țara și descrierea.")
+ if f["website"] and not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[^ ]*)?",f["website"]):return err("Website-ul trebuie să folosească HTTPS.")
+ if f["contact_email"] and not re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,190}",f["contact_email"]):return err("E-mail invalid.")
+ c=db()
+ if c.execute("SELECT 1 FROM institutions WHERE owner=?",(u,)).fetchone():c.close();return err("Poți înființa o singură bancă UMN.",409)
+ bid="UMN-BANK-"+secrets.token_hex(7).upper();now=int(time.time())
+ try:
+  c.execute("BEGIN IMMEDIATE");c.execute("INSERT INTO institutions VALUES(?,?,?,?,?,?,?,?,?,?)",(u,bid,f["name"],f["legal_name"],f["description"],f["country"],"RON",f["website"],f["contact_email"],now));account(c,u);c.commit()
+ except sqlite3.IntegrityError:c.rollback();c.close();return err("Banca există deja.",409)
+ c.close();return jsonify(ok=True,bank_id=bid,status="ACTIVE",message="Banca UMN a fost înființată. Sold inițial: 0 RON."),201
+@bp.post("/api/bank/cards")
+def create_card():
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};net=str(d.get("network") or "").upper();holder=str(d.get("holder") or "").strip()[:80];design=d.get("design") if isinstance(d.get("design"),dict) else {}
+ color=str(design.get("color") or "#14243a");label=re.sub(r"[^A-Za-z0-9 ._'-]","",str(design.get("text") or ""))[:24]
+ if net not in ("VISA","MASTERCARD") or not 2<=len(holder)<=80 or not re.fullmatch(r"#[0-9a-fA-F]{6}",color):return err("Verifică rețeaua, titularul și designul.")
+ c=db()
+ if not c.execute("SELECT 1 FROM institutions WHERE owner=?",(u,)).fetchone():c.close();return err("Înființează banca înainte de emiterea cardurilor.",409)
+ cid="UMN-CARD-"+secrets.token_hex(9).upper();pan=newpan(net);cvv=cvv_for(cid);now=int(time.time());dt=datetime.now(timezone.utc);m=dt.month;y=dt.year+4
+ c.execute("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(cid,u,net,mac(pan),pan[-4:],m,y,mac(cid+":"+cvv),holder,json.dumps({"color":color,"text":label}),"ACTIVE",now))
+ c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));c.commit();c.close()
+ return jsonify(ok=True,card={"id":cid,"network":net,"number":pan,"expiry_month":m,"expiry_year":y,"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; nu este emis sau procesat de rețelele reale."}),201
+@bp.post("/api/bank/cards/<cid>/block")
+def block(cid):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
+ if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
+ c.commit();c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
+@bp.get("/shop")
+def shop_page():
+ if not who():return redirect("/login")
+ return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()))
+@bp.post("/api/shop/orders")
+def order():
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};p=str(d.get("plan") or "").upper();m=d.get("months");fs=d.get("features") or []
+ if p not in ("FULL","CUSTOM") or isinstance(m,bool) or not isinstance(m,int) or not 1<=m<=24:return err("Plan sau durată invalidă.")
+ if not isinstance(fs,list) or len(set(fs))!=len(fs) or any(x not in FEATURES for x in fs):return err("Funcții Custom invalide.")
+ if p=="FULL" and fs:return err("FULL include pachetul complet.")
+ if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
+ amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
+ c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
+ return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path="/checkout/payment/session/"+token,expires=now+900),201
+@bp.get("/checkout/payment/session/<token>")
+def checkout(token):
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):abort(404)
+ u=who()
+ if not u:return redirect("/login")
+ c=db();r=c.execute("SELECT o.*,s.expires,s.status AS session_status FROM checkout s JOIN orders o ON o.order_id=s.order_id WHERE s.token_hash=? AND s.owner=?",(mac(token),u)).fetchone();c.close()
+ if not r or r["expires"]<=int(time.time()) or r["session_status"]!="OPEN":abort(404)
+ return render_template_string(CHECKOUT,csrf=session.get("csrf",""),token=token,order=dict(r))
+@bp.post("/api/checkout/payment/<token>")
+def pay(token):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ try:m=int(d.get("month"));y=int(d.get("year"));y=y+2000 if y<100 else y
+ except (TypeError,ValueError):return err("Datele cardului sunt incorecte.",402)
+ if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:return err("Datele cardului sunt incorecte.",402)
+ c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE");s=c.execute("SELECT s.*,o.plan,o.months,o.features,o.amount_minor,o.invoice,o.status AS order_status FROM checkout s JOIN orders o ON o.order_id=s.order_id WHERE s.token_hash=? AND s.owner=?",(mac(token),u)).fetchone()
+  if not s or s["expires"]<=int(time.time()) or s["status"]!="OPEN" or s["order_status"]!="PENDING":c.rollback();return err("Sesiune expirată sau deja utilizată.",409)
+  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
+  if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Card invalid, expirat sau blocat.",402)
+  a=c.execute("SELECT balance_minor FROM accounts WHERE owner=?",(u,)).fetchone()
+  if not a or a["balance_minor"]<s["amount_minor"]:
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Sold insuficient.",402)
+  ref="PAY-"+secrets.token_hex(12).upper();c.execute("UPDATE accounts SET balance_minor=balance_minor-? WHERE owner=?",(s["amount_minor"],u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"]}),now))
+  exp=now+s["months"]*30*86400;lid="UMN-LIC-"+secrets.token_hex(12).upper();c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
+  return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref)
+ except Exception:c.rollback();raise
+ finally:c.close()
+BANK=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Banking</title><style>*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font:15px system-ui}main{max-width:1000px;margin:30px auto;padding:18px}.panel,.metric{background:#151f32;border:1px solid #293852;border-radius:16px;padding:20px;margin:12px 0}.grid,.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}input,textarea,select{width:100%;padding:11px;margin:6px 0 14px;border:1px solid #43536e;border-radius:9px;background:#0b1220;color:white}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:11px 15px;margin:5px;cursor:pointer}.big{font-size:24px;font-weight:700}.hidden{display:none}.card{padding:22px;border-radius:16px;color:white;min-height:120px;background:linear-gradient(135deg,#14243a,#334d70);margin:12px 0}.item{padding:12px;border-bottom:1px solid #293852}#notice{white-space:pre-wrap;color:#a7f3d0}</style><main><p><a href="/">← Minecraft Hosting</a></p><h1>🏦 UMN Banking</h1><p>Monedă virtuală internă UMN; nu reprezintă bani sau carduri bancare reale.</p><section id="setup" class="panel hidden"><h2>Create Bank</h2><label>Nume<input id="bname" maxlength="64"></label><label>Denumire juridică<input id="legal" maxlength="120"></label><label>Descriere<textarea id="desc" maxlength="500"></textarea></label><div class="row"><label>Țară<input id="country" value="Romania"></label><label>Website HTTPS<input id="website"></label></div><label>E-mail contact<input id="contact" type="email"></label><button onclick="createBank()">Create Bank</button></section><div id="dash" class="hidden"><div class="grid"><div class="metric">Banca<div class="big" id="bn"></div><small id="bid"></small></div><div class="metric">Cont<div class="big" id="acct"></div></div><div class="metric">Sold<div class="big" id="bal">0 RON</div></div></div><section class="panel"><h2>Create Card</h2><div class="row"><label>Rețea<select id="net"><option>VISA</option><option>MASTERCARD</option></select></label><label>Titular<input id="holder" maxlength="80"></label><label>Culoare<input id="color" type="color" value="#14243a"></label><label>Text<input id="cardtext" maxlength="24"></label></div><div class="card" id="preview">UMN VIRTUAL · YOUR BANK</div><button onclick="createCard()">Create Card</button><div id="newcard"></div><div id="cards"></div></section><section class="panel"><h2>Shop</h2><a href="/shop">Deschide UMN Shop →</a></section><section class="panel"><h2>Tranzacții</h2><div id="ledger"></div></section></div><p id="notice"></p><script>const csrf={{csrf|tojson}};async function api(u,d){let r=await fetch(u,{method:d?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:d?JSON.stringify(d):undefined,cache:'no-store'}),x=await r.json();if(!r.ok)throw Error(x.error||'Eroare');return x}function msg(x){notice.textContent=x}async function load(){try{let d=await api('/api/bank/overview');if(!d.institution){setup.classList.remove('hidden');return}dash.classList.remove('hidden');bn.textContent=d.institution.name;bid.textContent=d.institution.bank_id;acct.textContent=d.account.account_id;bal.textContent=(d.account.balance_minor/100).toFixed(2)+' RON';cards.innerHTML=d.cards.map(x=>'<div class="item">'+x.network+' •••• '+x.last4+' · '+x.exp_month+'/'+x.exp_year+' · '+x.status+' <button onclick="blockCard(\\''+x.card_id+'\\')">Blochează</button></div>').join('')||'Niciun card.';ledger.innerHTML=d.transactions.map(x=>'<div class="item">'+x.kind+' · '+(x.amount_minor/100).toFixed(2)+' RON · '+x.reference+'</div>').join('')||'Nicio tranzacție.'}catch(e){msg(e.message)}}async function createBank(){try{let d=await api('/api/bank/create',{name:bname.value,legal_name:legal.value,description:desc.value,country:country.value,website:website.value,contact_email:contact.value});msg(d.message);load()}catch(e){msg(e.message)}}async function createCard(){try{let d=await api('/api/bank/cards',{network:net.value,holder:holder.value,design:{color:color.value,text:cardtext.value}});newcard.textContent=d.card.network+' · '+d.card.number+' · '+d.card.expiry_month+'/'+d.card.expiry_year+' · CVV protejat';msg(d.card.notice);load()}catch(e){msg(e.message)}}async function blockCard(id){try{await api('/api/bank/cards/'+encodeURIComponent(id)+'/block',{});msg('Card blocat.');load()}catch(e){msg(e.message)}}load();</script></main></html>"""
+SHOP=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Shop</title><style>body{background:#0b1220;color:#e8eefc;font:16px system-ui}.wrap{max-width:850px;margin:35px auto;padding:20px}.panel{background:#151f32;border:1px solid #293852;border-radius:16px;padding:22px;margin:15px 0}label{display:block;margin:10px}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:12px}</style><main class="wrap"><a href="/bank">← Banking</a><h1>UMN Shop</h1><section class="panel"><h2>FULL · 30 RON / 30 zile</h2><label>Durată <select id="fm"><option value="1">1 lună</option><option value="2">2 luni</option><option value="3">3 luni</option><option value="6">6 luni</option><option value="12">12 luni</option></select></label><button onclick="buy('FULL')">Proceed to checkout</button></section><section class="panel"><h2>CUSTOM</h2><label>Durată <select id="cm"><option value="1">1 lună</option><option value="2">2 luni</option><option value="3">3 luni</option><option value="6">6 luni</option><option value="12">12 luni</option></select></label><div id="fs"></div><button onclick="buy('CUSTOM')">Proceed to checkout</button></section><p id="out"></p><script>const csrf={{csrf|tojson}},features={{features|tojson}};fs.innerHTML=features.map(([k,v])=>'<label><input type="checkbox" value="'+k+'"> '+v+'</label>').join('');async function buy(plan){try{let r=await fetch('/api/shop/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({plan,months:Number(plan==='FULL'?fm.value:cm.value),features:plan==='CUSTOM'?[...document.querySelectorAll('#fs input:checked')].map(x=>x.value):[]})}),d=await r.json();if(!r.ok)throw Error(d.error);location.href=d.checkout_path}catch(e){out.textContent=e.message}}</script></main></html>"""
+CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Secure Checkout</title><style>body{background:#f4f6fa;color:#152033;font:15px Arial}.box{max-width:520px;margin:7vh auto;background:white;padding:28px;border-radius:18px}label{display:block;margin:14px 0}input{width:100%;padding:12px;box-sizing:border-box;border:1px solid #ccd4e0;border-radius:8px}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:8px}</style><main class="box"><small>UMN · SECURE CHECKOUT</small><h1>Confirmă plata</h1><p>{{order.plan}} · {{order.months}} luni</p><h2>{{"%.2f"|format(order.amount_minor/100)}} RON</h2><form id="pay"><label>Titular<input id="holder" required autocomplete="cc-name"></label><label>Număr card<input id="number" required autocomplete="cc-number" inputmode="numeric"></label><div style="display:flex;gap:8px"><label>MM<input id="month" required></label><label>YYYY<input id="year" required></label><label>CVV<input id="cvv" required maxlength="3"></label></div><button>Pay securely</button></form><p id="status"></p></main><script>const csrf={{csrf|tojson}},token={{token|tojson}};pay.addEventListener('submit',async e=>{e.preventDefault();pay.style.display='none';status.textContent='Processing payment...';await new Promise(r=>setTimeout(r,6000));try{let r=await fetch('/api/checkout/payment/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({holder:holder.value,number:number.value.replace(/\\s/g,''),month:month.value,year:year.value,cvv:cvv.value})}),d=await r.json();if(!r.ok)throw Error(d.error);status.textContent='✓ Payment confirmed · '+d.invoice+' · '+d.license_id}catch(e){status.textContent='Payment declined: '+e.message;setTimeout(()=>window.close(),2000)}})</script></main></html>"""
