@@ -4026,11 +4026,36 @@ jobs:
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.dashboard\.umn\.internal", dns_name):
             raise SystemExit("UMN HTTPS: Admin returned an invalid Dashboard DNS name.")
         Path("runtime/dashboard-fqdn.txt").write_text(dns_name + "\n", encoding="utf-8")
+
+        # Request the exact published-site hostname set from Admin. The Admin
+        # certificate endpoint checks the CSR SANs against this same registry.
+        host_response = requests.get(
+            f"http://{admin_ip}:8787/api/v1/websites/{instance_id}/hostnames",
+            timeout=20
+        )
+        try:
+            host_data = host_response.json()
+        except Exception as exc:
+            raise SystemExit("UMN HTTPS: Admin website-hostname API returned invalid JSON.") from exc
+        if host_response.status_code >= 400 or host_data.get("ok") is not True:
+            raise SystemExit("UMN HTTPS: Admin could not confirm published website hostnames: "
+                             + str(host_data.get("error", host_response.status_code)))
+        website_names = host_data.get("hostnames", [])
+        if not isinstance(website_names, list):
+            raise SystemExit("UMN HTTPS: Admin returned an invalid published-hostname list.")
+        valid_website_names = []
+        for name in website_names:
+            normalized = str(name).strip().lower() if isinstance(name, str) else ""
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.umn\.internal", normalized):
+                raise SystemExit("UMN HTTPS: Admin returned an invalid published website hostname.")
+            valid_website_names.append(normalized)
+        san_names = sorted(set([dns_name] + valid_website_names))
+
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         csr = (
             x509.CertificateSigningRequestBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, dns_name)]))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName(dns_name)]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in san_names]), critical=False)
             .sign(key, hashes.SHA256())
         )
         csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
@@ -4053,8 +4078,8 @@ jobs:
         if leaf.issuer != root.subject:
             raise SystemExit("UMN HTTPS: issued certificate issuer does not match the UMN Root CA.")
         sans = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
-        if sans != [dns_name]:
-            raise SystemExit("UMN HTTPS: issued certificate SAN does not match this runner's assigned DNS name.")
+        if sans != san_names:
+            raise SystemExit("UMN HTTPS: issued certificate SAN does not match the runner and published website hostname set.")
         if leaf.public_key().public_numbers() != key.public_key().public_numbers():
             raise SystemExit("UMN HTTPS: issued certificate does not match the locally generated private key.")
         fingerprint = leaf.fingerprint(hashes.SHA256()).hex()
