@@ -1,0 +1,23 @@
+services:
+  umn-financial-network:
+    build: .
+    container_name: umn-financial-network
+    restart: unless-stopped
+    environment:
+      UMN_FINANCE_API_KEY: ${UMN_FINANCE_API_KEY:?Set UMN_FINANCE_API_KEY in the environment}
+      UMN_FINANCE_HOST: 0.0.0.0
+      UMN_FINANCE_PORT: 8787
+      UMN_FINANCE_DB: /data/umn-finance.sqlite3
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - umn-finance-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  umn-finance-data:
