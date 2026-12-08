@@ -74,7 +74,7 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertIn('src="https://example.com/image.jpg"', cleaned)
         self.assertIn('alt="Example"', cleaned)
 
-    def test_trial_catalog_has_30_trial_features_and_disables_advanced(self):
+    def test_trial_catalog_has_25_simple_features_and_disables_advanced(self):
         self.login()
         with patch.object(portal, "_sync_remote_state", return_value={"licenses": [], "sites": []}):
             response = self.client.get("/api/website/catalog")
@@ -82,7 +82,7 @@ class WebsitePortalTests(unittest.TestCase):
         data = response.get_json()
         self.assertEqual(len(data["simple"]), 25)
         self.assertEqual(len(data["advanced"]), 25)
-        self.assertEqual(len(data["trial_features"]), 30)
+        self.assertEqual(len(data["trial_features"]), 25)
         self.assertTrue(set(data["trial_features"]).issubset(set(data["simple"])))
         self.assertFalse(set(data["trial_features"]) & set(data["advanced"]))
 
