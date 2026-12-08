@@ -19,7 +19,9 @@ def db():
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  c.commit();return c
 def who():
- x=str(session.get("username") or "").strip();return x if x and len(x)<=128 else None
+ x=str(session.get("username") or "").strip()
+ if x=="owner":x=str(os.environ.get("UMN_ACCOUNT_LOGIN") or x).strip()
+ return x if x and len(x)<=128 else None
 _CARD_SECRET_CACHE=None
 def secret():
  global _CARD_SECRET_CACHE
