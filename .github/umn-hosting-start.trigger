@@ -17,3 +17,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Load final card-network range and Shop result-return flow.
 
 [restart-hosting] Load tested Admin-backed checkout fulfillment and card reveal regression tests.
+
+[restart-hosting] Load canonical Owner-to-Admin account mapping and final verified build.
