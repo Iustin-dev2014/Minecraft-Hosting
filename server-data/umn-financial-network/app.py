@@ -27,6 +27,10 @@ def init():
         CREATE INDEX IF NOT EXISTS ledger_account_idx ON ledger(account_id,id);
         CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, amount_minor INTEGER NOT NULL, from_account TEXT, to_account TEXT, merchant_id TEXT, reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS merchants(id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), label TEXT NOT NULL, token TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, name TEXT NOT NULL, price_minor INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), product_id TEXT NOT NULL REFERENCES products(id), product_name TEXT NOT NULL, quantity INTEGER NOT NULL, amount_minor INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS subscriptions(account_id TEXT PRIMARY KEY REFERENCES accounts(id), status TEXT NOT NULL, monthly_fee_minor INTEGER NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         """)
 
 def balance(d, aid):
@@ -131,6 +135,17 @@ class Handler(BaseHTTPRequestHandler):
         bits=path.strip("/").split("/")
         try:
             with connect() as d:
+                if path=="/v1/dashboard":
+                    accounts=[{"id":x["id"],"owner":x["owner"],"balance":balance(d,x["id"])} for x in d.execute("SELECT * FROM accounts WHERE id NOT LIKE '_UMN_CLEARING_%'").fetchall()]
+                    cards=[dict(x) for x in d.execute("SELECT id,account_id,label,token,status FROM cards").fetchall()]
+                    products=[{"id":x["id"],"name":x["name"],"price":x["price_minor"]} for x in d.execute("SELECT * FROM products WHERE active=1").fetchall()]
+                    orders=[{"id":x["id"],"product_name":x["product_name"],"amount":x["amount_minor"],"status":x["status"]} for x in d.execute("SELECT * FROM orders ORDER BY created_at DESC LIMIT 100").fetchall()]
+                    subs=[dict(x) for x in d.execute("SELECT account_id,status,monthly_fee_minor AS monthly_fee,updated_at FROM subscriptions").fetchall()]
+                    tx=[dict(x) for x in d.execute("SELECT * FROM transactions ORDER BY created_at DESC LIMIT 100").fetchall()]
+                    return self.send(200,{"accounts":accounts,"cards":cards,"products":products,"orders":orders,"subscriptions":subs,"transactions":tx})
+                if len(bits)==3 and bits[:2]==["v1","wallet"]:
+                    a=account(d,bits[2]); rows=d.execute("SELECT id,kind,status,amount_minor,from_account,to_account,created_at FROM transactions WHERE from_account=? OR to_account=? ORDER BY created_at DESC LIMIT 30",(bits[2],bits[2])).fetchall()
+                    return self.send(200,{"account_id":a["id"],"owner":a["owner"],"balance_minor":balance(d,a["id"]),"currency":"RON","transactions":[dict(x) for x in rows]})
                 if len(bits)==3 and bits[:2]==["v1","accounts"]:
                     a=account(d,bits[2]); return self.send(200,{"id":a["id"],"owner":a["owner"],"currency":a["currency"],"balance_minor":balance(d,a["id"])})
                 if len(bits)==3 and bits[:2]==["v1","transactions"]:
@@ -154,6 +169,34 @@ class Handler(BaseHTTPRequestHandler):
                     d.execute("INSERT INTO accounts(id,owner) VALUES(?,?)",(aid,owner))
                     if opening: d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(str(uuid.uuid4()),aid,opening,"opening"))
                     return self.send(201,{"id":aid,"owner":owner,"balance_minor":opening,"currency":"RON"})
+                if path=="/v1/cards":
+                    aid=data.get("account_id"); account(d,aid)
+                    cid=str(uuid.uuid4()); token="umn_tok_"+uuid.uuid4().hex
+                    label=str(data.get("label","UMN virtual card")).strip()[:60] or "UMN virtual card"
+                    d.execute("INSERT INTO cards(id,account_id,label,token) VALUES(?,?,?,?)",(cid,aid,label,token))
+                    return self.send(201,{"id":cid,"token":token,"status":"active","note":"synthetic token only"})
+                if path=="/v1/cards/block":
+                    cur=d.execute("UPDATE cards SET status='blocked' WHERE id=? AND status='active'",(data.get("card_id"),))
+                    if not cur.rowcount: raise ValueError("active_card_not_found")
+                    return self.send(200,{"status":"blocked"})
+                if path=="/v1/store/products":
+                    name=str(data.get("name","")).strip()[:100]; price=data.get("price_minor")
+                    if not name or not isinstance(price,int) or isinstance(price,bool) or price<=0: raise ValueError("invalid_product")
+                    pid=str(uuid.uuid4()); d.execute("INSERT INTO products(id,name,price_minor) VALUES(?,?,?)",(pid,name,price))
+                    return self.send(201,{"id":pid,"name":name,"price_minor":price})
+                if path=="/v1/store/orders":
+                    aid=data.get("account_id"); pid=data.get("product_id"); qty=data.get("quantity",1); account(d,aid)
+                    if not isinstance(qty,int) or isinstance(qty,bool) or qty<1 or qty>99: raise ValueError("invalid_quantity")
+                    p=d.execute("SELECT * FROM products WHERE id=? AND active=1",(pid,)).fetchone()
+                    if not p: raise ValueError("product_not_found")
+                    total=p["price_minor"]*qty; tx=post(d,"store_purchase",total,src=aid,ref=pid); oid=str(uuid.uuid4())
+                    d.execute("INSERT INTO orders(id,account_id,product_id,product_name,quantity,amount_minor,status) VALUES(?,?,?,?,?,?,?)",(oid,aid,pid,p["name"],qty,total,"paid"))
+                    return self.send(201,{"order_id":oid,"transaction_id":tx,"status":"paid","amount_minor":total})
+                if path=="/v1/subscriptions/full":
+                    aid=data.get("account_id"); account(d,aid); fee=1000
+                    tx=post(d,"umn_full_subscription",fee,src=aid,ref="UMN-FULL-monthly-simulated")
+                    d.execute("INSERT INTO subscriptions(account_id,status,monthly_fee_minor,updated_at) VALUES(?,'active',?,CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET status='active',monthly_fee_minor=excluded.monthly_fee_minor,updated_at=CURRENT_TIMESTAMP",(aid,fee))
+                    return self.send(201,{"status":"active","monthly_fee_minor":fee,"transaction_id":tx})
                 if path=="/v1/transfers":
                     tx=post(d,"transfer",data.get("amount_minor"),data.get("from_account"),data.get("to_account"),ref=data.get("reference"))
                     return self.send(201,{"transaction_id":tx,"status":"approved"})
