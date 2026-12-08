@@ -62,9 +62,9 @@ def luhn(s):
   total+=n
  return total%10==0
 def newpan(network):
- prefix="4" if network=="VISA" else "5"
+ prefix="4" if network=="VISA" else str(secrets.randbelow(5)+51)
  while True:
-  b=prefix+"".join(str(secrets.randbelow(10)) for _ in range(14))
+  b=prefix+"".join(str(secrets.randbelow(10)) for _ in range(15-len(prefix)))
   for d in "0123456789":
    if luhn(b+d):return b+d
 def cvv_for(cid):return str(int(mac("cvv:"+cid)[:8],16)%1000).zfill(3)
