@@ -44,7 +44,7 @@ def admin_finance_call(method,owner,payload=None,action=""):
  if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})",ip) or not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}",iid):
   raise RuntimeError("Conexiunea privată către UMN Admin nu este configurată.")
  url=f"http://{ip}:8787/api/v1/finance/{iid}"+str(action or "")
- response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=20)
+ response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=90)
  try:data=response.json()
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
  return data,response.status_code
