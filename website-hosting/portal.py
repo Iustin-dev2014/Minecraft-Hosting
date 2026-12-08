@@ -494,7 +494,7 @@ function msg(t){document.getElementById('msg').textContent=t}window.addEventList
 @bp.get("/website/creator/<draft_id>")
 def website_page(draft_id=None):
  if not _owner():return "Login required",401
- page = render_template_string("""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Website Hosting</title><style>body{margin:0;background:#07111f;color:#eef5ff;font:16px system-ui}main{max-width:980px;margin:35px auto;padding:20px}.card{background:#101f33;border:1px solid #28435f;border-radius:16px;padding:20px;margin:14px 0}input,textarea,button{font:inherit;border-radius:9px;padding:12px;margin:6px 0;max-width:100%}input,textarea{background:#081526;color:white;border:1px solid #34516e;width:95%}button{background:#2878d0;color:white;border:0;cursor:pointer}.muted{color:#a7bad0}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.grid label{background:#0b192a;padding:10px;border-radius:8px}pre{white-space:pre-wrap}</style><main><h1>🌐 UMN Website Hosting</h1><p class="muted">Website-urile utilizatorilor sunt izolate și marcate separat de serviciile UMN.</p><div class="card" id="portalCard"><button onclick="openCreator()">＋ Creează website</button><div id="sites">Se încarcă…</div></div><div id="wiz" class="card hidden"><p id="step">Pasul 1 din 5</p><div id="s1"><h2>1. Alege hostname</h2><input id="label" placeholder="site-ul-meu" oninput="scheduleDraftSave()"><span>.umn.internal</span><button onclick="go(2)">Următorul</button></div><div id="s2" class="hidden"><h2>2. Funcții simple și avansate</h2><h3>Funcții simple (25)</h3><div id="simple" class="grid"></div><h3>Funcții avansate (25)</h3><div id="advanced" class="grid"></div><button onclick="go(3)">Următorul</button></div><div id="s3" class="hidden"><h2>3. Editor vizual</h2><input id="title" value="Site-ul meu UMN" placeholder="Titlul paginii" oninput="scheduleDraftSave()"><div class="grid"><label>Imagine HTTPS<input id="imageUrl" placeholder="https://example.com/image.jpg"></label><label>Text alternativ<input id="imageAlt" placeholder="Descriere imagine"></label><button onclick="addImage()">＋ Adaugă imagine</button><label>Link HTTPS<input id="linkUrl" placeholder="https://example.com"></label><label>Text link<input id="linkText" placeholder="Deschide pagina"></label><button onclick="addLink()">＋ Adaugă link</button><label>Fișier de descărcat (HTTPS)<input id="downloadUrl" placeholder="https://example.com/file.zip"></label><label>Nume descărcare<input id="downloadText" placeholder="Descarcă fișierul"></label><button onclick="addDownload()">＋ Adaugă descărcare</button><button onclick="addMinecraftInfo()">＋ Adaugă informații publice Minecraft</button></div><textarea id="html" rows="12" oninput="updatePreview()"><main><h1>Bun venit!</h1><p>Acesta este site-ul meu.</p></main></textarea><iframe id="sitePreview" sandbox="" title="Previzualizare website" style="display:block;width:100%;height:240px;background:white;border:1px solid #34516e;border-radius:10px"></iframe><p class="muted">Editorul filtrează HTML-ul. Scripturile, formularele active și conținutul executabil nu sunt permise. Poți continua configurarea ulterior.</p><button onclick="saveExisting()">Salvează modificările</button><button onclick="go(4)">Sari peste / Următorul</button></div><div id="s4" class="hidden"><h2>4. Confirmă parola Minecraft Hosting Owner</h2><input id="ownerpass" type="password" placeholder="Parola Owner"><button onclick="verify()">Confirmă</button></div><div id="s5" class="hidden"><h2>5. Licență</h2><input id="license" maxlength="25" inputmode="numeric" placeholder="25 cifre"><button onclick="redeem()">Activează licența și creează site-ul</button><hr><p>Nu ai o licență?</p><button onclick="trial()">Nu am o licență</button><p class="muted">Trial-ul este emis central de Admin, livrat în UMN Mail și verificat la activare; Admin verifică mailbox-ul, emite licența și o trimite prin UMN Mail. Hostname-ul este rezervat în DNS-ul privat UMN; certificatul HTTPS depinde de configurarea TLS a instanței.</p></div><p id="msg" role="status"></p></div></main><script src="/website/portal.js" defer></script></html>""",csrf=session.get("csrf",""))
+ page = render_template_string("""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Website Hosting</title><style>body{margin:0;background:#07111f;color:#eef5ff;font:16px system-ui}main{max-width:980px;margin:35px auto;padding:20px}.card{background:#101f33;border:1px solid #28435f;border-radius:16px;padding:20px;margin:14px 0}input,textarea,button{font:inherit;border-radius:9px;padding:12px;margin:6px 0;max-width:100%}input,textarea{background:#081526;color:white;border:1px solid #34516e;width:95%}button{background:#2878d0;color:white;border:0;cursor:pointer}.muted{color:#a7bad0}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.grid label{background:#0b192a;padding:10px;border-radius:8px}pre{white-space:pre-wrap}</style><main><h1>🌐 UMN Website Hosting</h1><p class="muted">Website-urile utilizatorilor sunt izolate și marcate separat de serviciile UMN.</p><div class="card" id="portalCard"><button onclick="openCreator()">＋ Creează website</button><div id="sites">Se inițializează interfața JavaScript; verific încărcarea componentelor…</div></div><div id="wiz" class="card hidden"><p id="step">Pasul 1 din 5</p><div id="s1"><h2>1. Alege hostname</h2><input id="label" placeholder="site-ul-meu" oninput="scheduleDraftSave()"><span>.umn.internal</span><button onclick="go(2)">Următorul</button></div><div id="s2" class="hidden"><h2>2. Funcții simple și avansate</h2><h3>Funcții simple (25)</h3><div id="simple" class="grid"></div><h3>Funcții avansate (25)</h3><div id="advanced" class="grid"></div><button onclick="go(3)">Următorul</button></div><div id="s3" class="hidden"><h2>3. Editor vizual</h2><input id="title" value="Site-ul meu UMN" placeholder="Titlul paginii" oninput="scheduleDraftSave()"><div class="grid"><label>Imagine HTTPS<input id="imageUrl" placeholder="https://example.com/image.jpg"></label><label>Text alternativ<input id="imageAlt" placeholder="Descriere imagine"></label><button onclick="addImage()">＋ Adaugă imagine</button><label>Link HTTPS<input id="linkUrl" placeholder="https://example.com"></label><label>Text link<input id="linkText" placeholder="Deschide pagina"></label><button onclick="addLink()">＋ Adaugă link</button><label>Fișier de descărcat (HTTPS)<input id="downloadUrl" placeholder="https://example.com/file.zip"></label><label>Nume descărcare<input id="downloadText" placeholder="Descarcă fișierul"></label><button onclick="addDownload()">＋ Adaugă descărcare</button><button onclick="addMinecraftInfo()">＋ Adaugă informații publice Minecraft</button></div><textarea id="html" rows="12" oninput="updatePreview()"><main><h1>Bun venit!</h1><p>Acesta este site-ul meu.</p></main></textarea><iframe id="sitePreview" sandbox="" title="Previzualizare website" style="display:block;width:100%;height:240px;background:white;border:1px solid #34516e;border-radius:10px"></iframe><p class="muted">Editorul filtrează HTML-ul. Scripturile, formularele active și conținutul executabil nu sunt permise. Poți continua configurarea ulterior.</p><button onclick="saveExisting()">Salvează modificările</button><button onclick="go(4)">Sari peste / Următorul</button></div><div id="s4" class="hidden"><h2>4. Confirmă parola Minecraft Hosting Owner</h2><input id="ownerpass" type="password" placeholder="Parola Owner"><button onclick="verify()">Confirmă</button></div><div id="s5" class="hidden"><h2>5. Licență</h2><input id="license" maxlength="25" inputmode="numeric" placeholder="25 cifre"><button onclick="redeem()">Activează licența și creează site-ul</button><hr><p>Nu ai o licență?</p><button onclick="trial()">Nu am o licență</button><p class="muted">Trial-ul este emis central de Admin, livrat în UMN Mail și verificat la activare; Admin verifică mailbox-ul, emite licența și o trimite prin UMN Mail. Hostname-ul este rezervat în DNS-ul privat UMN; certificatul HTTPS depinde de configurarea TLS a instanței.</p></div><p id="msg" role="status"></p></div></main><script src="/website/portal.js" defer onerror="document.getElementById('sites').textContent='SCRIPT LOAD ERROR · /website/portal.js nu a putut fi încărcat de browser. Verifică sesiunea Owner și ruta statică.'"></script></html>""",csrf=session.get("csrf",""))
  response=Response(page,mimetype="text/html; charset=utf-8")
  response.headers["Content-Security-Policy"]="default-src 'self' https: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
  response.headers["X-Content-Type-Options"]="nosniff"
@@ -503,174 +503,12 @@ def website_page(draft_id=None):
  return response
 
 
-# --- UMN Bank: private, owner-session-authenticated sandbox ---
-def _bank_db():
-    root = Path("server-data/umn-bank")
-    root.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(root / "bank.sqlite3", timeout=15)
-    conn.row_factory = sqlite3.Row
-    conn.execute("""CREATE TABLE IF NOT EXISTS bank_accounts(
-        owner TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE,
-        balance_minor INTEGER NOT NULL DEFAULT 0,
-        demo_credit_used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS bank_cards(
-        card_id TEXT PRIMARY KEY, owner TEXT NOT NULL, network TEXT NOT NULL,
-        pan TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL,
-        UNIQUE(owner, network))""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS bank_ledger(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
-        kind TEXT NOT NULL, amount_minor INTEGER NOT NULL,
-        reference TEXT NOT NULL, created INTEGER NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS bank_licenses(
-        owner TEXT PRIMARY KEY, plan TEXT NOT NULL, status TEXT NOT NULL,
-        expires INTEGER NOT NULL, invoice TEXT NOT NULL)""")
-    conn.commit()
-    return conn
-
-def _bank_get_account(conn, owner):
-    row = conn.execute("SELECT * FROM bank_accounts WHERE owner=?", (owner,)).fetchone()
-    if row:
-        return row
-    account_id = "UMN-" + secrets.token_hex(6).upper()
-    conn.execute("INSERT INTO bank_accounts(owner,account_id,created) VALUES(?,?,?)",
-                 (owner, account_id, int(time.time())))
-    return conn.execute("SELECT * FROM bank_accounts WHERE owner=?", (owner,)).fetchone()
-
-@bp.get("/api/bank/overview")
-def bank_overview():
-    owner = _owner()
-    if not owner: return _json_error("Login required", 401)
-    conn = _bank_db()
-    account = _bank_get_account(conn, owner)
-    cards = [dict(x) for x in conn.execute(
-        "SELECT card_id,network,substr(pan,-4) AS last4,status,created FROM bank_cards WHERE owner=? ORDER BY created",
-        (owner,)).fetchall()]
-    ledger = [dict(x) for x in conn.execute(
-        "SELECT kind,amount_minor,reference,created FROM bank_ledger WHERE owner=? ORDER BY id DESC LIMIT 25",
-        (owner,)).fetchall()]
-    license_row = conn.execute(
-        "SELECT plan,status,expires,invoice FROM bank_licenses WHERE owner=?", (owner,)).fetchone()
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, account={"id": account["account_id"],
-        "balance_minor": account["balance_minor"], "currency": "RON"},
-        cards=cards, transactions=ledger,
-        license=dict(license_row) if license_row else None,
-        mode="UMN_INTERNAL_SANDBOX")
-
-@bp.post("/api/bank/demo-credit")
-def bank_demo_credit():
-    owner = _owner()
-    if not owner: return _json_error("Login required", 401)
-    conn = _bank_db()
-    account = _bank_get_account(conn, owner)
-    if account["demo_credit_used"]:
-        conn.close()
-        return _json_error("Creditul demonstrativ unic a fost deja folosit.", 409)
-    amount = 100000
-    now = int(time.time())
-    conn.execute("UPDATE bank_accounts SET balance_minor=balance_minor+?,demo_credit_used=1 WHERE owner=?",
-                 (amount, owner))
-    conn.execute("INSERT INTO bank_ledger(owner,kind,amount_minor,reference,created) VALUES(?,?,?,?,?)",
-                 (owner, "DEMO_CREDIT", amount, "UMN-DEMO-1000-RON", now))
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, message="Credit demonstrativ de 1.000,00 RON adăugat. Nu sunt bani reali.")
-
-@bp.post("/api/bank/cards")
-def bank_create_test_card():
-    owner = _owner()
-    if not owner: return _json_error("Login required", 401)
-    data = request.get_json(silent=True) or {}
-    network = str(data.get("network") or "").upper()
-    if network not in ("VISA", "MASTERCARD"):
-        return _json_error("Rețeaua trebuie să fie VISA sau MASTERCARD.")
-    conn = _bank_db()
-    _bank_get_account(conn, owner)
-    if conn.execute("SELECT 1 FROM bank_cards WHERE owner=? AND network=?", (owner, network)).fetchone():
-        conn.close()
-        return _json_error("Ai deja un card de test pentru această rețea.", 409)
-    # Public test PANs only. These are not issued cards and cannot access payment rails.
-    pan = "4111111111111111" if network == "VISA" else "5555555555554444"
-    card_id = "UMN-CARD-" + secrets.token_hex(5).upper()
-    now = int(time.time())
-    conn.execute("INSERT INTO bank_cards(card_id,owner,network,pan,status,created) VALUES(?,?,?,?,?,?)",
-                 (card_id, owner, network, pan, "ACTIVE_TEST", now))
-    conn.execute("INSERT INTO bank_ledger(owner,kind,amount_minor,reference,created) VALUES(?,?,?,?,?)",
-                 (owner, "TEST_CARD_CREATED", 0, card_id, now))
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, card={"id": card_id, "network": network, "number": pan,
-        "status": "ACTIVE_TEST", "mode": "TEST ONLY",
-        "notice": "Număr public de test; nu este emis de Visa/Mastercard și nu poate fi folosit în afara UMN."}), 201
-
-@bp.post("/api/bank/cards/block")
-def bank_block_test_card():
-    owner = _owner()
-    if not owner: return _json_error("Login required", 401)
-    data = request.get_json(silent=True) or {}
-    card_id = str(data.get("card_id") or "")
-    conn = _bank_db()
-    cur = conn.execute("UPDATE bank_cards SET status='BLOCKED' WHERE card_id=? AND owner=?",
-                       (card_id, owner))
-    conn.commit()
-    conn.close()
-    if not cur.rowcount: return _json_error("Cardul nu a fost găsit.", 404)
-    return jsonify(ok=True, status="BLOCKED")
-
-@bp.post("/api/bank/license/checkout")
-def bank_license_checkout():
-    owner = _owner()
-    if not owner: return _json_error("Login required", 401)
-    conn = _bank_db()
-    account = _bank_get_account(conn, owner)
-    now = int(time.time())
-    current = conn.execute("SELECT status,expires FROM bank_licenses WHERE owner=?", (owner,)).fetchone()
-    if current and current["status"] == "ACTIVE" and current["expires"] > now:
-        conn.close()
-        return _json_error("Licența UMN Full este deja activă.", 409)
-    price = 1000
-    if account["balance_minor"] < price:
-        conn.close()
-        return _json_error("Sold insuficient. Adaugă credit demonstrativ în modul de test.", 402)
-    invoice = "UMN-TEST-" + secrets.token_hex(5).upper()
-    expires = now + 30 * 24 * 60 * 60
-    conn.execute("UPDATE bank_accounts SET balance_minor=balance_minor-? WHERE owner=?", (price, owner))
-    conn.execute("INSERT INTO bank_ledger(owner,kind,amount_minor,reference,created) VALUES(?,?,?,?,?)",
-                 (owner, "LICENSE_TEST_PAYMENT", -price, invoice, now))
-    conn.execute("""INSERT INTO bank_licenses(owner,plan,status,expires,invoice)
-        VALUES(?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET
-        plan=excluded.plan,status='ACTIVE',expires=excluded.expires,invoice=excluded.invoice""",
-        (owner, "UMN Full · 30 zile", "ACTIVE", expires, invoice))
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, invoice=invoice, test_address="UMN-TEST://invoice/" + invoice,
-        charged_minor=price, currency="RON", expires=expires, status="ACTIVE",
-        message="Licență de test activată. Plata este internă UMN, fără bani reali.")
-
-@bp.get("/bank")
-def bank_page():
-    if not _owner(): return redirect("/login")
-    page = r'''<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Bank</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font:15px system-ui}main{max-width:980px;margin:32px auto;padding:18px}.panel,.metric{background:#151f32;border:1px solid #293852;border-radius:16px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.muted{color:#aab8cf}.big{font-size:25px;font-weight:700;margin-top:8px}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:11px 14px;margin:5px;cursor:pointer}button.secondary{background:#334155}.item{padding:12px;border-bottom:1px solid #293852;overflow-wrap:anywhere}code{color:#93c5fd}a{color:#93c5fd}#notice{white-space:pre-wrap;color:#a7f3d0}.warn{color:#fbbf24}
-</style></head><body><main><p><a href="/">← Minecraft Hosting</a></p><h1>🏦 UMN Bank</h1>
-<p class="muted">Contul este legat de sesiunea Owner Minecraft Hosting și de verificarea 2FA. Acesta este un mediu financiar simulat, cu registru persistent.</p>
-<div class="grid"><div class="metric"><span class="muted">Cont UMN</span><div class="big" id="account">—</div></div><div class="metric"><span class="muted">Sold de test</span><div class="big" id="balance">—</div></div><div class="metric"><span class="muted">Licență</span><div class="big" id="license">—</div></div></div>
-<section class="panel"><h2>Cont și carduri</h2><button onclick="act('/api/bank/demo-credit')">Adaugă credit de test · 1.000 RON (o singură dată)</button><button onclick="issue('VISA')">Emite Visa de test</button><button onclick="issue('MASTERCARD')">Emite Mastercard de test</button><div id="newcard"></div><div id="cards"></div></section>
-<section class="panel"><h2>Licență UMN Full</h2><p>10,00 RON din soldul demonstrativ · valabilitate 30 de zile · factură internă de test.</p><button onclick="act('/api/bank/license/checkout')">Plătește licența de test</button><div id="invoice"></div></section>
-<section class="panel"><h2>Istoric tranzacții</h2><div id="ledger"></div></section>
-<p id="notice"></p><p class="warn">IMPORTANT: numerele Visa/Mastercard afișate aici sunt numere publice de test, nu carduri emise de rețele. Nu există CVV, PIN, fonduri reale sau acceptare în afara UMN.</p>
-</main><script>
-const csrf={{ csrf|tojson }};
-async function request(path,data=null){const o={method:data===null?'GET':'POST',headers:{'X-CSRF-Token':csrf,'Content-Type':'application/json'}};if(data!==null)o.body=JSON.stringify(data);const r=await fetch(path,o);const d=await r.json();if(!r.ok||d.ok===false)throw Error(d.error||'Operațiunea a eșuat');return d}
-async function load(){try{const d=await request('/api/bank/overview');document.getElementById('account').textContent=d.account.id;document.getElementById('balance').textContent=(d.account.balance_minor/100).toLocaleString('ro-RO',{minimumFractionDigits:2})+' RON';document.getElementById('license').textContent=d.license&&d.license.status==='ACTIVE'&&d.license.expires>Date.now()/1000?'Activă până la '+new Date(d.license.expires*1000).toLocaleDateString('ro-RO'):'Inactivă';document.getElementById('cards').innerHTML=d.cards.length?d.cards.map(c=>'<div class="item">'+c.network+' •••• '+c.last4+' · '+c.status+' <button class="secondary" onclick="blockCard(\''+c.card_id+'\')">Blochează</button></div>').join(''):'Nu ai carduri.';document.getElementById('ledger').innerHTML=d.transactions.length?d.transactions.map(t=>'<div class="item">'+t.kind+' · '+(t.amount_minor/100).toFixed(2)+' RON · '+t.reference+'</div>').join(''):'Nicio tranzacție.';}catch(e){note(e.message)}}
-function note(s){document.getElementById('notice').textContent=s}
-async function act(path){try{const d=await request(path,{});note(d.message||'Operațiune reușită.');if(d.invoice)document.getElementById('invoice').textContent='Factură: '+d.invoice+' · adresă temporară: '+d.test_address;await load()}catch(e){note(e.message)}}
-async function issue(network){try{const d=await request('/api/bank/cards',{network});document.getElementById('newcard').textContent=d.card.network+' · '+d.card.number+' · TEST ONLY';note(d.card.notice);await load()}catch(e){note(e.message)}}
-async function blockCard(id){try{await request('/api/bank/cards/block',{card_id:id});note('Card blocat.');await load()}catch(e){note(e.message)}}
-load();
-</script></body></html>'''
-    return Response(render_template_string(page, csrf=session.get("csrf", "")),
-                    mimetype="text/html; charset=utf-8",
-                    headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+# --- UMN Financial Ecosystem: persistent bank and Shop blueprint ---
+import importlib.util as _umn_financial_importlib
+_umn_financial_spec = _umn_financial_importlib.spec_from_file_location(
+    "umn_financial_module", Path(__file__).resolve().parent / "umn_financial.py")
+if not _umn_financial_spec or not _umn_financial_spec.loader:
+    raise RuntimeError("UMN Financial Ecosystem module is missing.")
+_umn_financial_module = _umn_financial_importlib.module_from_spec(_umn_financial_spec)
+_umn_financial_spec.loader.exec_module(_umn_financial_module)
+bp.register_blueprint(_umn_financial_module.bp)
