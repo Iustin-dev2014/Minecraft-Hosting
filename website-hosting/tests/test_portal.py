@@ -19,6 +19,7 @@ class WebsitePortalTests(unittest.TestCase):
         from flask import Flask
         self.app = Flask(__name__)
         self.app.secret_key = "test-only-secret-for-umn-financial-tests-2026"
+        self.app.testing = True
         self.app.register_blueprint(portal.bp)
         self.client = self.app.test_client()
 
