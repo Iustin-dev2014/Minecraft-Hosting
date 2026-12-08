@@ -97,6 +97,9 @@ def overview():
   central,status=admin_finance_call("GET",u)
   if status>=400:raise RuntimeError(str(central.get("error","UMN Admin Finance indisponibil.")))
   if account_data:account_data["balance_minor"]=int(central.get("balance_minor",0))
+  for item in cards:
+   registered,register_status=admin_finance_call("POST",u,{"owner":u,"card_id":item["card_id"]},"/cards/register")
+   if register_status>=400:raise RuntimeError(str(registered.get("error","Cardul nu poate fi sincronizat cu Admin Finance.")))
   card_data,card_status=admin_finance_call("GET",u,action="/cards")
   if card_status>=400:raise RuntimeError(str(card_data.get("error","Soldurile cardurilor nu sunt disponibile.")))
   card_balances={str(item.get("card_id")):int(item.get("balance_minor",0)) for item in card_data.get("cards",[]) if isinstance(item,dict)}
