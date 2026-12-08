@@ -90,11 +90,18 @@ def overview():
  cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,exp_month,exp_year,holder,design,status FROM cards WHERE owner=? ORDER BY created DESC",(u,))]
  tx=[dict(x) for x in c.execute("SELECT kind,amount_minor,reference,created FROM ledger WHERE owner=? ORDER BY id DESC LIMIT 50",(u,))]
  c.close()
- central,status=admin_finance_call("GET",u)
- if status>=400:return err(central.get("error","UMN Admin Finance indisponibil."),503)
+ if not i:
+  return jsonify(ok=True,institution=None,account=None,cards=[],transactions=[],currency="RON",mode="UMN_INTERNAL_SIMULATION",balance_authority="DASHBIRD_ADMIN")
  account_data=dict(a) if a else None
- if account_data:account_data["balance_minor"]=int(central.get("balance_minor",0))
- return jsonify(ok=True,institution=dict(i) if i else None,account=account_data,cards=cards,transactions=tx,currency="RON",mode="UMN_INTERNAL_SIMULATION",balance_authority="DASHBIRD_ADMIN")
+ try:
+  central,status=admin_finance_call("GET",u)
+  if status>=400:raise RuntimeError(str(central.get("error","UMN Admin Finance indisponibil.")))
+  if account_data:account_data["balance_minor"]=int(central.get("balance_minor",0))
+  finance_error=None
+ except Exception as exc:
+  finance_error="Soldul central nu este disponibil momentan: "+str(exc)
+  if account_data:account_data["balance_minor"]=None
+ return jsonify(ok=True,institution=dict(i),account=account_data,cards=cards,transactions=tx,currency="RON",mode="UMN_INTERNAL_SIMULATION",balance_authority="DASHBIRD_ADMIN",finance_error=finance_error)
 @bp.post("/api/bank/create")
 def create_bank():
  u=who()
@@ -198,7 +205,7 @@ def pay(token):
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
   ref="UMN-SHOP-"+s["order_id"]
-  central,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":int(s["amount_minor"])})
+  central,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":int(s["amount_minor"])},"/debit")
   if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
