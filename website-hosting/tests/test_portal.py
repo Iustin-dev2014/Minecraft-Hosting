@@ -146,8 +146,9 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual(created.status_code, 201)
         duplicate = self.client.post("/api/bank/create", json=payload, headers=headers)
         self.assertEqual(duplicate.status_code, 409)
-        issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
-             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
+        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 201)):
+            issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
+                 "design":{"color":"#123456","text":"UMN"}}, headers=headers)
         self.assertEqual(issued.status_code, 201)
         card = issued.get_json()["card"]
         self.assertEqual(len(card["number"]), 16)
@@ -166,8 +167,9 @@ class WebsitePortalTests(unittest.TestCase):
         payload = {"name":"Reveal Bank","legal_name":"Reveal Bank SRL","description":"Test",
                    "country":"Romania","website":"","contact_email":""}
         self.client.post("/api/bank/create", json=payload, headers=headers)
-        issued = self.client.post("/api/bank/cards", json={"network":"MASTERCARD","holder":"TEST HOLDER",
-             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
+        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 201)):
+            issued = self.client.post("/api/bank/cards", json={"network":"MASTERCARD","holder":"TEST HOLDER",
+                 "design":{"color":"#123456","text":"UMN"}}, headers=headers)
         self.assertEqual(issued.status_code, 201)
         card_id = issued.get_json()["card"]["id"]
         revealed = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers)
@@ -196,14 +198,16 @@ class WebsitePortalTests(unittest.TestCase):
             calls.append((method, action, payload))
             if action == "/fulfill":
                 return {"license_id":"official-license-test","expires":1999999999}, 201
-            return {"balance_minor":0}, 200
+            if action.endswith("/debit"):
+                return {"balance_minor":0,"debited":True}, 200
+            return {"balance_minor":0}, 201
         payment = {"number":details["number"],"month":details["expiry_month"],
                    "year":details["expiry_year"],"cvv":details["cvv"]}
         with patch.object(portal._umn_financial_module, "admin_finance_call", side_effect=admin_call):
             response = self.client.post(f"/api/checkout/payment/{token}", json=payment, headers=headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["license_id"], "official-license-test")
-        self.assertEqual([x[1] for x in calls], ["/debit", "/fulfill"])
+        self.assertEqual([x[1] for x in calls], ["/cards/register", "/cards/"+card_id+"/debit", "/fulfill"])
         self.assertEqual(calls[0][2]["amount_minor"], 3000)
 
     def test_old_user_demo_credit_endpoint_is_removed(self):
