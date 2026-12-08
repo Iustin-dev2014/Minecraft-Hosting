@@ -90,5 +90,45 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertIsNone(portal._safe_html("x" * 400001))
 
 
+
+    def test_bank_requires_owner_session_and_creates_private_account(self):
+        response = self.client.get("/api/bank/overview")
+        self.assertEqual(response.status_code, 401)
+        self.login()
+        response = self.client.get("/api/bank/overview")
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data["account"]["id"].startswith("UMN-"))
+        self.assertEqual(data["account"]["balance_minor"], 0)
+        self.assertEqual(data["mode"], "UMN_INTERNAL_SANDBOX")
+
+    def test_bank_demo_credit_is_one_time_and_test_card_can_be_blocked(self):
+        self.login()
+        credit = self.client.post("/api/bank/demo-credit", json={})
+        self.assertEqual(credit.status_code, 200)
+        repeated = self.client.post("/api/bank/demo-credit", json={})
+        self.assertEqual(repeated.status_code, 409)
+        issued = self.client.post("/api/bank/cards", json={"network": "VISA"})
+        self.assertEqual(issued.status_code, 201)
+        card = issued.get_json()["card"]
+        self.assertEqual(card["number"], "4111111111111111")
+        self.assertEqual(card["mode"], "TEST ONLY")
+        blocked = self.client.post("/api/bank/cards/block", json={"card_id": card["id"]})
+        self.assertEqual(blocked.status_code, 200)
+        overview = self.client.get("/api/bank/overview").get_json()
+        self.assertEqual(overview["cards"][0]["status"], "BLOCKED")
+
+    def test_bank_license_checkout_debits_internal_test_balance(self):
+        self.login()
+        self.client.post("/api/bank/demo-credit", json={})
+        paid = self.client.post("/api/bank/license/checkout", json={})
+        self.assertEqual(paid.status_code, 200)
+        data = paid.get_json()
+        self.assertEqual(data["charged_minor"], 1000)
+        self.assertEqual(data["status"], "ACTIVE")
+        self.assertTrue(data["test_address"].startswith("UMN-TEST://invoice/"))
+        overview = self.client.get("/api/bank/overview").get_json()
+        self.assertEqual(overview["account"]["balance_minor"], 99000)
+
 if __name__ == "__main__":
     unittest.main()
