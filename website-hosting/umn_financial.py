@@ -10,11 +10,13 @@ def db():
  ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
  c.executescript("""CREATE TABLE IF NOT EXISTS institutions(owner TEXT PRIMARY KEY,bank_id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,legal_name TEXT NOT NULL,description TEXT NOT NULL,country TEXT NOT NULL,currency TEXT NOT NULL,website TEXT NOT NULL,contact_email TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS accounts(owner TEXT PRIMARY KEY,account_id TEXT UNIQUE NOT NULL,balance_minor INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY,owner TEXT NOT NULL,network TEXT NOT NULL,pan_digest TEXT UNIQUE NOT NULL,last4 TEXT NOT NULL,exp_month INTEGER NOT NULL,exp_year INTEGER NOT NULL,cvv_digest TEXT NOT NULL,holder TEXT NOT NULL,design TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY,owner TEXT NOT NULL,network TEXT NOT NULL,pan_digest TEXT UNIQUE NOT NULL,last4 TEXT NOT NULL,exp_month INTEGER NOT NULL,exp_year INTEGER NOT NULL,cvv_digest TEXT NOT NULL,holder TEXT NOT NULL,design TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,pan_cipher TEXT);
  CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL,kind TEXT NOT NULL,amount_minor INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL,metadata TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,months INTEGER NOT NULL,features TEXT NOT NULL,amount_minor INTEGER NOT NULL,status TEXT NOT NULL,invoice TEXT UNIQUE NOT NULL,created INTEGER NOT NULL,paid_at INTEGER);
  CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");c.commit();return c
+ CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
+ if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
+ c.commit();return c
 def who():
  x=str(session.get("username") or "").strip();return x if x and len(x)<=128 else None
 def secret():
@@ -45,6 +47,14 @@ def newpan(network):
   for d in "0123456789":
    if luhn(b+d):return b+d
 def cvv_for(cid):return str(int(mac("cvv:"+cid)[:8],16)%1000).zfill(3)
+def encrypt_pan(pan,cid):
+ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+ key=hashlib.sha256(b"UMN-BANK-PAN-ENC"+secret()).digest();nonce=secrets.token_bytes(12)
+ return (nonce+AESGCM(key).encrypt(nonce,pan.encode(),cid.encode())).hex()
+def decrypt_pan(value,cid):
+ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+ raw=bytes.fromhex(str(value));key=hashlib.sha256(b"UMN-BANK-PAN-ENC"+secret()).digest()
+ return AESGCM(key).decrypt(raw[:12],raw[12:],cid.encode()).decode()
 @bp.get("/bank")
 def bank_page():
  if not who():return redirect("/login")
@@ -84,9 +94,25 @@ def create_card():
  c=db()
  if not c.execute("SELECT 1 FROM institutions WHERE owner=?",(u,)).fetchone():c.close();return err("Înființează banca înainte de emiterea cardurilor.",409)
  cid="UMN-CARD-"+secrets.token_hex(9).upper();pan=newpan(net);cvv=cvv_for(cid);now=int(time.time());dt=datetime.now(timezone.utc);m=dt.month;y=dt.year+4
- c.execute("INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(cid,u,net,mac(pan),pan[-4:],m,y,mac(cid+":"+cvv),holder,json.dumps({"color":color,"text":label}),"ACTIVE",now))
+ c.execute("INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,u,net,mac(pan),pan[-4:],m,y,mac(cid+":"+cvv),holder,json.dumps({"color":color,"text":label}),"ACTIVE",now,encrypt_pan(pan,cid)))
  c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));c.commit();c.close()
  return jsonify(ok=True,card={"id":cid,"network":net,"number":pan,"expiry_month":m,"expiry_year":y,"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; nu este emis sau procesat de rețelele reale."}),201
+@bp.post("/api/bank/cards/<cid>/reveal")
+def reveal_card(cid):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {}
+ if session.get("owner_2fa_verified") is not True:
+  reauth=current_app.config.get("UMN_FINANCE_REAUTH")
+  if not callable(reauth) or not reauth(d):return err("Confirmă identitatea cu parola contului sau autentifică-te din nou prin 2FA.",401)
+ c=db();r=c.execute("SELECT * FROM cards WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u)).fetchone();c.close()
+ if not r:return err("Card inexistent sau blocat.",404)
+ if (r["exp_year"],r["exp_month"])<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):return err("Card expirat.",410)
+ try:pan=decrypt_pan(r["pan_cipher"],cid)
+ except Exception:return err("Datele criptate ale cardului nu pot fi recuperate.",503)
+ return jsonify(ok=True,card={"id":cid,"network":r["network"],"number":pan,"expiry_month":r["exp_month"],"expiry_year":r["exp_year"],"holder":r["holder"],"cvv":cvv_for(cid),"status":r["status"]})
+
 @bp.post("/api/bank/cards/<cid>/block")
 def block(cid):
  u=who()
