@@ -192,12 +192,16 @@ def pay(token):
   if not callable(reauth) or not reauth(d):return err("Confirmă plata cu parola Owner. Dacă ai 2FA activ, reautentifică-te prin 2FA și reîncearcă.",401)
  pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
  try:m=int(d.get("month"));y=int(d.get("year"));y=y+2000 if y<100 else y
- except (TypeError,ValueError):return err("Datele cardului sunt incorecte.",402)
- if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:return err("Datele cardului sunt incorecte.",402)
+ except (TypeError,ValueError):m=0;y=0
  c=db()
  try:
   c.execute("BEGIN IMMEDIATE");s=c.execute("SELECT s.*,o.plan,o.months,o.features,o.amount_minor,o.invoice,o.status AS order_status FROM checkout s JOIN orders o ON o.order_id=s.order_id WHERE s.token_hash=? AND s.owner=?",(mac(token),u)).fetchone()
   if not s or s["expires"]<=int(time.time()) or s["status"]!="OPEN" or s["order_status"]!="PENDING":c.rollback();return err("Sesiune expirată sau deja utilizată.",409)
+  if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
+   except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
+   return err("Datele cardului sunt incorecte.",402)
   card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
