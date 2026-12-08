@@ -6,7 +6,7 @@ from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_s
 import requests
 bp=Blueprint("umn_financial",__name__)
 ROOT=Path(os.environ.get("UMN_BANK_DATA","server-data/umn-bank"))
-FEATURES={"priority_support":"Asistență prioritară","advanced_analytics":"Analize avansate","extra_sites":"Site-uri suplimentare","custom_branding":"Branding personalizat","automations":"Automatizări","extended_backups":"Backup extins","security_plus":"Securitate avansată","api_access":"Acces API"}
+FEATURES={"visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate"}
 def db():
  ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
  c.executescript("""CREATE TABLE IF NOT EXISTS institutions(owner TEXT PRIMARY KEY,bank_id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,legal_name TEXT NOT NULL,description TEXT NOT NULL,country TEXT NOT NULL,currency TEXT NOT NULL,website TEXT NOT NULL,contact_email TEXT NOT NULL,created INTEGER NOT NULL);
