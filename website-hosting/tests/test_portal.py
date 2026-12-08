@@ -208,8 +208,8 @@ class WebsitePortalTests(unittest.TestCase):
             response = self.client.post(f"/api/checkout/payment/{token}", json=payment, headers=headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["license_id"], "official-license-test")
-        self.assertEqual([x[1] for x in calls], ["/cards/register", "/cards/"+card_id+"/debit", "/fulfill"])
-        self.assertEqual(calls[1][2]["amount_minor"], 3000)
+        self.assertEqual([x[1] for x in calls], ["/cards/"+card_id+"/debit", "/fulfill"])
+        self.assertEqual(calls[0][2]["amount_minor"], 3000)
 
     def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
