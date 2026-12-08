@@ -33,6 +33,11 @@ class WebsitePortalTests(unittest.TestCase):
             if mailbox_verified:
                 state["umn_mailbox_verified"] = True
 
+    def test_hosting_owner_session_maps_to_admin_account_login(self):
+        self.login()
+        with patch.dict(os.environ, {"UMN_ACCOUNT_LOGIN": "Iustin-dev2014"}):
+            self.assertEqual(portal._umn_financial_module.who(), "owner-test")
+
     def test_browser_boolean_cannot_claim_mailbox_verification(self):
         self.login()
         response = self.client.post("/api/website/trial", json={"mailbox_verified": True})
