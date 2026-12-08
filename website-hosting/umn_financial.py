@@ -97,6 +97,10 @@ def overview():
   central,status=admin_finance_call("GET",u)
   if status>=400:raise RuntimeError(str(central.get("error","UMN Admin Finance indisponibil.")))
   if account_data:account_data["balance_minor"]=int(central.get("balance_minor",0))
+  card_data,card_status=admin_finance_call("GET",u,action="/cards")
+  if card_status>=400:raise RuntimeError(str(card_data.get("error","Soldurile cardurilor nu sunt disponibile.")))
+  card_balances={str(item.get("card_id")):int(item.get("balance_minor",0)) for item in card_data.get("cards",[]) if isinstance(item,dict)}
+  for item in cards:item["balance_minor"]=card_balances.get(item["card_id"],0)
   finance_error=None
  except Exception as exc:
   finance_error="Soldul central nu este disponibil momentan: "+str(exc)
@@ -130,6 +134,11 @@ def create_card():
  if not c.execute("SELECT 1 FROM institutions WHERE owner=?",(u,)).fetchone():c.close();return err("Înființează banca înainte de emiterea cardurilor.",409)
  cid="UMN-CARD-"+secrets.token_hex(9).upper();pan=newpan(net);cvv=cvv_for(cid);now=int(time.time());dt=datetime.now(timezone.utc);m=dt.month;y=dt.year+4
  c.execute("INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,u,net,mac(pan),pan[-4:],m,y,mac(cid+":"+cvv),holder,json.dumps({"color":color,"text":label,"extras":extras}),"ACTIVE",now,encrypt_pan(pan,cid)))
+ try:
+  registered,register_status=admin_finance_call("POST",u,{"owner":u,"card_id":cid},"/cards/register")
+  if register_status>=400:raise RuntimeError(str(registered.get("error","Cardul nu a putut fi înregistrat în Admin Finance.")))
+ except Exception as exc:
+  c.rollback();c.close();return err("Admin Finance nu a putut inițializa soldul zero al cardului: "+str(exc),503)
  c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));c.commit();c.close()
  return jsonify(ok=True,card={"id":cid,"network":net,"number":pan,"expiry_month":m,"expiry_year":y,"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; nu este emis sau procesat de rețelele reale."}),201
 @bp.post("/api/bank/cards/<cid>/reveal")
@@ -209,7 +218,7 @@ def pay(token):
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
   ref="UMN-SHOP-"+s["order_id"]
-  central,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":int(s["amount_minor"])},"/debit")
+  central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
   if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
