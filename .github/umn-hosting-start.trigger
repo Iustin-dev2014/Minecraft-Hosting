@@ -11,3 +11,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Load final Admin Finance card-key, order fulfillment and receipt delivery integration.
 
 [restart-hosting] Load official Admin-issued redeemable licenses and aligned CUSTOM feature catalog.
+
+[restart-hosting] Apply final extended Admin API timeout for durable finance commits.
