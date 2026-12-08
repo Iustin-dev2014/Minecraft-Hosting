@@ -9,3 +9,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Deploy UMN Banking card encryption, Admin-ledger payment authority and Shop configurator (2026-12-08).
 
 [restart-hosting] Load final Admin Finance card-key, order fulfillment and receipt delivery integration.
+
+[restart-hosting] Load official Admin-issued redeemable licenses and aligned CUSTOM feature catalog.
