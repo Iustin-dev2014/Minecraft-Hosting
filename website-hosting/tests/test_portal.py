@@ -18,7 +18,7 @@ class WebsitePortalTests(unittest.TestCase):
         os.chdir(self.temp.name)
         from flask import Flask
         self.app = Flask(__name__)
-        self.app.secret_key = "test-only-secret"
+        self.app.secret_key = "test-only-secret-for-umn-financial-tests-2026"
         self.app.register_blueprint(portal.bp)
         self.client = self.app.test_client()
 
