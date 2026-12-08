@@ -5,3 +5,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Verify public Cloudflare edge and keep beta_v2.2 installed
 
 [restart-hosting] Reload UMN Root CA and renew the live HTTPS leaf certificate after CA rotation (2026-12-05).
+
+[restart-hosting] Deploy UMN Banking card encryption, Admin-ledger payment authority and Shop configurator (2026-12-08).
