@@ -38,6 +38,10 @@ def account(d, aid):
     if not row: raise ValueError("account_not_found")
     return row
 
+def ensure_system_account(d, aid, label):
+    d.execute("INSERT OR IGNORE INTO accounts(id,owner) VALUES(?,?)",(aid,label))
+    return aid
+
 def post(d, kind, amount, src=None, dst=None, merchant=None, ref=None):
     if not isinstance(amount,int) or isinstance(amount,bool) or amount<=0 or amount>100_000_000:
         raise ValueError("invalid_amount_minor")
@@ -47,8 +51,17 @@ def post(d, kind, amount, src=None, dst=None, merchant=None, ref=None):
     txid=str(uuid.uuid4())
     d.execute("INSERT INTO transactions(id,kind,status,amount_minor,from_account,to_account,merchant_id,reference) VALUES(?,?,?,?,?,?,?,?)",
               (txid,kind,"approved",amount,src,dst,merchant,ref))
-    if src: d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,src,-amount,kind))
-    if dst: d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,dst,amount,kind))
+    if src:
+        d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,src,-amount,kind))
+    if dst:
+        d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,dst,amount,kind))
+    # Synthetic clearing legs keep each external transaction double-entry balanced.
+    if src and not dst:
+        clearing=ensure_system_account(d,"_UMN_CLEARING_"+kind.upper(),"UMN simulated "+kind+" clearing")
+        d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,clearing,amount,kind+"_clearing"))
+    elif dst and not src:
+        clearing=ensure_system_account(d,"_UMN_CLEARING_"+kind.upper(),"UMN simulated "+kind+" clearing")
+        d.execute("INSERT INTO ledger(txid,account_id,amount_minor,kind) VALUES(?,?,?,?)",(txid,clearing,-amount,kind+"_clearing"))
     return txid
 
 # Small educational ISO 8583 ASCII packager: MTI + field bitmap + field data.
