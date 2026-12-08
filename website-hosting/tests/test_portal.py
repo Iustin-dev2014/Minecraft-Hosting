@@ -103,13 +103,23 @@ class WebsitePortalTests(unittest.TestCase):
         response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 401)
         self.login()
-        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 200)):
+        with patch.object(portal._umn_financial_module, "admin_finance_call") as admin_call:
             response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertIsNone(data["institution"])
         self.assertIsNone(data["account"])
         self.assertEqual(data["mode"], "UMN_INTERNAL_SIMULATION")
+        admin_call.assert_not_called()
+
+    def test_bank_page_renders_interactive_setup_and_card_studio(self):
+        self.login()
+        response = self.client.get("/bank")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        for marker in ("UMN Banking", "id=\"setup\"", "Create Bank",
+                       "Create Card · Card Studio", "Looks Good", "createBank()", "createCard()"):
+            self.assertIn(marker, page)
 
     def test_bank_creation_and_virtual_card_issue_are_owner_scoped(self):
         self.login()
@@ -180,7 +190,7 @@ class WebsitePortalTests(unittest.TestCase):
             response = self.client.post(f"/api/checkout/payment/{token}", json=payment, headers=headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["license_id"], "official-license-test")
-        self.assertEqual([x[1] for x in calls], ["", "/fulfill"])
+        self.assertEqual([x[1] for x in calls], ["/debit", "/fulfill"])
         self.assertEqual(calls[0][2]["amount_minor"], 3000)
 
     def test_old_user_demo_credit_endpoint_is_removed(self):
