@@ -2370,6 +2370,8 @@ jobs:
             user = users.get(username, {})
             return user.get('role') == 'Owner' and verify_password(str(data.get('password') or ''), user.get('password', ''))
 
+        app.config['UMN_FINANCE_REAUTH'] = owner_2fa_reauthenticate
+
         @app.post('/api/2fa/email/send')
         @roles('Owner')
         def owner_2fa_email_send():
