@@ -186,8 +186,9 @@ class WebsitePortalTests(unittest.TestCase):
         bank = {"name":"Payment Bank","legal_name":"Payment Bank SRL","description":"Test",
                 "country":"Romania","website":"","contact_email":""}
         self.client.post("/api/bank/create", json=bank, headers=headers)
-        issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
-             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
+        with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 201)):
+            issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
+                 "design":{"color":"#123456","text":"UMN"}}, headers=headers)
         self.assertEqual(issued.status_code, 201)
         card_id = issued.get_json()["card"]["id"]
         details = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers).get_json()["card"]
@@ -208,7 +209,7 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["license_id"], "official-license-test")
         self.assertEqual([x[1] for x in calls], ["/cards/register", "/cards/"+card_id+"/debit", "/fulfill"])
-        self.assertEqual(calls[0][2]["amount_minor"], 3000)
+        self.assertEqual(calls[1][2]["amount_minor"], 3000)
 
     def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
