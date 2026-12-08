@@ -20,10 +20,20 @@ def db():
  c.commit();return c
 def who():
  x=str(session.get("username") or "").strip();return x if x and len(x)<=128 else None
+_CARD_SECRET_CACHE=None
 def secret():
- x=str(os.environ.get("UMN_BANK_CARD_SECRET") or current_app.secret_key or "")
- if len(x)<32:raise RuntimeError("UMN_BANK_CARD_SECRET requires at least 32 characters")
- return x.encode()
+ global _CARD_SECRET_CACHE
+ configured=os.environ.get("UMN_BANK_CARD_SECRET")
+ if configured and len(configured)>=32:return configured.encode()
+ if current_app.testing:
+  return hashlib.sha256(str(current_app.secret_key or "UMN-FINANCE-TEST-KEY").encode()).digest()
+ if _CARD_SECRET_CACHE is None:
+  data,status=admin_finance_call("GET",str(session.get("username") or ""),action="/card-key")
+  if status>=400:raise RuntimeError("Cheia persistentă de criptare UMN nu este disponibilă în Admin.")
+  try:_CARD_SECRET_CACHE=bytes.fromhex(str(data["key"]))
+  except Exception:raise RuntimeError("Admin a returnat o cheie de criptare invalidă.")
+  if len(_CARD_SECRET_CACHE)!=32:raise RuntimeError("Cheia de criptare UMN are o lungime invalidă.")
+ return _CARD_SECRET_CACHE
 def mac(x):return hmac.new(secret(),x.encode(),hashlib.sha256).hexdigest()
 def csrf():
  a=str(session.get("csrf") or "");b=str(request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf") or "")
