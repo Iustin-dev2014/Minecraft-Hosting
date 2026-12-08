@@ -112,6 +112,19 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual(data["mode"], "UMN_INTERNAL_SIMULATION")
         admin_call.assert_not_called()
 
+    def test_hosting_bank_navigation_uses_valid_same_origin_link(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "hosting-V1.19-umn.yml"
+        source = workflow.read_text(encoding="utf-8")
+        self.assertIn('onclick="location.assign(this.dataset.href)" data-href="/bank"', source)
+        self.assertNotIn("window.location.href=\\\\'/bank", source)
+
+    def test_bank_setup_remains_visible_without_javascript(self):
+        self.login()
+        response = self.client.get("/bank")
+        page = response.get_data(as_text=True)
+        self.assertIn('id="setup" class="panel"', page)
+        self.assertNotIn('id="setup" class="panel hidden"', page)
+
     def test_bank_page_renders_interactive_setup_and_card_studio(self):
         self.login()
         response = self.client.get("/bank")
