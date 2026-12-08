@@ -28,12 +28,12 @@ def mac(x):return hmac.new(secret(),x.encode(),hashlib.sha256).hexdigest()
 def csrf():
  a=str(session.get("csrf") or "");b=str(request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf") or "")
  return bool(a) and hmac.compare_digest(a,b)
-def admin_finance_call(method,owner,payload=None):
+def admin_finance_call(method,owner,payload=None,action=""):
  ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP") or "").strip()
  iid=str(os.environ.get("UMN_INSTANCE_ID") or "").strip()
  if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})",ip) or not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}",iid):
   raise RuntimeError("Conexiunea privată către UMN Admin nu este configurată.")
- url=f"http://{ip}:8787/api/v1/finance/{iid}"
+ url=f"http://{ip}:8787/api/v1/finance/{iid}"+str(action or "")
  response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=20)
  try:data=response.json()
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
@@ -181,14 +181,23 @@ def pay(token):
   if not s or s["expires"]<=int(time.time()) or s["status"]!="OPEN" or s["order_status"]!="PENDING":c.rollback();return err("Sesiune expirată sau deja utilizată.",409)
   card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
-   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Card invalid, expirat sau blocat.",402)
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
+   except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
+   return err("Card invalid, expirat sau blocat.",402)
   ref="UMN-SHOP-"+s["order_id"]
   central,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":int(s["amount_minor"])})
   if status==402:
-   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Sold insuficient.",402)
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
+   except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
+   return err("Sold insuficient.",402)
   if status>=400:c.rollback();return err("UMN Admin Finance indisponibil; plata nu a fost executată.",503)
+  fulfillment,fstatus=admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"])},"/fulfill")
+  if fstatus>=400:c.rollback();return err("Plata a fost autorizată, dar livrarea licenței este în așteptare. Reîncearcă; debitarea este protejată împotriva dublării.",503)
+  lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
   c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
-  exp=now+s["months"]*30*86400;lid="UMN-LIC-"+secrets.token_hex(12).upper();c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
+  c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref)
  except Exception:c.rollback();raise
  finally:c.close()
