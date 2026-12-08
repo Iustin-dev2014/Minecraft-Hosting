@@ -3,6 +3,7 @@ import hashlib,hmac,json,os,re,secrets,sqlite3,time
 from pathlib import Path
 from datetime import datetime,timezone
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
+import requests
 bp=Blueprint("umn_financial",__name__)
 ROOT=Path(os.environ.get("UMN_BANK_DATA","server-data/umn-bank"))
 FEATURES={"priority_support":"Asistență prioritară","advanced_analytics":"Analize avansate","extra_sites":"Site-uri suplimentare","custom_branding":"Branding personalizat","automations":"Automatizări","extended_backups":"Backup extins","security_plus":"Securitate avansată","api_access":"Acces API"}
@@ -27,6 +28,16 @@ def mac(x):return hmac.new(secret(),x.encode(),hashlib.sha256).hexdigest()
 def csrf():
  a=str(session.get("csrf") or "");b=str(request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf") or "")
  return bool(a) and hmac.compare_digest(a,b)
+def admin_finance_call(method,owner,payload=None):
+ ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP") or "").strip()
+ iid=str(os.environ.get("UMN_INSTANCE_ID") or "").strip()
+ if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})",ip) or not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}",iid):
+  raise RuntimeError("Conexiunea privată către UMN Admin nu este configurată.")
+ url=f"http://{ip}:8787/api/v1/finance/{iid}"
+ response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=20)
+ try:data=response.json()
+ except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
+ return data,response.status_code
 def err(s,n=400):return jsonify(ok=False,error=s),n
 def account(c,u):
  r=c.execute("SELECT * FROM accounts WHERE owner=?",(u,)).fetchone()
@@ -66,7 +77,12 @@ def overview():
  c=db();i=c.execute("SELECT * FROM institutions WHERE owner=?",(u,)).fetchone();a=c.execute("SELECT account_id,balance_minor FROM accounts WHERE owner=?",(u,)).fetchone()
  cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,exp_month,exp_year,holder,design,status FROM cards WHERE owner=? ORDER BY created DESC",(u,))]
  tx=[dict(x) for x in c.execute("SELECT kind,amount_minor,reference,created FROM ledger WHERE owner=? ORDER BY id DESC LIMIT 50",(u,))]
- c.close();return jsonify(ok=True,institution=dict(i) if i else None,account=dict(a) if a else None,cards=cards,transactions=tx,currency="RON",mode="UMN_INTERNAL_SIMULATION")
+ c.close()
+ central,status=admin_finance_call("GET",u)
+ if status>=400:return err(central.get("error","UMN Admin Finance indisponibil."),503)
+ account_data=dict(a) if a else None
+ if account_data:account_data["balance_minor"]=int(central.get("balance_minor",0))
+ return jsonify(ok=True,institution=dict(i) if i else None,account=account_data,cards=cards,transactions=tx,currency="RON",mode="UMN_INTERNAL_SIMULATION",balance_authority="DASHBIRD_ADMIN")
 @bp.post("/api/bank/create")
 def create_bank():
  u=who()
@@ -166,10 +182,12 @@ def pay(token):
   card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Card invalid, expirat sau blocat.",402)
-  a=c.execute("SELECT balance_minor FROM accounts WHERE owner=?",(u,)).fetchone()
-  if not a or a["balance_minor"]<s["amount_minor"]:
+  ref="UMN-SHOP-"+s["order_id"]
+  central,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":int(s["amount_minor"])})
+  if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit();return err("Sold insuficient.",402)
-  ref="PAY-"+secrets.token_hex(12).upper();c.execute("UPDATE accounts SET balance_minor=balance_minor-? WHERE owner=?",(s["amount_minor"],u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"]}),now))
+  if status>=400:c.rollback();return err("UMN Admin Finance indisponibil; plata nu a fost executată.",503)
+  c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
   exp=now+s["months"]*30*86400;lid="UMN-LIC-"+secrets.token_hex(12).upper();c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref)
  except Exception:c.rollback();raise
