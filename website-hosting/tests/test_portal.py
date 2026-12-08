@@ -91,44 +91,55 @@ class WebsitePortalTests(unittest.TestCase):
 
 
 
-    def test_bank_requires_owner_session_and_creates_private_account(self):
+    def test_bank_requires_owner_session_and_creates_no_automatic_balance(self):
         response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 401)
         self.login()
         response = self.client.get("/api/bank/overview")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
-        self.assertTrue(data["account"]["id"].startswith("UMN-"))
-        self.assertEqual(data["account"]["balance_minor"], 0)
-        self.assertEqual(data["mode"], "UMN_INTERNAL_SANDBOX")
+        self.assertIsNone(data["institution"])
+        self.assertIsNone(data["account"])
+        self.assertEqual(data["mode"], "UMN_INTERNAL_SIMULATION")
 
-    def test_bank_demo_credit_is_one_time_and_test_card_can_be_blocked(self):
+    def test_bank_creation_and_virtual_card_issue_are_owner_scoped(self):
         self.login()
-        credit = self.client.post("/api/bank/demo-credit", json={})
-        self.assertEqual(credit.status_code, 200)
-        repeated = self.client.post("/api/bank/demo-credit", json={})
-        self.assertEqual(repeated.status_code, 409)
-        issued = self.client.post("/api/bank/cards", json={"network": "VISA"})
+        with self.client.session_transaction() as state:
+            state["csrf"] = "test-csrf-token"
+        headers = {"X-CSRF-Token": "test-csrf-token"}
+        payload = {"name":"Test Digital Bank","legal_name":"Test Digital Bank SRL",
+                   "description":"Bancă internă de test","country":"Romania",
+                   "website":"https://bank.example.umn.internal","contact_email":"bank@example.umn.internal"}
+        created = self.client.post("/api/bank/create", json=payload, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        duplicate = self.client.post("/api/bank/create", json=payload, headers=headers)
+        self.assertEqual(duplicate.status_code, 409)
+        issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
+             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
         self.assertEqual(issued.status_code, 201)
         card = issued.get_json()["card"]
-        self.assertEqual(card["number"], "4111111111111111")
-        self.assertEqual(card["mode"], "TEST ONLY")
-        blocked = self.client.post("/api/bank/cards/block", json={"card_id": card["id"]})
-        self.assertEqual(blocked.status_code, 200)
+        self.assertEqual(len(card["number"]), 16)
+        self.assertEqual(card["cvv"], "•••")
         overview = self.client.get("/api/bank/overview").get_json()
-        self.assertEqual(overview["cards"][0]["status"], "BLOCKED")
+        self.assertEqual(overview["account"]["balance_minor"], 0)
+        self.assertEqual(overview["cards"][0]["last4"], card["number"][-4:])
 
-    def test_bank_license_checkout_debits_internal_test_balance(self):
+    def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
-        self.client.post("/api/bank/demo-credit", json={})
-        paid = self.client.post("/api/bank/license/checkout", json={})
-        self.assertEqual(paid.status_code, 200)
-        data = paid.get_json()
-        self.assertEqual(data["charged_minor"], 1000)
-        self.assertEqual(data["status"], "ACTIVE")
-        self.assertTrue(data["test_address"].startswith("UMN-TEST://invoice/"))
-        overview = self.client.get("/api/bank/overview").get_json()
-        self.assertEqual(overview["account"]["balance_minor"], 99000)
+        response = self.client.post("/api/bank/demo-credit", json={})
+        self.assertEqual(response.status_code, 404)
+
+    def test_shop_requires_owner_session_and_valid_custom_features(self):
+        self.login()
+        with self.client.session_transaction() as state:
+            state["csrf"] = "test-csrf-token"
+        headers = {"X-CSRF-Token":"test-csrf-token"}
+        invalid = self.client.post("/api/shop/orders", json={"plan":"CUSTOM","months":1,"features":["made_up"]}, headers=headers)
+        self.assertEqual(invalid.status_code, 400)
+        valid = self.client.post("/api/shop/orders", json={"plan":"FULL","months":2,"features":[]}, headers=headers)
+        self.assertEqual(valid.status_code, 201)
+        self.assertEqual(valid.get_json()["amount_minor"], 6000)
+        self.assertIn("/checkout/payment/session/", valid.get_json()["checkout_path"])
 
 if __name__ == "__main__":
     unittest.main()
