@@ -21,3 +21,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Load canonical Owner-to-Admin account mapping and final verified build.
 
 [restart-hosting] Deploy fixed Bank page/navigation, Admin per-card balances, corrected card debit and checkout delivery integration.
+
+[restart-hosting] Include idempotent retry for paid orders awaiting UMN license email delivery.
