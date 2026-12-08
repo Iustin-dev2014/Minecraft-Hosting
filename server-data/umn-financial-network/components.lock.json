@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "project": "UMN Financial Network",
+  "policy": "Only explicitly licensed sources may be vendored or modified. A repository's public visibility is not a license.",
+  "components": [
+    {
+      "id": "paymentlab",
+      "repository": "https://github.com/fatihbulut/paymentlab",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "planned_use": "ISO 8583 acquirer/issuer simulator, web transaction inspector, TCP switch flow",
+      "decision": "approved_candidate",
+      "integration": "Adapt behind UMN payment-switch API; preserve MIT notice; isolate its schema and persistence until reconciled with UMN ledger."
+    },
+    {
+      "id": "isosim",
+      "repository": "https://github.com/rkbalgi/isosim",
+      "license": "Apache-2.0",
+      "license_file": "LICENSE",
+      "planned_use": "ISO 8583 specification-driven packager, server/client simulator and message test UI",
+      "decision": "approved_candidate",
+      "integration": "Evaluate as test tooling or selectively vendor after dependency/security review; preserve Apache-2.0 license and NOTICE requirements."
+    },
+    {
+      "id": "prinnotech-ecommerce-template",
+      "repository": "https://github.com/prinnotech/ecommerce-template",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "planned_use": "Storefront and administration UI patterns",
+      "decision": "approved_candidate",
+      "integration": "Adapt storefront/admin patterns; do not allow its backend to become a second source of truth for balances."
+    },
+    {
+      "id": "atm-xfsSimulator",
+      "repository": "https://github.com/tarenjit/atm-xfsSimulator",
+      "license": null,
+      "license_file": null,
+      "planned_use": "ATM/XFS simulator",
+      "decision": "blocked_no_confirmed_license",
+      "integration": "Do not copy, vendor, modify or execute until an explicit license is supplied."
+    },
+    {
+      "id": "intelliDean-ISO-8583",
+      "repository": "https://github.com/intelliDean/ISO-8583",
+      "license": null,
+      "license_file": null,
+      "planned_use": "ISO 8583 engine and web control center",
+      "decision": "blocked_no_confirmed_license",
+      "integration": "Do not copy, vendor, modify or execute until an explicit license is supplied."
+    }
+  ],
+  "notes": [
+    "No real payment processor or bank rails are connected.",
+    "The 10 RON/month subscription is a simulated UMN charge only.",
+    "Candidate selection does not imply completed integration or production readiness."
+  ]
+}
