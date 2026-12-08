@@ -124,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
         if path=="/health": return self.send(200,{"ok":True,"service":"umn-financial-network","mode":"simulation"})
+        if path=="/":
+            try: return self.send(200,Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"),"text/html")
+            except OSError: return self.send(503,{"error":"dashboard_unavailable"})
         if not self.authorized(): return self.send(401,{"error":"unauthorized"})
         bits=path.strip("/").split("/")
         try:
