@@ -127,6 +127,55 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual(overview["account"]["balance_minor"], 0)
         self.assertEqual(overview["cards"][0]["last4"], card["number"][-4:])
 
+    def test_virtual_card_reveal_requires_verified_identity_and_returns_cvv(self):
+        self.login()
+        with self.client.session_transaction() as state:
+            state["csrf"] = "test-csrf-token"
+            state["owner_2fa_verified"] = True
+        headers = {"X-CSRF-Token": "test-csrf-token"}
+        payload = {"name":"Reveal Bank","legal_name":"Reveal Bank SRL","description":"Test",
+                   "country":"Romania","website":"","contact_email":""}
+        self.client.post("/api/bank/create", json=payload, headers=headers)
+        issued = self.client.post("/api/bank/cards", json={"network":"MASTERCARD","holder":"TEST HOLDER",
+             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
+        self.assertEqual(issued.status_code, 201)
+        card_id = issued.get_json()["card"]["id"]
+        revealed = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers)
+        self.assertEqual(revealed.status_code, 200)
+        self.assertEqual(len(revealed.get_json()["card"]["cvv"]), 3)
+        self.assertTrue(revealed.get_json()["card"]["number"].startswith(("51","52","53","54","55")))
+
+    def test_shop_payment_uses_admin_debit_and_fulfills_official_license(self):
+        self.login()
+        with self.client.session_transaction() as state:
+            state["csrf"] = "test-csrf-token"
+            state["owner_2fa_verified"] = True
+        headers = {"X-CSRF-Token": "test-csrf-token"}
+        bank = {"name":"Payment Bank","legal_name":"Payment Bank SRL","description":"Test",
+                "country":"Romania","website":"","contact_email":""}
+        self.client.post("/api/bank/create", json=bank, headers=headers)
+        issued = self.client.post("/api/bank/cards", json={"network":"VISA","holder":"TEST HOLDER",
+             "design":{"color":"#123456","text":"UMN"}}, headers=headers)
+        self.assertEqual(issued.status_code, 201)
+        card_id = issued.get_json()["card"]["id"]
+        details = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers).get_json()["card"]
+        order = self.client.post("/api/shop/orders", json={"plan":"FULL","months":1,"features":[]}, headers=headers).get_json()
+        token = order["checkout_path"].rsplit("/", 1)[-1]
+        calls = []
+        def admin_call(method, owner, payload=None, action=""):
+            calls.append((method, action, payload))
+            if action == "/fulfill":
+                return {"license_id":"official-license-test","expires":1999999999}, 201
+            return {"balance_minor":0}, 200
+        payment = {"number":details["number"],"month":details["expiry_month"],
+                   "year":details["expiry_year"],"cvv":details["cvv"]}
+        with patch.object(portal._umn_financial_module, "admin_finance_call", side_effect=admin_call):
+            response = self.client.post(f"/api/checkout/payment/{token}", json=payment, headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["license_id"], "official-license-test")
+        self.assertEqual([x[1] for x in calls], ["", "/fulfill"])
+        self.assertEqual(calls[0][2]["amount_minor"], 3000)
+
     def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
         response = self.client.post("/api/bank/demo-credit", json={})
