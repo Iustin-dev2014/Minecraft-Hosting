@@ -15,3 +15,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Apply final extended Admin API timeout for durable finance commits.
 
 [restart-hosting] Load final card-network range and Shop result-return flow.
+
+[restart-hosting] Load tested Admin-backed checkout fulfillment and card reveal regression tests.
