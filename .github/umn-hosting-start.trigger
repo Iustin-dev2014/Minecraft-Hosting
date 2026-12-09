@@ -42,3 +42,5 @@ UMN deployment: Modrinth catalog + PostgreSQL-backed durable Admin state sync
 UMN deployment retry: embedded HTML/YAML escaping corrected; Modrinth and Admin state sync
 
 UMN deployment: commit world checkpoint before Admin retries
+
+UMN deployment: final Admin snapshot follows the final durable repository checkpoint
