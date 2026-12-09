@@ -64,3 +64,5 @@ UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting
 [restart-hosting] Verify Shop and Checkout against the authoritative private CoreDNS server (runner system DNS stays disabled) after green CI (2026-12-09).
 
 [restart-hosting] Re-run Hosting with corrected Unicode-safe Shop/Checkout DNS, TLS and route-isolation smoke test after CI pass (2026-12-09).
+
+[restart-hosting] Deploy Shop API JSON authentication response fix; prevent HTML redirects from breaking checkout fetch JSON parsing (2026-12-09).
