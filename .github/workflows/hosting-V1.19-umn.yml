@@ -4087,10 +4087,12 @@ jobs:
         if not isinstance(website_names, list):
             raise SystemExit("UMN HTTPS: Admin returned an invalid published-hostname list.")
         valid_website_names = []
+        finance_service_names = {"shop.umn.internal", "checkout.api.umn.internal"}
         for name in website_names:
             normalized = str(name).strip().lower() if isinstance(name, str) else ""
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.umn\.internal", normalized):
-                raise SystemExit("UMN HTTPS: Admin returned an invalid published website hostname.")
+            is_single_label_site = bool(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.umn\.internal", normalized))
+            if normalized not in finance_service_names and not is_single_label_site:
+                raise SystemExit("UMN HTTPS: Admin returned an invalid published website or approved Finance hostname.")
             valid_website_names.append(normalized)
         san_names = sorted(set([dns_name] + valid_website_names))
 
