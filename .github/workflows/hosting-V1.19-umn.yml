@@ -911,7 +911,7 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         sudo apt-get update
-        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin
+        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils
         sudo setcap cap_net_bind_service=+ep "$(readlink -f .venv/bin/python)"
         getcap "$(readlink -f .venv/bin/python)" || true
         .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
@@ -4402,13 +4402,22 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         RUNNER_TS_IP="$(tailscale ip -4 | head -n 1)"
+        ADMIN_IP="$UMN_ADMIN_TAILSCALE_IP"
         for host in shop.umn.internal checkout.api.umn.internal; do
-          RESOLVED="$(getent ahostsv4 "$host" | awk 'NR == 1 {print $1}')"
+          RESOLVED=""
+          for attempt in $(seq 1 8); do
+            RESOLVED="$(dig +time=3 +tries=1 +short @"$ADMIN_IP" "$host" A | head -n 1)"
+            if [ "$RESOLVED" = "$RUNNER_TS_IP" ]; then break; fi
+            echo "[UMN Finance] Waiting for CoreDNS hosts-file reload for $host (attempt $attempt/8; got '${RESOLVED:-unresolved}')."
+            sleep 5
+          done
           if [ "$RESOLVED" != "$RUNNER_TS_IP" ]; then
             echo "::error::UMN Finance DNS mismatch for $host: expected $RUNNER_TS_IP, got '${RESOLVED:-unresolved}'."
+            dig +time=3 +tries=1 @"$ADMIN_IP" "$host" A || true
+            cat database/hosts.umn.internal 2>/dev/null || true
             exit 1
           fi
-          echo "[UMN Finance] DNS verified: $host -> $RESOLVED"
+          echo "[UMN Finance] Private CoreDNS verified: $host -> $RESOLVED"
         done
         SHOP_CODE="$(curl --silent --show-error --resolve "shop.umn.internal:8443:$RUNNER_TS_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-shop-smoke.html -w '%{http_code}' "https://shop.umn.internal:8443/shop")"
         if [ "$SHOP_CODE" != "200" ] || ! grep -q "<title>UMN Shop</title>" /tmp/umn-shop-smoke.html; then
