@@ -183,6 +183,7 @@ class WebsitePortalTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             state["csrf"] = "test-csrf-token"
             state["owner_2fa_verified"] = True
+            state["owner_finance_reauth_until"] = 9999999999
         headers = {"X-CSRF-Token": "test-csrf-token"}
         bank = {"name":"Payment Bank","legal_name":"Payment Bank SRL","description":"Test",
                 "country":"Romania","website":"","contact_email":""}
@@ -194,7 +195,7 @@ class WebsitePortalTests(unittest.TestCase):
         card_id = issued.get_json()["card"]["id"]
         details = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers).get_json()["card"]
         order = self.client.post("/api/shop/orders", json={"plan":"FULL","months":1,"features":[]}, headers=headers).get_json()
-        token = order["checkout_path"].rsplit("/", 1)[-1]
+        token = order["checkout_path"].split("?", 1)[0].rsplit("/", 1)[-1]
         calls = []
         def admin_call(method, owner, payload=None, action=""):
             calls.append((method, action, payload))
