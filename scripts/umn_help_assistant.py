@@ -38,7 +38,7 @@ const csrf={{ csrf|tojson }};
 const history=[];
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
 function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
-function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
+function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
 const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
 async function sendMessage(){const text=promptEl.value.trim();if(!text||send.disabled)return;promptEl.value='';bubble(text,'user');history.push({role:'user',content:text});send.disabled=true;statusEl.textContent='Asistentul se gândește…';try{const r=await fetch('/api/help/chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({messages:history.slice(-12)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Serviciul AI nu este disponibil');const reply=d.reply||'Am primit răspunsul.';bubble(reply,'assistant');history.push({role:'assistant',content:reply});if(d.action&&d.approval_token)actionCard(d.action,d.approval_token);statusEl.textContent='';}catch(e){bubble('Nu am putut obține răspunsul: '+e.message,'assistant');statusEl.textContent='';}finally{send.disabled=false;promptEl.focus()}}
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
@@ -130,11 +130,23 @@ def register_help_assistant(app, context_provider):
             "server_stop":("/api/stop",{}),
             "server_restart":("/api/restart",{}),
             "server_install":("/api/install",args),
+            "backup_create":("/api/backups/create",{}),
+            "backup_restore":("/api/backups/restore",args),
+            "mod_install":("/api/addons/install",args),
+            "account_user_create":("/api/users",{"username":str(args.get("username","")),"password":secrets.token_urlsafe(24),"role":str(args.get("role","Moderator"))}),
+            "player_action":("/api/player",args),
+            "file_save":("/api/files/save",args),
         }
         if name not in routes:
             session.pop("umn_help_pending_action",None)
             return jsonify(ok=False,error="Acțiunea nu este permisă."),403
         path,data=routes[name]
+        if name=="mod_install" and (data.get("type") not in {"mods","plugins"} or not __import__("re").fullmatch(r"[A-Za-z0-9]{6,64}",str(data.get("version_id","")))):
+            session.pop("umn_help_pending_action",None)
+            return jsonify(ok=False,error="Identificatorul versiunii Modrinth este invalid."),400
+        if name=="account_user_create" and not __import__("re").fullmatch(r"[A-Za-z0-9_-]{3,24}",str(data.get("username",""))):
+            session.pop("umn_help_pending_action",None)
+            return jsonify(ok=False,error="Numele utilizatorului este invalid."),400
         # Re-enter the existing authenticated Flask route so its role checks,
         # MFA checks, validation and business logic remain authoritative.
         serializer=app.session_interface.get_signing_serializer(app)
@@ -149,5 +161,12 @@ def register_help_assistant(app, context_provider):
         session.pop("umn_help_pending_action",None)
         if status>=400 or not isinstance(result,dict) or result.get("ok") is False:
             return jsonify(ok=False,error=(result or {}).get("error") or (result or {}).get("message") or "Operațiunea a fost refuzată de dashboard."),status
-        return jsonify(ok=True,message=(result or {}).get("message") or "Operațiunea a fost executată.")
+        message=(result or {}).get("message") or "Operațiunea a fost executată."
+        if name=="account_user_create":
+            message="Utilizator creat: "+str(data.get("username"))+" · rol "+str(data.get("role"))+". Parola generată o singură dată: "+str(data.get("password"))
+        elif name=="backup_create":
+            message="Backup creat: "+str((result or {}).get("name") or "gata")
+        elif name=="mod_install":
+            message="Instalarea a fost pornită. Verifică progresul în fila Mods/Plugins."
+        return jsonify(ok=True,message=message)
     app.register_blueprint(bp)
