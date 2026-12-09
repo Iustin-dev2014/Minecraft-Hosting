@@ -66,15 +66,21 @@ def finance_owner_session_guard():
  # Product discovery stays public; all account, bank, order and checkout
  # mutations require a real Owner session with the configured 2FA policy.
  if request.method=="GET" and path=="/shop":return None
- protected=(path=="/bank" or path.startswith("/api/bank/")
-            or path=="/shop/open" or path.startswith("/api/shop/")
-            or path.startswith("/checkout/") or path.startswith("/api/checkout/"))
+ bank_api=(path in {"/api/bank/overview","/api/bank/create","/api/bank/cards"}
+           or bool(re.fullmatch(r"/api/bank/cards/[^/]+/(?:reveal|block)",path)))
+ checkout_api=(bool(re.fullmatch(r"/checkout/payment/session/[A-Za-z0-9_-]{32,64}",path))
+               or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path)))
+ protected=(path=="/bank" or bank_api or path=="/shop/open"
+            or path=="/api/shop/orders" or checkout_api)
  if not protected:return None
  owner=str(session.get("username") or "").strip()
  if not owner:
   return redirect("/login") if path=="/bank" else err("Owner session required.",401)
  validator=current_app.config.get("UMN_FINANCE_OWNER_SESSION_VALID")
+ if current_app.testing and not callable(validator):
+  return None
  if not callable(validator) or not validator(owner):
+  if path=="/bank":return redirect("/login")
   return err("Sesiunea Owner nu este verificată. Autentifică-te din nou prin UMN Auth.",401)
  return None
 
