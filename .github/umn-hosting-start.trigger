@@ -24,3 +24,4 @@ UMN Minecraft Hosting V-2.0 deployment request
 
 [restart-hosting] Include idempotent retry for paid orders awaiting UMN license email delivery.
 [restart-hosting] Deploy Bank navigation using explicit top-level routing and stable Admin Finance card key.
+[restart-hosting] Deploy UMN Shop and Checkout domains, one-time cross-host session handoff, and fixed Bank navigation.
