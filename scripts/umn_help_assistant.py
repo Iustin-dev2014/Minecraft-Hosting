@@ -31,7 +31,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 </style></head><body><main>
 <div class="top"><div><div class="pill">UMN · SMART ASSISTANT</div><h1>✨ Need Help?</h1><p class="sub">Întreabă orice despre Minecraft Hosting și DASHBIRD Admin. Asistentul poate propune operațiuni, dar nu modifică nimic fără aprobarea ta explicită.</p></div><button class="secondary" onclick="location.href='/'">← Dashboard</button></div>
 <section class="panel"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="secondary" onclick="newChat()">＋ Chat nou</button><button class="secondary" onclick="loadChats()">↻ Reîncarcă istoricul</button><select id="savedChats" aria-label="Conversații salvate" onchange="openChat(this.value)" style="flex:1;min-width:180px;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:10px;padding:10px"><option value="">Conversații salvate…</option></select><button class="deny" onclick="deleteChat()">Șterge chat</button></div><div id="chat" aria-live="polite"><div class="msg assistant">Salut! 😊 Sunt asistentul UMN. Te pot ajuta cu serverul, configurarea, modurile și funcțiile disponibile. Spune-mi ce vrei să faci!</div></div>
-<div class="composer"><textarea id="prompt" maxlength="8000" placeholder="Scrie întrebarea ta..."></textarea><button id="send" onclick="sendMessage()">Trimite ↗</button></div><div id="status" class="status" role="status"></div>
+<div class="composer"><textarea id="prompt" maxlength="8000" placeholder="Scrie întrebarea ta..."></textarea><button id="send" type="button">Trimite ↗</button></div><div id="status" class="status" role="status"></div>
 <p class="sub" style="font-size:12px">Datele trimise furnizorului AI includ doar mesajele conversației și contextul tehnic minim al instanței. Cheile, parolele, tokenurile și secretele Admin nu sunt transmise.</p>
 </section></main>
 <script>
@@ -42,13 +42,84 @@ function bubble(text,who){const el=document.createElement('div');el.className='m
 async function openHelp(){try{const r=await fetch('/api/help/dashboard-url');const d=await r.json();if(r.ok&&d.dashboard_url){const target=new URL('/help',d.dashboard_url);location.assign(target.href);return}}catch(e){}location.assign('/help')}
 function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}else if(action.name==='mod_install'){const detail=document.createElement('div');detail.textContent=(action.args.project_title||action.args.type)+' · '+(action.args.version_number||('release '+action.args.version_id))+' · Minecraft '+(action.args.minecraft_version||'')+' · '+(action.args.loader||'');box.appendChild(detail)}else if(action.name==='backup_restore'){const detail=document.createElement('div');detail.textContent=action.args.name;box.appendChild(detail)}else if(action.name==='account_user_create'){const detail=document.createElement('div');detail.textContent=action.args.username+' · '+action.args.role;box.appendChild(detail)}else if(action.name==='player_action'){const detail=document.createElement('div');detail.textContent=action.args.action+' · '+action.args.name;box.appendChild(detail)}else if(action.name==='file_save'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent=action.args.path+'\n'+String(action.args.content||'');box.appendChild(detail)}else if(action.name==='send_email'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent='Către: '+action.args.to+'\nSubiect: '+action.args.subject+'\n\n'+String(action.args.body||'');box.appendChild(detail)}
 const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
-function newChat(){chatId=crypto.randomUUID().replace(/-/g,'');chatTitle='Conversație nouă';history=[];turns=0;contextRefreshPending=true;chat.replaceChildren();bubble('Salut! 😊 Sunt asistentul UMN. Cu ce te pot ajuta?','assistant');document.getElementById('savedChats').value='';statusEl.textContent='Chat nou';}
+function newChat(){chatId=makeChatId();chatTitle='Conversație nouă';history=[];turns=0;contextRefreshPending=true;chat.replaceChildren();bubble('Salut! 😊 Sunt asistentul UMN. Cu ce te pot ajuta?','assistant');document.getElementById('savedChats').value='';statusEl.textContent='Chat nou';}
 async function saveChat(){if(!chatId)chatId=crypto.randomUUID().replace(/-/g,'');try{await fetch('/api/help/chats/'+chatId,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({title:chatTitle,messages:history})});}catch(e){}}
 async function loadChats(){try{const r=await fetch('/api/help/chats');const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Istoricul nu este disponibil');const s=document.getElementById('savedChats');s.replaceChildren(new Option('Conversații salvate…',''));for(const x of d.chats||[])s.add(new Option(x.title+' · '+(x.message_count||0),x.id));}catch(e){statusEl.textContent='Istoricul nu s-a putut încărca: '+e.message}}
 async function openChat(id){if(!id)return;try{const r=await fetch('/api/help/chats/'+id);const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Conversația nu a putut fi deschisă');chatId=id;chatTitle=d.chat.title||'Conversație';history=d.chat.messages||[];turns=history.filter(x=>x.role==='user').length;contextRefreshPending=true;chat.replaceChildren();for(const m of history)bubble(m.content,m.role==='user'?'user':'assistant');statusEl.textContent='Conversație redeschisă';}catch(e){statusEl.textContent=e.message}}
 async function deleteChat(){if(!chatId){statusEl.textContent='Nu este selectată o conversație.';return}if(!confirm('Ștergi definitiv această conversație salvată?'))return;try{const r=await fetch('/api/help/chats/'+chatId,{method:'DELETE',headers:{'X-CSRF-Token':csrf}});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ștergerea a eșuat');newChat();await loadChats();statusEl.textContent='Conversație ștearsă.'}catch(e){statusEl.textContent=e.message}}
 function partialReply(raw){const m=raw.match(/"reply"\s*:\s*"/);if(!m)return '';let i=m.index+m[0].length,out='',esc=false;for(;i<raw.length;i++){const ch=raw[i];if(esc){out+=ch;esc=false;continue}if(ch==='\\'){out+=ch;esc=true;continue}if(ch==='"')break;out+=ch}try{return JSON.parse('"'+out+'"')}catch(e){return out.replace(/\\n/g,'\n').replace(/\\"/g,'"').replace(/\\\\/g,'\\')}}
-async function sendMessage(){const text=promptEl.value.trim();if(!text||send.disabled)return;promptEl.value='';bubble(text,'user');history.push({role:'user',content:text});await saveChat();if(!chatId)chatId=crypto.randomUUID().replace(/-/g,'');if(turns===0)chatTitle=text.slice(0,72);send.disabled=true;statusEl.textContent='Asistentul generează răspunsul în timp real…';const live=bubble('','assistant');let raw='',finalData=null;try{const includeContext=(contextRefreshPending||turns===0||turns%30===0);const r=await fetch('/api/help/chat/stream',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId})});if(!r.ok){let e={};try{e=await r.json()}catch(x){}throw Error(e.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')')}const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const blocks=buffer.split('\n\n');buffer=blocks.pop();for(const block of blocks){const ev=(block.match(/^event:\s*(.+)$/m)||[])[1]||'';const line=(block.match(/^data:\s*(.+)$/m)||[])[1];if(!line)continue;const data=JSON.parse(line);if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}else if(ev==='done'){finalData=data;live.textContent=data.reply||'Am primit răspunsul.'}else if(ev==='error'){throw Error(data.error||'Eroare furnizor AI')}}}}if(!finalData)throw Error('Fluxul AI s-a încheiat fără un răspuns final.');const reply=finalData.reply||'Am primit răspunsul.';live.textContent=reply;history.push({role:'assistant',content:reply});turns++;contextRefreshPending=false;if(finalData.action){const pr=await fetch('/api/help/prepare',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({action:finalData.action})});const pd=await pr.json();if(pr.ok&&pd.ok&&pd.approval_token)actionCard(pd.action||finalData.action,pd.approval_token);else bubble(pd.error||'Acțiunea nu a putut fi pregătită pentru aprobare.','assistant')}await saveChat();await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje';}catch(e){live.textContent='Nu am putut obține răspunsul: '+e.message;statusEl.textContent='';}finally{send.disabled=false;promptEl.focus()}}
+function makeChatId(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,''):('chat'+Date.now().toString(36)+Math.random().toString(36).slice(2,18))}
+async function sendMessage(){
+ const text=promptEl.value.trim();
+ if(!text||send.disabled)return;
+ const id=chatId||makeChatId();
+ chatId=id;
+ if(turns===0)chatTitle=text.slice(0,72);
+ promptEl.value='';
+ bubble(text,'user');
+ history.push({role:'user',content:text});
+ send.disabled=true;
+ statusEl.textContent='Mesaj trimis. Conectez asistentul AI…';
+ const live=bubble('Se conectează la asistentul AI…','assistant');
+ let raw='',finalData=null;
+ try{
+  const includeContext=(contextRefreshPending||turns===0||turns%30===0);
+  const r=await fetch('/api/help/chat/stream',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+   body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId})
+  });
+  if(!r.ok){
+   let e={};try{e=await r.json()}catch(x){}
+   throw Error(e.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')');
+  }
+  if(!r.body||!r.body.getReader)throw Error('Browserul nu permite streaming pentru acest răspuns.');
+  live.textContent='';
+  statusEl.textContent='Asistentul generează răspunsul în timp real…';
+  const reader=r.body.getReader(),decoder=new TextDecoder();
+  let buffer='';
+  const processBlock=(block)=>{
+   const ev=(block.match(/^event:\s*(.+)$/m)||[])[1]||'';
+   const line=(block.match(/^data:\s*(.+)$/m)||[])[1];
+   if(!line)return;
+   const data=JSON.parse(line);
+   if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
+   else if(ev==='done'){finalData=data;live.textContent=data.reply||'Am primit răspunsul.'}
+   else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
+  };
+  while(true){
+   const part=await reader.read();
+   if(part.done)break;
+   buffer+=decoder.decode(part.value,{stream:true});
+   const blocks=buffer.split('\n\n');buffer=blocks.pop();
+   for(const block of blocks)processBlock(block);
+  }
+  buffer+=decoder.decode();
+  if(buffer.trim())processBlock(buffer);
+  if(!finalData)throw Error('Fluxul AI s-a încheiat fără un răspuns final.');
+  const reply=finalData.reply||'Am primit răspunsul.';
+  live.textContent=reply;
+  history.push({role:'assistant',content:reply});
+  turns++;contextRefreshPending=false;
+  if(finalData.action){
+   const pr=await fetch('/api/help/prepare',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({action:finalData.action})});
+   const pd=await pr.json();
+   if(pr.ok&&pd.ok&&pd.approval_token)actionCard(pd.action||finalData.action,pd.approval_token);
+   else bubble(pd.error||'Acțiunea nu a putut fi pregătită pentru aprobare.','assistant');
+  }
+  const saved=await fetch('/api/help/chats/'+chatId,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({title:chatTitle,messages:history})});
+  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.';
+  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje';}
+ }catch(e){
+  live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
+  statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
+ }finally{
+  send.disabled=false;
+  promptEl.focus();
+ }
+}
+send.addEventListener('click',sendMessage);
+window.addEventListener('error',e=>{statusEl.textContent='Eroare JavaScript: '+(e.message||'eroare necunoscută')});
 loadChats();newChat();
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
