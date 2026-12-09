@@ -38,3 +38,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Apply public Shop route authentication exemption (2026-12-09).
 
 UMN deployment: Modrinth catalog + PostgreSQL-backed durable Admin state sync
+
+UMN deployment retry: embedded HTML/YAML escaping corrected; Modrinth and Admin state sync
