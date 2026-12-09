@@ -4395,6 +4395,35 @@ jobs:
         echo "Dashboard is reachable only through the private UMN/Tailscale network; no public endpoint is created."
         echo "OWNER PASSWORD: retained in the private Admin credential registry; never printed to public workflow logs."
         echo "MINECRAFT JAVA SERVER ADDRESS: $MINECRAFT_ADDRESS"
+    - name: Verify UMN Shop and Checkout DNS, TLS and route isolation
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
+        RUNNER_TS_IP="$(tailscale ip -4 | head -n 1)"
+        for host in shop.umn.internal checkout.api.umn.internal; do
+          RESOLVED="$(getent ahostsv4 "$host" | awk 'NR == 1 {print $1}')"
+          if [ "$RESOLVED" != "$RUNNER_TS_IP" ]; then
+            echo "::error::UMN Finance DNS mismatch for $host: expected $RUNNER_TS_IP, got '${RESOLVED:-unresolved}'."
+            exit 1
+          fi
+          echo "[UMN Finance] DNS verified: $host -> $RESOLVED"
+        done
+        SHOP_CODE="$(curl --silent --show-error --resolve "shop.umn.internal:8443:$RUNNER_TS_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-shop-smoke.html -w '%{http_code}' "https://shop.umn.internal:8443/shop")"
+        if [ "$SHOP_CODE" != "200" ] || ! grep -q "<title>UMN Shop</title>" /tmp/umn-shop-smoke.html; then
+          echo "::error::UMN Shop did not serve its public storefront over verified private HTTPS (HTTP $SHOP_CODE)."
+          head -c 1000 /tmp/umn-shop-smoke.html || true
+          exit 1
+        fi
+        CHECKOUT_CODE="$(curl --silent --show-error --resolve "checkout.api.umn.internal:8443:$RUNNER_TS_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-checkout-smoke.json -w '%{http_code}' "https://checkout.api.umn.internal:8443/")"
+        if [ "$CHECKOUT_CODE" != "401" ] || ! grep -q "Checkout-ul necesită o sesiune UMN validă" /tmp/umn-checkout-smoke.json; then
+          echo "::error::UMN Checkout route did not enforce the expected authenticated-session boundary (HTTP $CHECKOUT_CODE)."
+          head -c 1000 /tmp/umn-checkout-smoke.json || true
+          exit 1
+        fi
+        echo "[UMN Finance] Shop storefront returned HTTP 200 with a verified certificate."
+        echo "[UMN Finance] Checkout host returned the expected HTTP 401 without a session; TLS and route isolation passed."
     - name: Prepare hosting session without starting Minecraft
       shell: bash
       run: |
