@@ -181,7 +181,7 @@ def create_card():
  except Exception as exc:
   c.rollback();c.close();return err("Admin Finance nu a putut inițializa soldul zero al cardului: "+str(exc),503)
  c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));c.commit();c.close()
- return jsonify(ok=True,card={"id":cid,"network":net,"number":pan,"expiry_month":m,"expiry_year":y,"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; nu este emis sau procesat de rețelele reale."}),201
+ return jsonify(ok=True,card={"id":cid,"network":net,"number":"•••• •••• •••• "+pan[-4:],"last4":pan[-4:],"expiry_month":m,"expiry_year":y,"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; datele complete sunt disponibile numai după reautentificare UMN Auth."}),201
 @bp.post("/api/bank/cards/<cid>/reveal")
 def reveal_card(cid):
  u=who()
