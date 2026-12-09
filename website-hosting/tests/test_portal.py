@@ -115,7 +115,7 @@ class WebsitePortalTests(unittest.TestCase):
     def test_hosting_bank_navigation_uses_valid_same_origin_link(self):
         workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "hosting-V1.19-umn.yml"
         source = workflow.read_text(encoding="utf-8")
-        self.assertIn('id="navBank" onclick="window.top.location.assign(new URL(\'/bank\',window.location.href).href)"', source)
+        self.assertIn('id="navBank" onclick="window.location.assign(\'/bank\')"', source)
         self.assertNotIn("window.location.href=\\\\'/bank", source)
 
     def test_bank_setup_remains_visible_without_javascript(self):
