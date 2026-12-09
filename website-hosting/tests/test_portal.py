@@ -229,6 +229,8 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertIn("Continue to Checkout", page)
         self.assertNotIn("Proceed to Checkout", page)
         self.assertIn("location.assign('/checkout/payment/session/'", portal._umn_financial_module.CHECKOUT)
+        self.assertIn("u.searchParams.set('parent_origin',location.origin)", portal._umn_financial_module.CHECKOUT)
+        self.assertIn("event.source!==financePopup", portal._umn_financial_module.CHECKOUT)
         self.assertNotIn("https://api.umn.internal:8443/processing/", portal._umn_financial_module.CHECKOUT)
         processing = portal._umn_financial_module.PROCESSING_CONTINUE
         self.assertIn("setTimeout(resolve,5000)", processing)
