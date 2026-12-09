@@ -46,6 +46,15 @@ async function sendMessage(){const text=promptEl.value.trim();if(!text||send.dis
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
+def _role_allows_action(role, action_name):
+    permissions = {
+        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"},
+        "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","player_action","file_save"},
+        "Moderator": {"player_action"},
+    }
+    return action_name in permissions.get(str(role or ""), set())
+
+
 def register_help_assistant(app, context_provider):
     bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
 
@@ -137,6 +146,11 @@ def register_help_assistant(app, context_provider):
                     return jsonify(ok=True,reply="Am găsit „"+str(selected_project.get("title") or query)+"”, dar nu există o versiune compatibilă cu Minecraft "+str(details.get("minecraft_version") or "?")+" și loaderul "+str(details.get("loader") or "?")+". Nu am instalat nimic.",action=None)
                 release=compatible[0]
                 action={"name":"mod_install","args":{"type":kind,"version_id":str(release.get("id") or ""),"project_title":str(selected_project.get("title") or query)[:120],"version_number":str(release.get("version_number") or release.get("name") or "")[:80],"minecraft_version":str(details.get("minecraft_version") or "")[:40],"loader":str(details.get("loader") or "")[:40]}}
+            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
+                account_context=(context_provider() or {}).get("account",{})
+                if not _role_allows_action(account_context.get("role"),action.get("name")):
+                    result["reply"] += "\nRolul contului tău nu permite această operațiune; nu am pregătit nicio modificare."
+                    action=None
             if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
                 token=secrets.token_urlsafe(32)
                 session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
