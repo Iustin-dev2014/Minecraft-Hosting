@@ -1065,8 +1065,10 @@ jobs:
         app.secret_key = os.environ['SESSION_SECRET']
         instance_cookie_id = re.sub(r'[^A-Za-z0-9]', '_', str(os.environ.get('UMN_INSTANCE_ID', 'instance')))
         app.config.update(
-            SESSION_COOKIE_NAME=f'umn_hosting_{instance_cookie_id}',
-            SESSION_COOKIE_DOMAIN='.dashboard.umn.internal',
+            SESSION_COOKIE_NAME=f'umn_hosting_{instance_cookie_id}_v2',
+            # Host-only cookies keep dashboard credentials isolated from user websites.
+            # Shop and Checkout receive separate short-lived one-time session handoffs.
+            SESSION_COOKIE_DOMAIN=None,
             SESSION_COOKIE_PATH='/',
             SESSION_COOKIE_HTTPONLY=True,
             SESSION_COOKIE_SECURE=True,
