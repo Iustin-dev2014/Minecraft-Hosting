@@ -46,3 +46,5 @@ UMN deployment: commit world checkpoint before Admin retries
 UMN deployment: final Admin snapshot follows the final durable repository checkpoint
 
 UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting]
+
+[restart-hosting] Deploy UMN Shop card-key migration client diagnostics and dedicated service routing from canonical Hosting runner (2026-12-09).
