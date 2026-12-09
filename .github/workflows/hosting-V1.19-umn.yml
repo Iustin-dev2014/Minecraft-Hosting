@@ -1300,7 +1300,7 @@ jobs:
             config = dict(cfg) if isinstance(cfg, dict) else {}
             users = read_json(USERS, {})
             return {
-                'account': {'username': str(session.get('username') or ''), 'role': str(session.get('role') or '')},
+                'account': {'username': str(session.get('username') or ''), 'role': str(users.get(str(session.get('username') or ''), {}).get('role') or '')},
                 'server': {'software': str(config.get('type') or ''), 'minecraft_version': str(config.get('version') or config.get('minecraft_version') or ''), 'running': bool(running()), 'ready': bool(server_ready()), 'memory': str(config.get('memory') or '')},
                 'users': [{'username': str(name), 'role': str(value.get('role') or '')} for name, value in list(users.items())[:50] if isinstance(value, dict)],
                 'available_approved_actions': ['server_start','server_stop','server_restart','server_install'],
