@@ -12,6 +12,13 @@ class HostingWorkflowSourceTests(unittest.TestCase):
             pattern = rf"(?s)@app\.post\('/api/{route}'\).*?require_owner_feature\('{feature}'\)"
             self.assertRegex(workflow, pattern)
 
+    def test_certificate_san_validation_allows_only_explicit_finance_service_hosts(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertIn('finance_service_names = {"shop.umn.internal", "checkout.api.umn.internal"}', workflow)
+        self.assertIn("normalized not in finance_service_names and not is_single_label_site", workflow)
+        self.assertIn("Admin returned an invalid published website or approved Finance hostname.", workflow)
+
     def test_generated_flask_application_python_compiles(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
