@@ -88,7 +88,7 @@ def register_help_assistant(app, context_provider):
                 raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
             action=data.get("action")
             result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
-            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install"}:
+            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save"}:
                 token=secrets.token_urlsafe(32)
                 session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
                 result["action"]=action
