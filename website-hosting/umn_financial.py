@@ -55,6 +55,10 @@ def financial_domain_session_router():
   return redirect(request.path,code=303)
  if host=="shop.umn.internal" and request.path=="/":return redirect("/shop",code=302)
  if not session.get("username"):
+  # API/fetch callers must always receive JSON, never a redirected HTML page.
+  # The old Shop redirect made fetch(...).json() fail with "Unexpected token <".
+  if request.path.startswith("/api/") or request.is_json or request.headers.get("Accept","").lower().find("application/json")>=0:
+   return err("Sesiunea UMN pentru Shop/Checkout lipsește sau a expirat. Deschide din nou Shop din Dashboard.",401)
   if host=="shop.umn.internal" and request.path=="/shop":return None
   if host=="shop.umn.internal":return redirect("/shop",code=302)
   return err("Checkout-ul necesită o sesiune UMN validă. Redeschide comanda din UMN Shop.",401)
