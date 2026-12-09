@@ -7,3 +7,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Reload UMN Root CA and renew the live HTTPS leaf certificate after CA rotation (2026-12-05).
 
 [restart-hosting] Fix same-origin UMN Auth 2FA checkout handoff, enforce five-second Processing screen, and return explicit payment result (2026-12-09).
+
+[restart-hosting] Deploy corrected UMN Auth parent-origin callback for checkout.api.umn.internal (2026-12-09).
