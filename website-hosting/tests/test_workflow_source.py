@@ -44,6 +44,10 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         start = workflow.index("UMN - Verify persistent Admin Finance card key and migrate legacy envelope")
         end = workflow.index("    - name:", start + 10)
         step = workflow[start:end]
+        restore = workflow.index("Restore Owner credentials from private Admin")
+        publish = workflow.index("Publish private Tailscale Minecraft endpoint")
+        self.assertLess(restore, start)
+        self.assertLess(start, publish)
         self.assertIn('os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")', step)
         self.assertNotIn("UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}", step)
 
