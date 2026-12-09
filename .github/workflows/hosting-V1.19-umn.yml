@@ -2474,9 +2474,11 @@ jobs:
             try:
                 status = admin_owner_2fa_call('GET')
                 if status.get('enabled') is not True:
+                    session.pop('owner_finance_reauth_until', None)
                     session['owner_finance_password_allowed_until'] = int(time.time()) + 120
                     return jsonify(ok=True, requires_password=True)
                 session.pop('owner_finance_password_allowed_until', None)
+                session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
                 challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
                 with PENDING_2FA_LOGINS_LOCK:
