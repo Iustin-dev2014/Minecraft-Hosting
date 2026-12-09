@@ -126,7 +126,7 @@ def register_help_assistant(app, context_provider):
         name=action.get("name")
         args=action.get("args",{}) if isinstance(action.get("args"),dict) else {}
         if name=="send_email":
-            if session.get("role")!="Owner":
+            if str(read_json(USERS, {}).get(str(session.get("username") or ""), {}).get("role") or "")!="Owner":
                 session.pop("umn_help_pending_action",None)
                 return jsonify(ok=False,error="Trimiterea e-mailurilor în numele Owner-ului este disponibilă numai Owner-ului."),403
             instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
