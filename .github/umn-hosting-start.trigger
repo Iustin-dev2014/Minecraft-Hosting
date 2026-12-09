@@ -52,3 +52,5 @@ UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting
 [restart-hosting] Deploy verified UMN Shop card-key migration, dedicated Shop/Checkout DNS+TLS and final Banking checkout fixes (2026-12-09).
 
 [restart-hosting] Restart on explicit push to apply the complete verified UMN Shop/Finance runtime (2026-12-09).
+
+[restart-hosting] Deploy corrected Admin Finance environment propagation and verified Owner MFA guard after green CI (2026-12-09).
