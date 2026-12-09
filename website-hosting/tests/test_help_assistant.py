@@ -1,0 +1,42 @@
+import importlib.util
+import pathlib
+import unittest
+from flask import Flask
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("umn_help_assistant_test", ROOT / "scripts" / "umn_help_assistant.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class NeedHelpAssistantTests(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-only-session-secret"
+        MODULE.register_help_assistant(self.app, lambda: {"account": {"role": "Owner"}})
+        self.client = self.app.test_client()
+        with self.client.session_transaction() as state:
+            state["username"] = "owner"
+            state["csrf"] = "test-csrf"
+
+    def test_help_page_requires_login(self):
+        anonymous = self.app.test_client()
+        response = anonymous.get("/help")
+        self.assertEqual(response.status_code, 302)
+
+    def test_help_page_renders_for_authenticated_user(self):
+        response = self.client.get("/help")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Need Help?", response.data)
+
+    def test_action_approval_requires_server_issued_token(self):
+        response = self.client.post("/api/help/approve", json={"token":"forged"})
+        self.assertEqual(response.status_code, 409)
+
+    def test_deny_requires_server_issued_token(self):
+        response = self.client.post("/api/help/deny", json={"token":"forged"})
+        self.assertEqual(response.status_code, 409)
+
+
+if __name__ == "__main__":
+    unittest.main()
