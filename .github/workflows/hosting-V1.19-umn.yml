@@ -4426,11 +4426,19 @@ jobs:
           exit 1
         fi
         CHECKOUT_CODE="$(curl --silent --show-error --resolve "checkout.api.umn.internal:8443:$RUNNER_TS_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-checkout-smoke.json -w '%{http_code}' "https://checkout.api.umn.internal:8443/")"
-        if [ "$CHECKOUT_CODE" != "401" ] || ! grep -q "Checkout-ul necesită o sesiune UMN validă" /tmp/umn-checkout-smoke.json; then
+        if [ "$CHECKOUT_CODE" != "401" ]; then
           echo "::error::UMN Checkout route did not enforce the expected authenticated-session boundary (HTTP $CHECKOUT_CODE)."
           head -c 1000 /tmp/umn-checkout-smoke.json || true
           exit 1
         fi
+        python - <<'PY'
+        import json
+        from pathlib import Path
+        payload = json.loads(Path("/tmp/umn-checkout-smoke.json").read_text(encoding="utf-8"))
+        error = str(payload.get("error", ""))
+        if payload.get("ok") is not False or "sesiune UMN validă" not in error:
+            raise SystemExit("UMN Checkout returned HTTP 401, but its JSON did not contain the expected session boundary.")
+        PY
         echo "[UMN Finance] Shop storefront returned HTTP 200 with a verified certificate."
         echo "[UMN Finance] Checkout host returned the expected HTTP 401 without a session; TLS and route isolation passed."
     - name: Prepare hosting session without starting Minecraft
