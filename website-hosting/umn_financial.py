@@ -48,12 +48,16 @@ def financial_domain_session_router():
  if token:
   owner=consume_domain_handoff(token,host)
   if not owner:return err("Linkul securizat UMN a expirat sau a fost deja folosit. Deschide din nou serviciul din Dashboard.",403)
-  session.clear();session["username"]=owner;session["owner_2fa_verified"]=False;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+  # This one-time handoff is issued only from an authenticated Owner route.
+  # Preserve that already-verified Owner session; finance operations still
+  # require their separate, short-lived finance reauthentication.
+  session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
   return redirect(request.path,code=303)
- if not session.get("username"):
-  if host=="shop.umn.internal":return redirect(dashboard_origin()+"/",code=302)
-  return err("Checkout-ul necesită o sesiune UMN validă. Redeschide comanda din UMN Shop.",401)
  if host=="shop.umn.internal" and request.path=="/":return redirect("/shop",code=302)
+ if not session.get("username"):
+  if host=="shop.umn.internal" and request.path=="/shop":return None
+  if host=="shop.umn.internal":return redirect("/shop",code=302)
+  return err("Checkout-ul necesită o sesiune UMN validă. Redeschide comanda din UMN Shop.",401)
  return None
 
 def who():
@@ -220,7 +224,7 @@ def open_shop_domain():
 
 @bp.get("/shop")
 def shop_page():
- if not who():return redirect("/login")
+ # Product discovery is public; creating an order still requires an Owner session.
  return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()))
 @bp.post("/api/shop/orders")
 def order():
@@ -246,7 +250,7 @@ def checkout(token):
  if not r or r["expires"]<=int(time.time()) or r["session_status"]!="OPEN":abort(404)
  if request.args.get("process")=="1":
   return render_template_string(PROCESSING_CONTINUE,csrf=session.get("csrf",""),token=token)
- return render_template_string(CHECKOUT,csrf=session.get("csrf",""),token=token,order=dict(r),reauth_required=session.get("owner_2fa_verified") is not True)
+ return render_template_string(CHECKOUT,csrf=session.get("csrf",""),token=token,order=dict(r),reauth_required=int(session.get("owner_finance_reauth_until") or 0)<int(time.time()))
 @bp.post("/api/checkout/payment/<token>")
 def pay(token):
  u=who()
