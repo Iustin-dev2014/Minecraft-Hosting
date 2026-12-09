@@ -38,6 +38,13 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         compile(source, "generated_app.py", "exec")
 
 
+    def test_hosting_startup_checks_and_migrates_admin_finance_key_before_dashboard(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertIn("Verify persistent Admin Finance card key and migrate legacy envelope", workflow)
+        self.assertIn("/api/v1/finance/{instance}/card-key", workflow)
+        self.assertIn("legacy records are migrated without rotating the card key", workflow)
+
     def test_finance_key_errors_preserve_admin_diagnostic_reason(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
