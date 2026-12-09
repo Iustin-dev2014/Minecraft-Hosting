@@ -29,6 +29,13 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Need Help?", response.data)
 
+    def test_role_permissions_gate_mutating_actions(self):
+        self.assertTrue(MODULE._role_allows_action("Owner", "send_email"))
+        self.assertFalse(MODULE._role_allows_action("Admin", "send_email"))
+        self.assertTrue(MODULE._role_allows_action("Admin", "mod_install"))
+        self.assertTrue(MODULE._role_allows_action("Moderator", "player_action"))
+        self.assertFalse(MODULE._role_allows_action("Moderator", "file_save"))
+
     def test_dashboard_url_is_taken_from_owner_configuration(self):
         response = self.client.get("/api/help/dashboard-url")
         self.assertEqual(response.status_code, 200)
