@@ -2448,6 +2448,12 @@ jobs:
 
         app.config['UMN_FINANCE_REAUTH'] = owner_2fa_reauthenticate
 
+        def owner_finance_session_valid(username):
+            users = read_json(USERS, {})
+            return users.get(username, {}).get('role') == 'Owner' and owner_session_mfa_valid(username)
+
+        app.config['UMN_FINANCE_OWNER_SESSION_VALID'] = owner_finance_session_valid
+
         @app.post('/api/2fa/email/send')
         @roles('Owner')
         def owner_2fa_email_send():
