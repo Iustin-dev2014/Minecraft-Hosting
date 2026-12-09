@@ -911,7 +911,7 @@ jobs:
         import json, os, re, urllib.error, urllib.request
         admin = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
         instance = os.environ.get("UMN_INSTANCE_ID", "").strip()
-        if not re.fullmatch(r"100\\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3})", admin):
+        if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin):
             raise SystemExit("::error::UMN Finance key check: private Admin Tailscale address is unavailable.")
         if not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}", instance):
             raise SystemExit("::error::UMN Finance key check: registered instance identity is invalid.")
