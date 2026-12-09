@@ -163,6 +163,7 @@ class WebsitePortalTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             state["csrf"] = "test-csrf-token"
             state["owner_2fa_verified"] = True
+            state["owner_finance_reauth_until"] = 9999999999
         headers = {"X-CSRF-Token": "test-csrf-token"}
         payload = {"name":"Reveal Bank","legal_name":"Reveal Bank SRL","description":"Test",
                    "country":"Romania","website":"","contact_email":""}
