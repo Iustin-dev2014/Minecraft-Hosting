@@ -73,8 +73,8 @@ def build_snapshot():
             except UnicodeDecodeError:
                 continue
             content = re.sub(
-                r'(?i)(["\']?[\\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|webhook)["\']?\\s*[:=]\\s*)(["\'][^"\']*["\']|[^,\\r\\n}]+)',
-                r'\\1[REDACTED]', content
+                r'(?i)(["\']?[\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|webhook)["\']?\s*[:=]\s*)(["\'][^"\']*["\']|[^,\r\n}]+)',
+                r'\1[REDACTED]', content
             )
             config_files.append({"path": str(path.relative_to(BASE)), "content": content})
             config_bytes += len(content.encode("utf-8"))
