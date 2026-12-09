@@ -993,32 +993,58 @@ jobs:
           [ -f runtime/umn-repo-sync-stop.flag ] && break
           [ -f runtime/purge.flag ] && break
           [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ] && break
-          python3 scripts/umn-state-sync.py sync || echo "::warning::Admin state checkpoint will be retried on the next interval."
           git add -A -- server-data backups
-          if [ -f runtime/umn-admin-state-outbox.json ]; then git add -f runtime/umn-admin-state-outbox.json; else git add -u -- runtime/umn-admin-state-outbox.json 2>/dev/null || true; fi
           if [ -f runtime/server.json ]; then git add -f runtime/server.json; fi
-          if git diff --cached --quiet; then
-            continue
+          if ! git diff --cached --quiet; then
+            git config user.name "Minecraft Hosting"
+            git config user.email "minecraft-hosting@users.noreply.github.com"
+            git commit -m "UMN: checkpoint live Minecraft server data"
+            PUSHED=0
+            for attempt in 1 2 3 4 5 6; do
+              if git push origin "HEAD:$GITHUB_REF_NAME"; then
+                PUSHED=1
+                break
+              fi
+              git fetch --no-tags origin "$GITHUB_REF_NAME" || { sleep "$attempt"; continue; }
+              if ! git rebase -X theirs FETCH_HEAD; then
+                git rebase --abort >/dev/null 2>&1 || true
+                echo "::error::Periodic server-data sync could not safely reconcile the latest repository revision."
+                break
+              fi
+              sleep "$attempt"
+            done
+            if [ "$PUSHED" -ne 1 ]; then
+              echo "::error::Periodic server-data checkpoint was not pushed; final workflow persistence will retry."
+            fi
           fi
-          git config user.name "Minecraft Hosting"
-          git config user.email "minecraft-hosting@users.noreply.github.com"
-          git commit -m "UMN: checkpoint live Minecraft server data"
-          PUSHED=0
-          for attempt in 1 2 3 4 5 6; do
-            if git push origin "HEAD:$GITHUB_REF_NAME"; then
-              PUSHED=1
-              break
+          # Push server files first; a slow/unavailable Admin must never delay the durable world checkpoint.
+          python3 scripts/umn-state-sync.py sync || echo "::warning::Admin state checkpoint will be retried on the next interval."
+          if [ -f runtime/umn-admin-state-outbox.json ]; then
+            git add -f runtime/umn-admin-state-outbox.json
+          else
+            git add -u -- runtime/umn-admin-state-outbox.json 2>/dev/null || true
+          fi
+          if ! git diff --cached --quiet; then
+            git config user.name "Minecraft Hosting"
+            git config user.email "minecraft-hosting@users.noreply.github.com"
+            git commit -m "UMN: checkpoint Admin state outbox"
+            OUTBOX_PUSHED=0
+            for attempt in 1 2 3 4 5 6; do
+              if git push origin "HEAD:$GITHUB_REF_NAME"; then
+                OUTBOX_PUSHED=1
+                break
+              fi
+              git fetch --no-tags origin "$GITHUB_REF_NAME" || { sleep "$attempt"; continue; }
+              if ! git rebase -X theirs FETCH_HEAD; then
+                git rebase --abort >/dev/null 2>&1 || true
+                echo "::error::Admin outbox checkpoint could not safely reconcile the latest repository revision."
+                break
+              fi
+              sleep "$attempt"
+            done
+            if [ "$OUTBOX_PUSHED" -ne 1 ]; then
+              echo "::error::Admin outbox checkpoint was not pushed; final workflow persistence will retry."
             fi
-            git fetch --no-tags origin "$GITHUB_REF_NAME" || { sleep "$attempt"; continue; }
-            if ! git rebase -X theirs FETCH_HEAD; then
-              git rebase --abort >/dev/null 2>&1 || true
-              echo "::error::Periodic server-data sync could not safely reconcile the latest repository revision."
-              break
-            fi
-            sleep "$attempt"
-          done
-          if [ "$PUSHED" -ne 1 ]; then
-            echo "::error::Periodic server-data checkpoint was not pushed; final workflow persistence will retry."
           fi
         done
         UMN_SYNC
