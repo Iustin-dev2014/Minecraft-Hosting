@@ -1191,6 +1191,12 @@ jobs:
 
                 @wraps(fn)
                 def wrapper(*args, **kwargs):
+                    # The storefront is intentionally public; only order creation,
+                    # account data, card operations and checkout require Owner auth.
+                    if (request.method == 'GET'
+                            and request.host.split(':', 1)[0].lower() == 'shop.umn.internal'
+                            and request.path == '/shop'):
+                        return fn(*args, **kwargs)
                     username = str(session.get('username') or '')
                     if not username:
                         return (jsonify(error='Login required'), 401)
