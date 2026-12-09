@@ -76,3 +76,5 @@ Updated: 2026-12-09
 Includes /help, private Admin AI proxy, approval-gated Hosting operations, and Owner-approved UMN Mail sending.
 
 UMN Need Help final deployment: dashboard-owner URL routing, AI action approvals, Modrinth compatibility resolution, UMN Mail outbound consent, and dedicated mail CA download for Outlook.
+
+Final Need Help role enforcement: Owner/Admin/Moderator action permissions are validated server-side before any Allow prompt is shown.
