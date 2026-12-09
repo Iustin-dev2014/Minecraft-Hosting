@@ -1,5 +1,6 @@
 """UMN Help assistant UI/API. AI keys are never stored or received here."""
 import html
+import ipaddress
 import json
 import os
 import secrets
@@ -88,11 +89,14 @@ def register_help_assistant(app, context_provider):
             context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
             ca=Path("runtime/umn-root-ca.crt")
             verify=str(ca) if ca.is_file() else True
+            admin_address=ipaddress.ip_address(admin_ip)
+            if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
+                return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
             response=requests.post(
-                "https://api.umn.internal:8443/api/v1/ai/chat/"+instance_id,
+                "http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
                 json={"messages":clean,"context":context},
                 headers={"Accept":"application/json"},
-                timeout=(8,55),verify=verify)
+                timeout=(8,55))
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:
@@ -162,8 +166,11 @@ def register_help_assistant(app, context_provider):
             instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
             ca=Path("runtime/umn-root-ca.crt")
             try:
-                response=requests.post("https://api.umn.internal:8443/api/v1/ai/mail/"+instance_id,
-                    json=args,headers={"Accept":"application/json"},timeout=(8,35),verify=str(ca) if ca.is_file() else True)
+                admin_address=ipaddress.ip_address(str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip())
+                if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
+                    raise RuntimeError("Adresa privată Admin nu este validă.")
+                response=requests.post("http://"+str(admin_address)+":8787/api/v1/ai/mail/"+instance_id,
+                    json=args,headers={"Accept":"application/json"},timeout=(8,35))
                 result=response.json()
                 if not response.ok or result.get("ok") is not True:
                     raise RuntimeError(str(result.get("error") or "UMN Mail nu a acceptat mesajul."))
