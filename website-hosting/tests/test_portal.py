@@ -151,7 +151,8 @@ class WebsitePortalTests(unittest.TestCase):
                  "design":{"color":"#123456","text":"UMN"}}, headers=headers)
         self.assertEqual(issued.status_code, 201)
         card = issued.get_json()["card"]
-        self.assertEqual(len(card["number"]), 16)
+        self.assertTrue(card["number"].endswith(card["last4"]))
+        self.assertIn("••••", card["number"])
         self.assertEqual(card["cvv"], "•••")
         with patch.object(portal._umn_financial_module, "admin_finance_call", return_value=({"balance_minor": 0}, 200)):
             overview = self.client.get("/api/bank/overview").get_json()
