@@ -73,11 +73,22 @@ def secret():
   return hashlib.sha256(str(current_app.secret_key or "UMN-FINANCE-TEST-KEY").encode()).digest()
  if _CARD_SECRET_CACHE is None:
   data,status=admin_finance_call("GET",str(session.get("username") or ""),action="/card-key")
-  if status>=400:raise RuntimeError("Cheia persistentă de criptare UMN nu este disponibilă în Admin.")
+  if status>=400:
+   reason=str(data.get("error") or "unknown_admin_error")
+   if status==403:
+    raise RuntimeError("Admin a respins identitatea runnerului UMN (HTTP 403: "+reason+"). Verifică înregistrarea Tailscale a instanței.")
+   if reason=="persistent_encryption_root_unavailable":
+    raise RuntimeError("Admin nu are cheia-rădăcină persistentă UMN configurată.")
+   if reason=="legacy_card_key_recovery_secret_unavailable":
+    raise RuntimeError("Cheia cardurilor UMN necesită secretul de recuperare istoric pentru migrare.")
+   if reason=="stored_finance_card_key_unreadable_or_persistence_failed":
+    raise RuntimeError("Admin nu poate decripta sau persista cheia cardurilor UMN; datele existente au fost păstrate.")
+   raise RuntimeError("Admin Finance key request failed (HTTP "+str(status)+": "+reason+").")
   try:_CARD_SECRET_CACHE=bytes.fromhex(str(data["key"]))
   except Exception:raise RuntimeError("Admin a returnat o cheie de criptare invalidă.")
   if len(_CARD_SECRET_CACHE)!=32:raise RuntimeError("Cheia de criptare UMN are o lungime invalidă.")
  return _CARD_SECRET_CACHE
+
 def mac(x):return hmac.new(secret(),x.encode(),hashlib.sha256).hexdigest()
 def csrf():
  a=str(session.get("csrf") or "");b=str(request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf") or "")
