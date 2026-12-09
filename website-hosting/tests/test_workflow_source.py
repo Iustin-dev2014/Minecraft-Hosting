@@ -63,8 +63,10 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("app.config['UMN_FINANCE_OWNER_SESSION_VALID'] = owner_finance_session_valid", workflow)
         self.assertIn("users.get(username, {}).get('role') == 'Owner' and owner_session_mfa_valid(username)", workflow)
         self.assertIn('if request.method=="GET" and path=="/shop":return None', finance)
-        self.assertIn('path=="/shop/open" or path.startswith("/api/shop/")', finance)
-        self.assertIn('path.startswith("/checkout/") or path.startswith("/api/checkout/")', finance)
+        self.assertIn('path=="/shop/open"', finance)
+        self.assertIn('path=="/api/shop/orders"', finance)
+        self.assertIn('re.fullmatch(r"/checkout/payment/session/[A-Za-z0-9_-]{32,64}",path)', finance)
+        self.assertIn("if current_app.testing and not callable(validator):", finance)
 
     def test_finance_key_errors_preserve_admin_diagnostic_reason(self):
         root = Path(__file__).resolve().parents[2]
