@@ -29,3 +29,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Deploy UMN Auth 2FA reauthentication for Banking card reveal and Shop checkout, add Shop cart and minimal Processing page (2026-12-09).
 
 [restart-hosting] Apply final UMN Finance Auth challenge, card-data masking, Shop cart and plain Processing screen after CI pass (2026-12-09).
+
+[restart-hosting] Deploy final UMN Auth and checkout route update.
