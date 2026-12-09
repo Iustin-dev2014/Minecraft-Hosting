@@ -2469,10 +2469,14 @@ jobs:
             users = read_json(USERS, {})
             if not username or users.get(username, {}).get('role') != 'Owner':
                 return jsonify(error='Owner session required.'), 401
+            if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
+                return jsonify(error='CSRF validation failed.'), 403
             try:
                 status = admin_owner_2fa_call('GET')
                 if status.get('enabled') is not True:
+                    session['owner_finance_password_allowed_until'] = int(time.time()) + 120
                     return jsonify(ok=True, requires_password=True)
+                session.pop('owner_finance_password_allowed_until', None)
                 nonce = secrets.token_urlsafe(32)
                 challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
                 with PENDING_2FA_LOGINS_LOCK:
