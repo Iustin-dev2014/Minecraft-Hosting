@@ -233,8 +233,8 @@ class WebsitePortalTests(unittest.TestCase):
         processing = portal._umn_financial_module.PROCESSING_CONTINUE
         self.assertIn("setTimeout(resolve,5000)", processing)
         self.assertIn("/api/checkout/payment/", processing)
-        self.assertIn("payment=declined", processing)
-        self.assertIn("payment=error", processing)
+        self.assertIn("const state=declined?", processing)
+        self.assertIn("payment='+state", processing)
         checkout = self.client.get("/checkout/payment/session/" + "A" * 48)
         self.assertNotIn("Processing...", checkout.get_data(as_text=True))
 
