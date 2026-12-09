@@ -53,6 +53,26 @@ def build_snapshot():
                 directories.add(str(path.relative_to(BASE)))
             elif path.is_file():
                 files.append(file_record(path))
+    config_files = []
+    config_bytes = 0
+    config_extensions = {".properties", ".yml", ".yaml", ".toml", ".cfg", ".conf", ".json", ".txt"}
+    for root in (BASE / "server-data",):
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.is_symlink() or path.suffix.lower() not in config_extensions:
+                continue
+            if path.name.lower() in {"users.json", "credentials.json", "secrets.json"}:
+                continue
+            size = path.stat().st_size
+            if size > 256 * 1024 or config_bytes + size > 4 * 1024 * 1024:
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            config_files.append({"path": str(path.relative_to(BASE)), "content": content})
+            config_bytes += size
     verification = {}
     for name in ("umn-registration.json", ".umn-policy.jwt", ".umn-policy.tampered",
                  "umn-owner-credential-version", "umn-access-denied.flag", "umn-security-violation.flag"):
@@ -79,6 +99,8 @@ def build_snapshot():
                      "runner_os": os.environ.get("RUNNER_OS")},
         "server": server_config,
         "verification": verification,
+        "configuration_files": config_files,
+        "configuration_bytes": config_bytes,
         "users": users,
         "directories": sorted(directories),
         "files": files,
