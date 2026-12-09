@@ -54,3 +54,5 @@ UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting
 [restart-hosting] Restart on explicit push to apply the complete verified UMN Shop/Finance runtime (2026-12-09).
 
 [restart-hosting] Deploy corrected Admin Finance environment propagation and verified Owner MFA guard after green CI (2026-12-09).
+
+[restart-hosting] Start after moving Finance key migration behind private Admin address discovery; CI green (2026-12-09).
