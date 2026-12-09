@@ -1,0 +1,153 @@
+"""UMN Help assistant UI/API. AI keys are never stored or received here."""
+import html
+import json
+import os
+import secrets
+import time
+from pathlib import Path
+
+import requests
+from flask import Blueprint, Response, jsonify, redirect, request, session
+
+bp = Blueprint("umn_help_assistant", __name__)
+_PENDING_TTL = 180
+_PAGE = r"""<!doctype html>
+<html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Need Help? · UMN</title>
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#111f33;--line:#29415f;--text:#edf5ff;--muted:#9bb0c9;--cyan:#5be3f4;--green:#57e6a4;--red:#ff7f91}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0,#1b3d61 0,transparent 42%),var(--bg);color:var(--text);font:15px system-ui;min-height:100vh}
+main{width:min(980px,94vw);margin:28px auto;padding:16px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(26px,5vw,38px);margin:8px 0}.sub{color:var(--muted);line-height:1.55}.panel{background:#101f33ed;border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0;box-shadow:0 18px 55px #0005}
+#chat{height:min(56vh,620px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:4px}
+.msg{max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 15px;border-radius:14px;line-height:1.5}
+.user{align-self:flex-end;background:#164a66}.assistant{align-self:flex-start;background:#1a2c44;border:1px solid #2a4260}
+.composer{display:flex;gap:10px;align-items:stretch}.composer textarea{flex:1;min-width:0;min-height:64px;resize:vertical;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:12px;padding:12px;font:inherit}
+button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cursor:pointer;background:#247ac0;color:white}button:disabled{opacity:.5;cursor:wait}.secondary{background:#263b55}.allow{background:#13875e}.deny{background:#7c3346}
+.action{border:1px solid #9a7a36;background:#2c281b;border-radius:14px;padding:14px;margin:8px 0}.action p{color:#f3d89b}
+.status{min-height:22px;color:var(--muted);margin-top:8px}.pill{border:1px solid #3c5976;border-radius:999px;padding:5px 10px;color:#b8d5ef;font-size:12px}
+a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px}.composer{flex-direction:column}.msg{max-width:96%}}
+</style></head><body><main>
+<div class="top"><div><div class="pill">UMN · SMART ASSISTANT</div><h1>✨ Need Help?</h1><p class="sub">Întreabă orice despre Minecraft Hosting și DASHBIRD Admin. Asistentul poate propune operațiuni, dar nu modifică nimic fără aprobarea ta explicită.</p></div><button class="secondary" onclick="location.href='/'">← Dashboard</button></div>
+<section class="panel"><div id="chat" aria-live="polite"><div class="msg assistant">Salut! 😊 Sunt asistentul UMN. Te pot ajuta cu serverul, configurarea, modurile și funcțiile disponibile. Spune-mi ce vrei să faci!</div></div>
+<div class="composer"><textarea id="prompt" maxlength="8000" placeholder="Scrie întrebarea ta..."></textarea><button id="send" onclick="sendMessage()">Trimite ↗</button></div><div id="status" class="status" role="status"></div>
+<p class="sub" style="font-size:12px">Datele trimise furnizorului AI includ doar mesajele conversației și contextul tehnic minim al instanței. Cheile, parolele, tokenurile și secretele Admin nu sunt transmise.</p>
+</section></main>
+<script>
+const csrf={{ csrf|tojson }};
+const history=[];
+const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
+function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
+function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
+const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
+async function sendMessage(){const text=promptEl.value.trim();if(!text||send.disabled)return;promptEl.value='';bubble(text,'user');history.push({role:'user',content:text});send.disabled=true;statusEl.textContent='Asistentul se gândește…';try{const r=await fetch('/api/help/chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({messages:history.slice(-12)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Serviciul AI nu este disponibil');const reply=d.reply||'Am primit răspunsul.';bubble(reply,'assistant');history.push({role:'assistant',content:reply});if(d.action&&d.approval_token)actionCard(d.action,d.approval_token);statusEl.textContent='';}catch(e){bubble('Nu am putut obține răspunsul: '+e.message,'assistant');statusEl.textContent='';}finally{send.disabled=false;promptEl.focus()}}
+promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
+</script></body></html>"""
+
+def register_help_assistant(app, context_provider):
+    @bp.get("/help")
+    def help_page():
+        if not session.get("username"):
+            return redirect("/?next=%2Fhelp")
+        from flask import render_template_string
+        return render_template_string(_PAGE, csrf=session.get("csrf", ""))
+
+    @bp.post("/api/help/chat")
+    def help_chat():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        payload = request.get_json(silent=True) or {}
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or len(messages) > 12:
+            return jsonify(ok=False, error="Conversație invalidă."), 400
+        clean=[]
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user","assistant"}:
+                return jsonify(ok=False,error="Mesaj invalid."),400
+            value=item.get("content")
+            if not isinstance(value,str) or not value.strip() or len(value)>8000:
+                return jsonify(ok=False,error="Mesaj invalid sau prea lung."),400
+            clean.append({"role":item["role"],"content":value})
+        instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
+        admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
+        if not instance_id or not admin_ip:
+            return jsonify(ok=False,error="Identitatea privată a instanței UMN nu este disponibilă."),503
+        try:
+            context=context_provider() or {}
+            context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
+            ca=Path("runtime/umn-root-ca.crt")
+            verify=str(ca) if ca.is_file() else True
+            response=requests.post(
+                "https://api.umn.internal:8443/api/v1/ai/chat/"+instance_id,
+                json={"messages":clean,"context":context},
+                headers={"Accept":"application/json"},
+                timeout=(8,55),verify=verify)
+            try:data=response.json()
+            except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
+            if not response.ok or data.get("ok") is not True:
+                raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
+            action=data.get("action")
+            result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
+            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install"}:
+                token=secrets.token_urlsafe(32)
+                session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
+                result["action"]=action
+                result["approval_token"]=token
+            return jsonify(result)
+        except requests.Timeout:
+            return jsonify(ok=False,error="Admin AI gateway nu a răspuns la timp. Încearcă din nou."),504
+        except Exception as exc:
+            return jsonify(ok=False,error=str(exc)[:600]),502
+
+    def _pending(payload):
+        pending=session.get("umn_help_pending_action")
+        token=str(payload.get("token",""))
+        if not isinstance(pending,dict) or not token or not secrets.compare_digest(token,str(pending.get("token",""))):
+            return None
+        if int(time.time())-int(pending.get("created",0))>_PENDING_TTL or pending.get("user")!=session.get("username"):
+            session.pop("umn_help_pending_action",None)
+            return None
+        return pending
+
+    @bp.post("/api/help/deny")
+    def help_deny():
+        if not session.get("username"):return jsonify(ok=False,error="Login required"),401
+        pending=_pending(request.get_json(silent=True) or {})
+        if not pending:return jsonify(ok=False,error="Confirmarea a expirat sau nu este validă."),409
+        session.pop("umn_help_pending_action",None)
+        return jsonify(ok=True,denied=True)
+
+    @bp.post("/api/help/approve")
+    def help_approve():
+        if not session.get("username"):return jsonify(ok=False,error="Login required"),401
+        pending=_pending(request.get_json(silent=True) or {})
+        if not pending:return jsonify(ok=False,error="Confirmarea a expirat sau nu este validă."),409
+        action=pending.get("action",{})
+        name=action.get("name")
+        args=action.get("args",{}) if isinstance(action.get("args"),dict) else {}
+        routes={
+            "server_start":("/api/start",{}),
+            "server_stop":("/api/stop",{}),
+            "server_restart":("/api/restart",{}),
+            "server_install":("/api/install",args),
+        }
+        if name not in routes:
+            session.pop("umn_help_pending_action",None)
+            return jsonify(ok=False,error="Acțiunea nu este permisă."),403
+        path,data=routes[name]
+        # Re-enter the existing authenticated Flask route so its role checks,
+        # MFA checks, validation and business logic remain authoritative.
+        serializer=app.session_interface.get_signing_serializer(app)
+        cookie=serializer.dumps(dict(session))
+        csrf=session.get("csrf","")
+        with app.test_client() as client:
+            client.set_cookie(app.config.get("SESSION_COOKIE_NAME","session"),cookie)
+            response=client.post(path,json=data,headers={"X-CSRF-Token":csrf})
+            try:result=response.get_json()
+            except Exception:result=None
+            status=response.status_code
+        session.pop("umn_help_pending_action",None)
+        if status>=400 or not isinstance(result,dict) or result.get("ok") is False:
+            return jsonify(ok=False,error=(result or {}).get("error") or (result or {}).get("message") or "Operațiunea a fost refuzată de dashboard."),status
+        return jsonify(ok=True,message=(result or {}).get("message") or "Operațiunea a fost executată.")
+    app.register_blueprint(bp)
