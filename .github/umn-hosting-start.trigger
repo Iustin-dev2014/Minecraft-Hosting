@@ -70,3 +70,7 @@ UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting
 [restart-hosting] Fix same-origin UMN Auth 2FA checkout handoff, enforce five-second Processing screen, and return explicit payment result (2026-12-09).
 
 [restart-hosting] Deploy corrected UMN Auth parent-origin callback for checkout.api.umn.internal (2026-12-09).
+
+UMN Need Help assistant deployment trigger
+Updated: 2026-12-09
+Includes /help, private Admin AI proxy, approval-gated Hosting operations, and Owner-approved UMN Mail sending.
