@@ -9,7 +9,6 @@ from pathlib import Path
 import requests
 from flask import Blueprint, Response, jsonify, redirect, request, session
 
-bp = Blueprint("umn_help_assistant", __name__)
 _PENDING_TTL = 180
 _PAGE = r"""<!doctype html>
 <html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -45,6 +44,7 @@ promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 </script></body></html>"""
 
 def register_help_assistant(app, context_provider):
+    bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
     @bp.get("/help")
     def help_page():
         if not session.get("username"):
