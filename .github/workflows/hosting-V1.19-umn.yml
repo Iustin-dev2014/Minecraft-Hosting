@@ -2462,6 +2462,33 @@ jobs:
             except Exception as exc:
                 return jsonify(error=str(exc)), 502
 
+        @app.post('/api/finance/reauth/start')
+        @logged_in
+        def finance_reauth_start():
+            username = str(session.get('username') or '')
+            users = read_json(USERS, {})
+            if not username or users.get(username, {}).get('role') != 'Owner':
+                return jsonify(error='Owner session required.'), 401
+            try:
+                status = admin_owner_2fa_call('GET')
+                if status.get('enabled') is not True:
+                    return jsonify(ok=True, requires_password=True)
+                nonce = secrets.token_urlsafe(32)
+                challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
+                with PENDING_2FA_LOGINS_LOCK:
+                    now = time.time()
+                    for key in list(PENDING_2FA_LOGINS):
+                        if PENDING_2FA_LOGINS[key].get('expires_at', 0) < now:
+                            PENDING_2FA_LOGINS.pop(key, None)
+                    PENDING_2FA_LOGINS[nonce] = {
+                        'username': username, 'expires_at': now + 240,
+                        'purpose': 'finance_reauth',
+                    }
+                return jsonify(ok=True, requires_2fa=True, login_url=challenge.get('url'), nonce=nonce)
+            except Exception as exc:
+                app.logger.warning('UMN Finance 2FA reauthentication could not be started: %s', exc)
+                return jsonify(error='UMN Auth nu este disponibil momentan. Operația a fost oprită în siguranță.'), 503
+
         @app.post('/api/login')
         def login():
             data = request.get_json(silent=True) or {}
@@ -2529,6 +2556,11 @@ jobs:
             user = users.get(username, {})
             if user.get('role') != 'Owner':
                 return jsonify(error='Contul nu mai are rolul Owner.'), 403
+            if pending.get('purpose') == 'finance_reauth':
+                if session.get('username') != username:
+                    return jsonify(error='Sesiunea UMN nu mai corespunde contului care a confirmat 2FA.'), 403
+                session['owner_finance_reauth_until'] = int(time.time()) + 300
+                return jsonify(ok=True, reauthenticated=True, csrf=session.get('csrf', ''))
             session.clear()
             session.permanent = True
             session['username'] = username
