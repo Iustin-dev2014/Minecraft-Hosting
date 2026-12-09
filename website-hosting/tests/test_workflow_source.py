@@ -45,6 +45,18 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("/api/v1/finance/{instance}/card-key", workflow)
         self.assertIn("legacy records are migrated without rotating the card key", workflow)
 
+    def test_bank_shop_and_checkout_require_verified_owner_session_after_handoff(self):
+        root = Path(__file__).resolve().parents[2]
+        finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertLess(finance.index("def financial_domain_session_router"), finance.index("def finance_owner_session_guard"))
+        self.assertIn("UMN_FINANCE_OWNER_SESSION_VALID", finance)
+        self.assertIn("app.config['UMN_FINANCE_OWNER_SESSION_VALID'] = owner_finance_session_valid", workflow)
+        self.assertIn("users.get(username, {}).get('role') == 'Owner' and owner_session_mfa_valid(username)", workflow)
+        self.assertIn('if request.method=="GET" and path=="/shop":return None', finance)
+        self.assertIn('path=="/shop/open" or path.startswith("/api/shop/")', finance)
+        self.assertIn('path.startswith("/checkout/") or path.startswith("/api/checkout/")', finance)
+
     def test_finance_key_errors_preserve_admin_diagnostic_reason(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
