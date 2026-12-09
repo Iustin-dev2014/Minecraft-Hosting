@@ -901,9 +901,8 @@ jobs:
 
     - name: UMN - Verify persistent Admin Finance card key and migrate legacy envelope
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
-      env:
-        UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
-        UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
+      # Values exported by earlier steps through GITHUB_ENV are already present
+      # in the process environment; do not shadow them with an unevaluated env context.
       shell: bash
       run: |
         set -euo pipefail
