@@ -31,3 +31,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Apply final UMN Finance Auth challenge, card-data masking, Shop cart and plain Processing screen after CI pass (2026-12-09).
 
 [restart-hosting] Deploy final UMN Auth and checkout route update.
+
+[restart-hosting] Retry Hosting after allowlisting the exact Shop and Checkout certificate SAN names.
