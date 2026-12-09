@@ -38,7 +38,7 @@ const csrf={{ csrf|tojson }};
 const history=[];
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
 function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
-function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
+function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
 const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
 async function sendMessage(){const text=promptEl.value.trim();if(!text||send.disabled)return;promptEl.value='';bubble(text,'user');history.push({role:'user',content:text});send.disabled=true;statusEl.textContent='Asistentul se gândește…';try{const r=await fetch('/api/help/chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({messages:history.slice(-12)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Serviciul AI nu este disponibil');const reply=d.reply||'Am primit răspunsul.';bubble(reply,'assistant');history.push({role:'assistant',content:reply});if(d.action&&d.approval_token)actionCard(d.action,d.approval_token);statusEl.textContent='';}catch(e){bubble('Nu am putut obține răspunsul: '+e.message,'assistant');statusEl.textContent='';}finally{send.disabled=false;promptEl.focus()}}
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
@@ -88,7 +88,7 @@ def register_help_assistant(app, context_provider):
                 raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
             action=data.get("action")
             result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
-            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save"}:
+            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
                 token=secrets.token_urlsafe(32)
                 session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
                 result["action"]=action
@@ -125,6 +125,23 @@ def register_help_assistant(app, context_provider):
         action=pending.get("action",{})
         name=action.get("name")
         args=action.get("args",{}) if isinstance(action.get("args"),dict) else {}
+        if name=="send_email":
+            if session.get("role")!="Owner":
+                session.pop("umn_help_pending_action",None)
+                return jsonify(ok=False,error="Trimiterea e-mailurilor în numele Owner-ului este disponibilă numai Owner-ului."),403
+            instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
+            ca=Path("runtime/umn-root-ca.crt")
+            try:
+                response=requests.post("https://api.umn.internal:8443/api/v1/ai/mail/"+instance_id,
+                    json=args,headers={"Accept":"application/json"},timeout=(8,35),verify=str(ca) if ca.is_file() else True)
+                result=response.json()
+                if not response.ok or result.get("ok") is not True:
+                    raise RuntimeError(str(result.get("error") or "UMN Mail nu a acceptat mesajul."))
+                session.pop("umn_help_pending_action",None)
+                return jsonify(ok=True,message="✉️ Mesajul a fost acceptat de UMN Mail pentru livrare către "+", ".join(result.get("recipients",[]))+".")
+            except Exception as exc:
+                session.pop("umn_help_pending_action",None)
+                return jsonify(ok=False,error=str(exc)[:500]),502
         routes={
             "server_start":("/api/start",{}),
             "server_stop":("/api/stop",{}),
