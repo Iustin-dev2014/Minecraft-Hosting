@@ -3035,7 +3035,7 @@ jobs:
                     except Exception:
                         detail = f'Admin returned HTTP {response.status_code}'
                     return jsonify(error=detail), response.status_code
-                return response.text, 200, {'Content-Type': 'application/x-pem-file', 'Cache-Control': 'no-store'}
+                return response.text, 200, {'Content-Type': 'application/x-pem-file', 'Content-Disposition': 'attachment; filename="umn-mail-ca.crt"', 'Cache-Control': 'no-store'}
             except Exception as exc:
                 return jsonify(error=str(exc)[:240]), 502
 
@@ -3585,7 +3585,7 @@ jobs:
                   <label for="mailPassword">Parola căsuței</label><input id="mailPassword" type="text" readonly autocomplete="off">
                   <label style="display:flex;align-items:center;gap:10px;margin-top:16px"><input id="mailNewsletterActive" type="checkbox" style="width:20px;height:20px;margin:0" onchange="saveOwnerNewsletterConsent(this.checked)"><span>Abonat la newsletterul UMN</span></label>
                   <p class="mail-hint">Poți activa sau dezactiva newsletterul oricând. Mesajele sunt trimise numai dacă această opțiune este bifată.</p>
-                  <div class="mail-actions"><button type="button" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Deschide Bulwark Full ↗</button><button type="button" class="mail-danger" onclick="deleteOwnerMailbox()">Șterge căsuța</button></div>
+                  <div class="mail-actions"><button type="button" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Deschide Bulwark Full ↗</button><button type="button" class="mail-secondary" onclick="window.location.href='/api/umn/mail/ca'">Descarcă certificatul UMN Mail pentru Outlook</button><button type="button" class="mail-danger" onclick="deleteOwnerMailbox()">Șterge căsuța</button></div>
                   <p class="mail-hint">La ștergere, mesajele și atașamentele din această căsuță vor fi eliminate definitiv.</p>
                 </div>
                 <p id="mailStatus" class="mail-status" role="status" aria-live="polite"></p>
