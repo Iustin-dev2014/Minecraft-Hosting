@@ -4691,6 +4691,10 @@ async function listBackups(){\n  const d=await readApi(await fetch(\'/api/backup
         UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
       run: |
         mkdir -p logs runtime
+        if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
+          echo "[UMN] Explicit full purge requested; do not retain a state snapshot in Admin."
+          exit 0
+        fi
         python3 scripts/umn-state-sync.py sync
         if [ -f runtime/umn-admin-state-outbox.json ]; then
           git config user.name "Minecraft Hosting"
