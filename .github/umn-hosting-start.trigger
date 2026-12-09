@@ -48,3 +48,5 @@ UMN deployment: final Admin snapshot follows the final durable repository checkp
 UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting]
 
 [restart-hosting] Deploy UMN Shop card-key migration client diagnostics and dedicated service routing from canonical Hosting runner (2026-12-09).
+
+[restart-hosting] Deploy verified UMN Shop card-key migration, dedicated Shop/Checkout DNS+TLS and final Banking checkout fixes (2026-12-09).
