@@ -23,3 +23,4 @@ UMN Minecraft Hosting V-2.0 deployment request
 [restart-hosting] Deploy fixed Bank page/navigation, Admin per-card balances, corrected card debit and checkout delivery integration.
 
 [restart-hosting] Include idempotent retry for paid orders awaiting UMN license email delivery.
+[restart-hosting] Deploy Bank navigation using explicit top-level routing and stable Admin Finance card key.
