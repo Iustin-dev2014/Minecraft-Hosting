@@ -5,12 +5,19 @@ from pathlib import Path
 
 
 class HostingWorkflowSourceTests(unittest.TestCase):
-    def test_minecraft_server_controls_require_website_entitlements(self):
+    def test_owner_server_controls_are_independent_of_website_entitlements(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
         for route, feature in (("start", "visitor_start"), ("stop", "visitor_stop"), ("restart", "visitor_restart")):
             pattern = rf"(?s)@app\.post\('/api/{route}'\).*?require_owner_feature\('{feature}'\)"
             self.assertRegex(workflow, pattern)
+
+    def test_modrinth_version_dependencies_are_exposed_and_rendered(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertIn("'dependencies':version.get('dependencies',[]) or []", workflow)
+        self.assertIn("No required dependencies", workflow)
+        self.assertIn("Required dependencies:", workflow)
 
     def test_certificate_san_validation_allows_only_explicit_finance_service_hosts(self):
         root = Path(__file__).resolve().parents[2]
