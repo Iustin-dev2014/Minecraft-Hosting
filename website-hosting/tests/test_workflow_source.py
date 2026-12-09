@@ -51,6 +51,20 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn('os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")', step)
         self.assertNotIn("UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}", step)
 
+    def test_shop_and_checkout_have_private_dns_tls_and_route_smoke_checks(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        start = workflow.index("Verify UMN Shop and Checkout DNS, TLS and route isolation")
+        end = workflow.index("Prepare hosting session without starting Minecraft", start)
+        step = workflow[start:end]
+        for host in ("shop.umn.internal", "checkout.api.umn.internal"):
+            self.assertIn(host, step)
+        self.assertIn('getent ahostsv4 "$host"', step)
+        self.assertIn('--cacert runtime/umn-root-ca.crt', step)
+        self.assertIn('if [ "$SHOP_CODE" != "200" ]', step)
+        self.assertIn('if [ "$CHECKOUT_CODE" != "401" ]', step)
+        self.assertIn("route isolation passed", step)
+
     def test_hosting_startup_checks_and_migrates_admin_finance_key_before_dashboard(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
