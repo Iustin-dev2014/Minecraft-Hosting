@@ -4636,26 +4636,6 @@ jobs:
         fi
 
 
-    - name: UMN - Final full-state snapshot to Admin (8 attempts)
-      if: always() && steps.umn-tailscale-device.outcome == 'success'
-      shell: bash
-      run: |
-        mkdir -p logs runtime
-        if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
-          echo "[UMN] Explicit full purge requested; do not retain a state snapshot in Admin."
-          exit 0
-        fi
-        python3 scripts/umn-state-sync.py sync
-        if [ -f runtime/umn-admin-state-outbox.json ]; then
-          git config user.name "Minecraft Hosting"
-          git config user.email "minecraft-hosting@users.noreply.github.com"
-          git add -f runtime/umn-admin-state-outbox.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Queue complete Minecraft state for next Admin sync"
-            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Admin outbox push failed; next workflow will retry if queued state was committed."
-          fi
-        fi
-
     - name: FULL SERVER PURGE
       id: full_purge
       if: always()
@@ -4758,6 +4738,26 @@ jobs:
         else
           echo "No session data changes to persist."
         fi
+    - name: UMN - Final full-state snapshot to Admin (8 attempts)
+      if: always() && steps.umn-tailscale-device.outcome == 'success' && steps.full_purge.outputs.performed != 'true'
+      shell: bash
+      run: |
+        mkdir -p logs runtime
+        if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
+          echo "[UMN] Explicit full purge requested; do not retain a state snapshot in Admin."
+          exit 0
+        fi
+        python3 scripts/umn-state-sync.py sync
+        if [ -f runtime/umn-admin-state-outbox.json ]; then
+          git config user.name "Minecraft Hosting"
+          git config user.email "minecraft-hosting@users.noreply.github.com"
+          git add -f runtime/umn-admin-state-outbox.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Queue complete Minecraft state for next Admin sync"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Admin outbox push failed; next workflow will retry if queued state was committed."
+          fi
+        fi
+
     - name: Export session files
       if: always() && !cancelled() && steps.full_purge.outputs.performed != 'true'
       uses: actions/upload-artifact@v4
