@@ -34,3 +34,4 @@ UMN Minecraft Hosting V-2.0 deployment request
 
 [restart-hosting] Retry Hosting after allowlisting the exact Shop and Checkout certificate SAN names.
 [restart-hosting] Fix signed Shop handoff MFA loop, public Shop entry, Bank navigation and finance key retrieval (2026-12-09).
+[restart-hosting] Activate latest Bank, Shop, checkout handoff and Admin Finance key fixes (2026-12-09).
