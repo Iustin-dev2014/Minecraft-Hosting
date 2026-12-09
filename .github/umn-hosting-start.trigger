@@ -44,3 +44,5 @@ UMN deployment retry: embedded HTML/YAML escaping corrected; Modrinth and Admin 
 UMN deployment: commit world checkpoint before Admin retries
 
 UMN deployment: final Admin snapshot follows the final durable repository checkpoint
+
+UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting]
