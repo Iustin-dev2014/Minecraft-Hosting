@@ -183,6 +183,7 @@ class WebsitePortalTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             state["csrf"] = "test-csrf-token"
             state["owner_2fa_verified"] = True
+            state["owner_finance_reauth_until"] = 9999999999
         headers = {"X-CSRF-Token": "test-csrf-token"}
         bank = {"name":"Payment Bank","legal_name":"Payment Bank SRL","description":"Test",
                 "country":"Romania","website":"","contact_email":""}
@@ -194,7 +195,7 @@ class WebsitePortalTests(unittest.TestCase):
         card_id = issued.get_json()["card"]["id"]
         details = self.client.post(f"/api/bank/cards/{card_id}/reveal", json={}, headers=headers).get_json()["card"]
         order = self.client.post("/api/shop/orders", json={"plan":"FULL","months":1,"features":[]}, headers=headers).get_json()
-        token = order["checkout_path"].rsplit("/", 1)[-1]
+        token = order["checkout_path"].split("?", 1)[0].rsplit("/", 1)[-1]
         calls = []
         def admin_call(method, owner, payload=None, action=""):
             calls.append((method, action, payload))
@@ -211,6 +212,23 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual(response.get_json()["license_id"], "official-license-test")
         self.assertEqual([x[1] for x in calls], ["/cards/"+card_id+"/debit", "/fulfill"])
         self.assertEqual(calls[0][2]["amount_minor"], 3000)
+
+    def test_bank_card_reveal_uses_umN_auth_instead_of_unconditional_password_prompt(self):
+        self.login()
+        page = self.client.get("/bank").get_data(as_text=True)
+        self.assertIn("/api/finance/reauth/start", page)
+        self.assertIn("auth.api.umn.internal:8443", page)
+        self.assertNotIn("prompt('Confirmă parola Owner pentru afișarea datelor cardului", page)
+
+    def test_shop_uses_cart_before_checkout_and_minimal_processing_page(self):
+        self.login()
+        page = self.client.get("/shop").get_data(as_text=True)
+        self.assertIn("🛒 Coș", page)
+        self.assertIn("Adaugă în coș", page)
+        self.assertIn("Continue to Checkout", page)
+        self.assertNotIn("Proceed to Checkout", page)
+        checkout = self.client.get("/checkout/payment/session/" + "A" * 48)
+        self.assertNotIn("Processing...", checkout.get_data(as_text=True))
 
     def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
