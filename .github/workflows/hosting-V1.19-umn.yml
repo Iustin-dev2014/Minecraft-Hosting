@@ -27,7 +27,7 @@ permissions:
 concurrency:
   group: minecraft-hosting
   # Only an explicitly requested restart may replace a currently active Hosting session.
-  cancel-in-progress: ${{ inputs.restart_existing || contains(github.event.head_commit.message, '[restart-hosting]') }}
+  cancel-in-progress: ${{ github.event_name == 'push' || inputs.restart_existing }}
 jobs:
   hosting:
     runs-on: ubuntu-latest
