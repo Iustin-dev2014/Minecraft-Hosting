@@ -1303,7 +1303,6 @@ jobs:
             return {
                 'account': {'username': str(session.get('username') or ''), 'role': str(users.get(str(session.get('username') or ''), {}).get('role') or '')},
                 'server': {'software': str(config.get('type') or ''), 'minecraft_version': str(config.get('version') or config.get('minecraft_version') or ''), 'running': bool(running()), 'ready': bool(server_ready()), 'memory': str(config.get('memory') or '')},
-                'users': [{'username': str(name), 'role': str(value.get('role') or '')} for name, value in list(users.items())[:50] if isinstance(value, dict)],
                 'available_approved_actions': ['server_start','server_stop','server_restart','server_install','backup_create','backup_restore','mod_install','account_user_create','player_action','file_save','send_email'],
                 'knowledge': _umn_help_knowledge,
             }
