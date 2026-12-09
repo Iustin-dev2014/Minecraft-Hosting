@@ -899,38 +899,6 @@ jobs:
         echo "::error::UMN policy agent stopped unexpectedly; startup remains blocked."
         exit 78
 
-    - name: UMN - Verify persistent Admin Finance card key and migrate legacy envelope
-      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
-      # Values exported by earlier steps through GITHUB_ENV are already present
-      # in the process environment; do not shadow them with an unevaluated env context.
-      shell: bash
-      run: |
-        set -euo pipefail
-        python3 - <<'PY'
-        import json, os, re, urllib.error, urllib.request
-        admin = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
-        instance = os.environ.get("UMN_INSTANCE_ID", "").strip()
-        if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin):
-            raise SystemExit("::error::UMN Finance key check: private Admin Tailscale address is unavailable.")
-        if not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}", instance):
-            raise SystemExit("::error::UMN Finance key check: registered instance identity is invalid.")
-        url = f"http://{admin}:8787/api/v1/finance/{instance}/card-key"
-        try:
-            with urllib.request.urlopen(url, timeout=45) as response:
-                data = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            try:
-                detail = json.loads(exc.read().decode("utf-8")).get("error", "admin_rejected_request")
-            except Exception:
-                detail = "admin_non_json_error"
-            raise SystemExit(f"::error::UMN Finance persistent card key check failed (HTTP {exc.code}: {detail}).")
-        except Exception as exc:
-            raise SystemExit(f"::error::UMN Finance Admin key endpoint is unreachable: {type(exc).__name__}: {exc}")
-        key = str(data.get("key", ""))
-        if data.get("ok") is not True or not re.fullmatch(r"[a-fA-F0-9]{64}", key):
-            raise SystemExit("::error::UMN Finance Admin returned no valid persistent 256-bit card key.")
-        print(f"[UMN Finance] Persistent Admin card key is available (envelope v{data.get('version', 'unknown')}); legacy records are migrated without rotating the card key.")
-        PY
     - name: Setup Java
       uses: actions/setup-java@v4
       with:
@@ -990,6 +958,38 @@ jobs:
         Path("runtime/umn-owner-credential-version").write_text(str(version)+chr(10),encoding="ascii")
         PY
         echo "[UMN] Owner credentials and their version were restored from private Admin."
+    - name: UMN - Verify persistent Admin Finance card key and migrate legacy envelope
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      # Values exported by earlier steps through GITHUB_ENV are already present
+      # in the process environment; do not shadow them with an unevaluated env context.
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import json, os, re, urllib.error, urllib.request
+        admin = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
+        instance = os.environ.get("UMN_INSTANCE_ID", "").strip()
+        if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin):
+            raise SystemExit("::error::UMN Finance key check: private Admin Tailscale address is unavailable.")
+        if not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}", instance):
+            raise SystemExit("::error::UMN Finance key check: registered instance identity is invalid.")
+        url = f"http://{admin}:8787/api/v1/finance/{instance}/card-key"
+        try:
+            with urllib.request.urlopen(url, timeout=45) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("error", "admin_rejected_request")
+            except Exception:
+                detail = "admin_non_json_error"
+            raise SystemExit(f"::error::UMN Finance persistent card key check failed (HTTP {exc.code}: {detail}).")
+        except Exception as exc:
+            raise SystemExit(f"::error::UMN Finance Admin key endpoint is unreachable: {type(exc).__name__}: {exc}")
+        key = str(data.get("key", ""))
+        if data.get("ok") is not True or not re.fullmatch(r"[a-fA-F0-9]{64}", key):
+            raise SystemExit("::error::UMN Finance Admin returned no valid persistent 256-bit card key.")
+        print(f"[UMN Finance] Persistent Admin card key is available (envelope v{data.get('version', 'unknown')}); legacy records are migrated without rotating the card key.")
+        PY
     - name: Publish private Tailscale Minecraft endpoint (no public game relay)
       shell: bash
       run: |
