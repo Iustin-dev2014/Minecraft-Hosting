@@ -3260,7 +3260,7 @@ jobs:
                 folder=ROOT/kind; folder.mkdir(exist_ok=True)
                 key=secrets.token_urlsafe(18)
                 with ADDON_INSTALL_LOCK:
-                    ADDON_INSTALL_PROGRESS[key]={'percent':0,'stage':'Downloading','done':False,'error':None,'filename':filename}
+                    ADDON_INSTALL_PROGRESS[key]={'percent':0,'bytes_received':0,'total_bytes':0,'stage':'Downloading','done':False,'error':None,'filename':filename}
                 def worker():
                     try:
                         response=requests.get(url,stream=True,timeout=(15,120))
@@ -3272,7 +3272,7 @@ jobs:
                                 if chunk:
                                     out.write(chunk); received+=len(chunk)
                                     with ADDON_INSTALL_LOCK:
-                                        ADDON_INSTALL_PROGRESS[key]['percent']=min(99,int(received*100/total)) if total else 0
+                                        ADDON_INSTALL_PROGRESS[key].update(percent=min(99,int(received*100/total)) if total else 0,bytes_received=received,total_bytes=total)
                         temp.replace(folder/filename)
                         with ADDON_INSTALL_LOCK:
                             ADDON_INSTALL_PROGRESS[key].update(percent=100,stage='Installed',done=True)
@@ -3932,7 +3932,7 @@ async function installAddonVersion(kind,versionId,allowUnsupported){
   try{const d=await call('/api/addons/install',{type:kind,version_id:versionId,allow_unsupported:allowUnsupported});
     box.innerHTML='<p>Downloading '+addonEsc(d.filename)+'…</p><div class="addon-progress"><div id="addonProgressBar"></div></div><p id="addonProgressLabel">0%</p>';
     let done=false;while(!done){await new Promise(r=>setTimeout(r,450));const p=await readApi(await fetch('/api/addons/progress/'+encodeURIComponent(d.job_id)));
-      document.getElementById('addonProgressBar').style.width=p.percent+'%';document.getElementById('addonProgressLabel').textContent=p.stage+' · '+p.percent+'%';done=p.done;if(p.error)throw new Error(p.error);}
+      document.getElementById('addonProgressBar').style.width=p.percent+'%';document.getElementById('addonProgressLabel').textContent=p.stage+' · '+(p.total_bytes?p.percent+'%':(p.bytes_received/1048576).toFixed(1)+' MB downloaded');done=p.done;if(p.error)throw new Error(p.error);}
     message('Add-on installed successfully');await listAddons(kind);
   }catch(e){box.textContent='Installation failed: '+e.message;message(e.message,true);}
 }
