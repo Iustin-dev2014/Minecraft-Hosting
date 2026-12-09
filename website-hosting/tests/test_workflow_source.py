@@ -59,7 +59,9 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         step = workflow[start:end]
         for host in ("shop.umn.internal", "checkout.api.umn.internal"):
             self.assertIn(host, step)
-        self.assertIn('getent ahostsv4 "$host"', step)
+        self.assertIn('dig +time=3 +tries=1 +short @"$ADMIN_IP" "$host" A', step)
+        self.assertIn('sleep 5', step)
+        self.assertNotIn('getent ahostsv4 "$host"', step)
         self.assertIn('--cacert runtime/umn-root-ca.crt', step)
         self.assertIn('if [ "$SHOP_CODE" != "200" ]', step)
         self.assertIn('if [ "$CHECKOUT_CODE" != "401" ]', step)
