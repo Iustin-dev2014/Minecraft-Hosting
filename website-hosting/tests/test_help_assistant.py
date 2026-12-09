@@ -13,7 +13,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
     def setUp(self):
         self.app = Flask(__name__)
         self.app.secret_key = "test-only-session-secret"
-        MODULE.register_help_assistant(self.app, lambda: {"account": {"role": "Owner"}})
+        MODULE.register_help_assistant(self.app, lambda: {"account": {"role": "Owner"}, "dashboard_url": "https://owner.umn.internal"})
         self.client = self.app.test_client()
         with self.client.session_transaction() as state:
             state["username"] = "owner"
@@ -28,6 +28,11 @@ class NeedHelpAssistantTests(unittest.TestCase):
         response = self.client.get("/help")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Need Help?", response.data)
+
+    def test_dashboard_url_is_taken_from_owner_configuration(self):
+        response = self.client.get("/api/help/dashboard-url")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["dashboard_url"], "https://owner.umn.internal")
 
     def test_action_approval_requires_server_issued_token(self):
         response = self.client.post("/api/help/approve", json={"token":"forged"})
