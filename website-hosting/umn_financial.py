@@ -48,7 +48,7 @@ def financial_domain_session_router():
  if token:
   owner=consume_domain_handoff(token,host)
   if not owner:return err("Linkul securizat UMN a expirat sau a fost deja folosit. Deschide din nou serviciul din Dashboard.",403)
-  session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+  session.clear();session["username"]=owner;session["owner_2fa_verified"]=False;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
   return redirect(request.path,code=303)
  if not session.get("username"):
   if host=="shop.umn.internal":return redirect(dashboard_origin()+"/",code=302)
@@ -188,9 +188,14 @@ def reveal_card(cid):
  if not u:return err("Login required",401)
  if not csrf():return err("CSRF validation failed",403)
  d=request.get_json(silent=True) or {}
- if session.get("owner_2fa_verified") is not True:
+ now_auth=int(time.time())
+ if int(session.get("owner_finance_reauth_until") or 0)<now_auth:
+  if int(session.get("owner_finance_password_allowed_until") or 0)<now_auth:
+   return err("reauth_required",401)
   reauth=current_app.config.get("UMN_FINANCE_REAUTH")
-  if not callable(reauth) or not reauth(d):return err("Confirmă identitatea cu parola contului sau autentifică-te din nou prin 2FA.",401)
+  if not callable(reauth) or not reauth(d):return err("Parola Owner nu este corectă.",401)
+  session.pop("owner_finance_password_allowed_until",None)
+  session["owner_finance_reauth_until"]=now_auth+300
  c=db();r=c.execute("SELECT * FROM cards WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u)).fetchone();c.close()
  if not r:return err("Card inexistent sau blocat.",404)
  if (r["exp_year"],r["exp_month"])<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):return err("Card expirat.",410)
@@ -246,9 +251,14 @@ def pay(token):
  if not u:return err("Login required",401)
  if not csrf():return err("CSRF validation failed",403)
  d=request.get_json(silent=True) or {}
- if session.get("owner_2fa_verified") is not True:
+ now_auth=int(time.time())
+ if int(session.get("owner_finance_reauth_until") or 0)<now_auth:
+  if int(session.get("owner_finance_password_allowed_until") or 0)<now_auth:
+   return err("reauth_required",401)
   reauth=current_app.config.get("UMN_FINANCE_REAUTH")
-  if not callable(reauth) or not reauth(d):return err("Confirmă plata cu parola Owner. Dacă ai 2FA activ, reautentifică-te prin 2FA și reîncearcă.",401)
+  if not callable(reauth) or not reauth(d):return err("Parola Owner nu este corectă.",401)
+  session.pop("owner_finance_password_allowed_until",None)
+  session["owner_finance_reauth_until"]=now_auth+300
  pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
  try:m=int(d.get("month"));y=int(d.get("year"));y=y+2000 if y<100 else y
  except (TypeError,ValueError):m=0;y=0
@@ -310,7 +320,10 @@ function prevStep(){showStep(Math.max(1,wizardStep-1))}
 async function load(){const setupPanel=document.getElementById('setup'),dashboard=document.getElementById('dash');setupPanel.classList.remove('hidden');dashboard.classList.add('hidden');msg('Se încarcă UMN Banking…');try{const d=await api('/api/bank/overview');if(!d.institution){msg('Bine ai venit! Configurează banca UMN pentru a începe.');return}setupPanel.classList.add('hidden');dashboard.classList.remove('hidden');document.getElementById('bn').textContent=d.institution.name;document.getElementById('bid').textContent=d.institution.bank_id;document.getElementById('acct').textContent=d.account?.account_id||'—';document.getElementById('bal').textContent=d.account?.balance_minor==null?'Indisponibil':(d.account.balance_minor/100).toFixed(2)+' RON';if(d.finance_error)msg(d.finance_error);else msg('Banca UMN este activă.');const cardsRoot=document.getElementById('cards');cardsRoot.replaceChildren();if(!d.cards.length)cardsRoot.textContent='Niciun card emis încă.';for(const card of d.cards){const row=document.createElement('div');row.className='item';const details=document.createElement('span');details.textContent=card.network+' •••• '+card.last4+' · '+String(card.exp_month).padStart(2,'0')+'/'+card.exp_year+' · '+card.status+' · Sold: '+(card.balance_minor==null?'Indisponibil':(card.balance_minor/100).toFixed(2)+' RON')+' ';row.append(details);const reveal=document.createElement('button');reveal.type='button';reveal.textContent='Afișează date';reveal.addEventListener('click',()=>revealCard(card.card_id));row.append(reveal);const blockButton=document.createElement('button');blockButton.type='button';blockButton.className='secondary';blockButton.textContent='Blochează';blockButton.addEventListener('click',()=>blockCard(card.card_id));row.append(blockButton);cardsRoot.append(row)}const ledgerRoot=document.getElementById('ledger');ledgerRoot.replaceChildren();if(!d.transactions.length)ledgerRoot.textContent='Nicio tranzacție.';for(const tx of d.transactions){const row=document.createElement('div');row.className='item';row.textContent=tx.kind+' · '+(tx.amount_minor/100).toFixed(2)+' RON · '+tx.reference;ledgerRoot.append(row)}}catch(e){msg('Nu s-a putut încărca banca: '+e.message+' · Reîncearcă; formularul de înființare rămâne disponibil dacă nu ai creat încă banca.')}}
 async function createBank(){try{let d=await api('/api/bank/create',{name:bname.value,legal_name:legal.value,description:desc.value,country:country.value,website:website.value,contact_email:contact.value});msg(d.message);load()}catch(e){msg(e.message)}}
 async function createCard(){try{const extras=[...document.querySelectorAll('.extras input:checked')].map(x=>x.value);let d=await api('/api/bank/cards',{network:net.value,holder:holder.value,design:{color:color.value,text:cardtext.value,extras}});newcard.classList.remove('hidden');newcard.textContent=d.card.network+' · '+d.card.number+' · '+String(d.card.expiry_month).padStart(2,'0')+'/'+d.card.expiry_year+' · CVV protejat. Afișează datele cardului după verificarea identității.';msg(d.card.notice);showStep(1);load()}catch(e){msg(e.message)}}
-async function revealCard(id){try{let password=prompt('Confirmă parola Owner pentru afișarea datelor cardului (dacă sesiunea nu a fost verificată prin 2FA):')||'';let d=await api('/api/bank/cards/'+encodeURIComponent(id)+'/reveal',{password});newcard.classList.remove('hidden');newcard.textContent=d.card.network+' · '+d.card.number+' · '+String(d.card.expiry_month).padStart(2,'0')+'/'+d.card.expiry_year+' · CVV '+d.card.cvv;msg('Date afișate doar după verificarea identității. Nu partaja aceste informații.')}catch(e){msg(e.message)}}
+let financeReauthPopup=null,financeReauthDone=null;
+async function startFinanceReauth(done){try{const d=await api('/api/finance/reauth/start',{});if(d.requires_2fa){const u=new URL(d.login_url);if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\\/account\\/2fa\\/login\\/[A-Za-z0-9_-]{40,60}$/.test(u.pathname))throw Error('Link UMN Auth invalid.');financeReauthDone=done;financeReauthPopup=window.open(u.href,'umn-finance-2fa','popup,width=520,height=760');if(!financeReauthPopup)throw Error('Permite ferestrele pop-up pentru UMN Auth.');return}if(d.requires_password){const password=prompt('Introdu parola Owner. 2FA nu este activ pentru acest cont:')||'';if(!password)return;await done({password});return}throw Error('Metoda de reautentificare nu este disponibilă.')}catch(e){msg(e.message)}}
+window.addEventListener('message',async event=>{if(event.origin!=='https://auth.api.umn.internal:8443'||event.source!==financeReauthPopup||!event.data||event.data.type!=='umn-hosting-2fa-login')return;try{const d=await api('/api/login/2fa/complete',{assertion:event.data.assertion});if(!d.reauthenticated)throw Error(d.error||'Confirmarea 2FA a eșuat.');if(financeReauthPopup&&!financeReauthPopup.closed)financeReauthPopup.close();financeReauthPopup=null;const done=financeReauthDone;financeReauthDone=null;if(done)await done({});}catch(e){msg(e.message)}});
+async function revealCard(id){await startFinanceReauth(async credentials=>{try{let d=await api('/api/bank/cards/'+encodeURIComponent(id)+'/reveal',credentials);newcard.classList.remove('hidden');newcard.textContent=d.card.network+' · '+d.card.number+' · '+String(d.card.expiry_month).padStart(2,'0')+'/'+d.card.expiry_year+' · CVV '+d.card.cvv;msg('Date afișate după confirmarea identității prin UMN Auth. Nu partaja aceste informații.')}catch(e){msg(e.message)}})}
 async function blockCard(id){try{await api('/api/bank/cards/'+encodeURIComponent(id)+'/block',{});msg('Card blocat.');load()}catch(e){msg(e.message)}}
 load();
 </script></main></html>"""
