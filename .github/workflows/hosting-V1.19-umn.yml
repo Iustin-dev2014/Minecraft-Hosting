@@ -211,6 +211,15 @@ jobs:
         UMN_REPOSITORY_ID: ${{ github.repository_id }}
         UMN_STATE_BRIDGE_KEY_ID: ${{ steps.umn-tailscale-config.outputs.bridge_key_id }}
       run: bash .github/scripts/umn-save-tailscale-state.sh
+    - name: UMN - Replay queued Minecraft state to Admin (3 attempts)
+      if: steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      env:
+        UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
+      run: |
+        set -euo pipefail
+        python3 -m py_compile scripts/umn-state-sync.py
+        python3 scripts/umn-state-sync.py replay
     - name: Commit persistent Tailscale device metadata immediately
       if: always() && steps.umn-tailscale-device.outcome == 'success'
       shell: bash
@@ -986,7 +995,9 @@ jobs:
           [ -f runtime/umn-repo-sync-stop.flag ] && break
           [ -f runtime/purge.flag ] && break
           [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ] && break
+          python3 scripts/umn-state-sync.py sync || echo "::warning::Admin state checkpoint will be retried on the next interval."
           git add -A -- server-data backups
+          if [ -f runtime/umn-admin-state-outbox.json ]; then git add -f runtime/umn-admin-state-outbox.json; else git add -u -- runtime/umn-admin-state-outbox.json 2>/dev/null || true; fi
           if [ -f runtime/server.json ]; then git add -f runtime/server.json; fi
           if git diff --cached --quiet; then
             continue
@@ -4672,6 +4683,25 @@ async function listBackups(){\n  const d=await readApi(await fetch(\'/api/backup
           echo "Owner credentials synchronized to private Admin storage at the verified credential version."
         fi
 
+
+    - name: UMN - Final full-state snapshot to Admin (8 attempts)
+      if: always() && steps.umn-tailscale-device.outcome == 'success'
+      shell: bash
+      env:
+        UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
+      run: |
+        mkdir -p logs runtime
+        python3 scripts/umn-state-sync.py sync
+        if [ -f runtime/umn-admin-state-outbox.json ]; then
+          git config user.name "Minecraft Hosting"
+          git config user.email "minecraft-hosting@users.noreply.github.com"
+          git add -f runtime/umn-admin-state-outbox.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Queue complete Minecraft state for next Admin sync"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Admin outbox push failed; next workflow will retry if queued state was committed."
+          fi
+        fi
+
     - name: FULL SERVER PURGE
       id: full_purge
       if: always()
@@ -4714,7 +4744,7 @@ async function listBackups(){\n  const d=await readApi(await fetch(\'/api/backup
           echo "Repository already contains only workflow files."
         fi
     - name: Persist server data
-      if: always() && !cancelled()
+      if: always()
       shell: bash
       run: |
         mkdir -p logs runtime
@@ -4736,6 +4766,7 @@ async function listBackups(){\n  const d=await readApi(await fetch(\'/api/backup
         done
         if [ -d runtime ]; then
           git add -u -- runtime 2>/dev/null || true
+          [ ! -f runtime/umn-admin-state-outbox.json ] || git add -f -- runtime/umn-admin-state-outbox.json
           # Persist the installed Hosting release version, but never the downloaded ZIP.
           [ ! -f runtime/update-state.json ] || git add -f -- runtime/update-state.json
         fi
