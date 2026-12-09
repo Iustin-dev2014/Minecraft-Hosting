@@ -120,7 +120,7 @@ def register_help_assistant(app, context_provider):
                 "http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
                 json={"messages":clean,"context":context},
                 headers={"Accept":"application/json"},
-                timeout=(8,55))
+                timeout=(8,125))
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:
