@@ -41,6 +41,24 @@ def dashboard_origin():
  except Exception:pass
  return "https://dashboard.umn.internal:8443"
 @bp.before_app_request
+def finance_owner_session_guard():
+ path=request.path
+ # Product discovery stays public; all account, bank, order and checkout
+ # mutations require a real Owner session with the configured 2FA policy.
+ if request.method=="GET" and path=="/shop":return None
+ protected=(path=="/bank" or path.startswith("/api/bank/")
+            or path=="/shop/open" or path.startswith("/api/shop/")
+            or path.startswith("/checkout/") or path.startswith("/api/checkout/"))
+ if not protected:return None
+ owner=str(session.get("username") or "").strip()
+ if not owner:
+  return redirect("/login") if path=="/bank" else err("Owner session required.",401)
+ validator=current_app.config.get("UMN_FINANCE_OWNER_SESSION_VALID")
+ if not callable(validator) or not validator(owner):
+  return err("Sesiunea Owner nu este verificată. Autentifică-te din nou prin UMN Auth.",401)
+ return None
+
+@bp.before_app_request
 def financial_domain_session_router():
  host=request.host.split(":",1)[0].lower()
  if host not in {"shop.umn.internal","checkout.api.umn.internal"}:return None
