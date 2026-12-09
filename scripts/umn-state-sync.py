@@ -92,8 +92,17 @@ def build_snapshot():
             users = {str(k): str(v.get("role", "unknown")) for k, v in raw.items() if isinstance(v, dict)}
         except Exception:
             users = {"metadata_error": "users metadata could not be parsed"}
+    try:
+        server_repository_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=BASE, text=True, timeout=5
+        ).strip()
+    except Exception:
+        server_repository_commit = None
     return {
         "schema_version": 1,
+        "server_repository": os.environ.get("GITHUB_REPOSITORY"),
+        "server_repository_branch": os.environ.get("GITHUB_REF_NAME"),
+        "server_repository_commit": server_repository_commit,
         "captured_at": now(),
         "instance_id": INSTANCE,
         "workflow": {"repository": os.environ.get("GITHUB_REPOSITORY"),
