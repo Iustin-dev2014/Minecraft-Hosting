@@ -15,9 +15,46 @@ def db():
  CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT NOT NULL,kind TEXT NOT NULL,amount_minor INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL,metadata TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,months INTEGER NOT NULL,features TEXT NOT NULL,amount_minor INTEGER NOT NULL,status TEXT NOT NULL,invoice TEXT UNIQUE NOT NULL,created INTEGER NOT NULL,paid_at INTEGER);
  CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS domain_handoffs(token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,target_host TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  c.commit();return c
+def issue_domain_handoff(owner,target_host):
+ token=secrets.token_urlsafe(36);digest=hashlib.sha256(token.encode()).hexdigest();now=int(time.time())
+ c=db();c.execute("INSERT INTO domain_handoffs(token_hash,owner,target_host,expires,consumed) VALUES(?,?,?,?,0)",(digest,owner,target_host,now+180));c.commit();c.close()
+ return token
+def consume_domain_handoff(token,target_host):
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",str(token or "")):return None
+ digest=hashlib.sha256(token.encode()).hexdigest();now=int(time.time());c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT owner FROM domain_handoffs WHERE token_hash=? AND target_host=? AND expires>? AND consumed=0",(digest,target_host,now)).fetchone()
+  if not row:c.rollback();return None
+  c.execute("UPDATE domain_handoffs SET consumed=1 WHERE token_hash=? AND consumed=0",(digest,))
+  if c.total_changes<1:c.rollback();return None
+  c.commit();return str(row["owner"])
+ finally:c.close()
+def dashboard_origin():
+ try:
+  name=Path("runtime/dashboard-fqdn.txt").read_text(encoding="utf-8").strip().lower()
+  if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.dashboard\.umn\.internal",name):return "https://"+name+":8443"
+ except Exception:pass
+ return "https://dashboard.umn.internal:8443"
+@bp.before_app_request
+def financial_domain_session_router():
+ host=request.host.split(":",1)[0].lower()
+ if host not in {"shop.umn.internal","checkout.api.umn.internal"}:return None
+ token=request.args.get("handoff","")
+ if token:
+  owner=consume_domain_handoff(token,host)
+  if not owner:return err("Linkul securizat UMN a expirat sau a fost deja folosit. Deschide din nou serviciul din Dashboard.",403)
+  session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+  return redirect(request.path,code=303)
+ if not session.get("username"):
+  if host=="shop.umn.internal":return redirect(dashboard_origin()+"/",code=302)
+  return err("Checkout-ul necesită o sesiune UMN validă. Redeschide comanda din UMN Shop.",401)
+ return None
+
 def who():
  x=str(session.get("username") or "").strip()
  if x=="owner":x=str(os.environ.get("UMN_ACCOUNT_LOGIN") or x).strip()
@@ -168,6 +205,13 @@ def block(cid):
  c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
  if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
  c.commit();c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
+@bp.get("/shop/open")
+def open_shop_domain():
+ owner=str(session.get("username") or "").strip()
+ if not owner:return redirect("/")
+ token=issue_domain_handoff(owner,"shop.umn.internal")
+ return redirect("https://shop.umn.internal/shop?handoff="+token,code=302)
+
 @bp.get("/shop")
 def shop_page():
  if not who():return redirect("/login")
@@ -184,7 +228,9 @@ def order():
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
- return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path="/checkout/payment/session/"+token,expires=now+900),201
+ handoff=issue_domain_handoff(str(session.get("username") or ""), "checkout.api.umn.internal")
+ checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
+ return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
 @bp.get("/checkout/payment/session/<token>")
 def checkout(token):
  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):abort(404)
@@ -233,7 +279,9 @@ def pay(token):
   lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
   c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
   c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
-  return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref)
+  shop_handoff=issue_domain_handoff(str(session.get("username") or ""), "shop.umn.internal")
+  shop_return_url="https://shop.umn.internal/shop?payment=success&handoff="+shop_handoff
+  return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref,shop_return_url=shop_return_url)
  except Exception:c.rollback();raise
  finally:c.close()
 BANK=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Banking</title>
@@ -249,7 +297,7 @@ BANK=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewpo
 <div id="step3" class="wizardstep hidden"><h3>3. Verifică designul 3D</h3><div class="card" id="preview"><div class="cardtop"><b>UMN VIRTUAL</b><span id="previewNetwork">VISA</span></div><div id="previewText" style="margin-top:20px;font-weight:800">YOUR BANK</div><div class="cardnum">•••• •••• •••• ••••</div><div class="cardbottom"><span id="previewHolder">CARD HOLDER</span><span>UMN</span></div></div><button class="secondary" onclick="prevStep()">← Înapoi</button><button onclick="nextStep()">Looks Good ✓</button></div>
 <div id="step4" class="wizardstep hidden"><h3>4. Opțiuni suplimentare (opțional)</h3><div class="extras"><label><input type="checkbox" value="contactless"> Plăți contactless interne</label><label><input type="checkbox" value="online"> Plăți online în UMN Shop</label><label><input type="checkbox" value="notifications"> Notificări tranzacții</label><label><input type="checkbox" value="spending_alerts"> Alerte de cheltuieli</label></div><button class="secondary" onclick="prevStep()">← Înapoi</button><button onclick="nextStep()">Continuă →</button></div>
 <div id="step5" class="wizardstep hidden"><h3>5. Rezumat și emitere</h3><div class="summary" id="cardSummary"></div><p class="muted">Soldul inițial al cardului este 0 RON. Cardul este virtual și funcționează exclusiv în sistemul intern UMN.</p><button class="secondary" onclick="prevStep()">← Înapoi</button><button onclick="createCard()">Create Card</button></div>
-<div id="newcard" class="summary hidden"></div><div id="cards"></div></section><section class="panel"><h2>Shop</h2><a href="/shop">Deschide UMN Shop →</a></section><section class="panel"><h2>Tranzacții</h2><div id="ledger"></div></section></div><p id="notice"></p>
+<div id="newcard" class="summary hidden"></div><div id="cards"></div></section><section class="panel"><h2>Shop</h2><a href="/shop/open">Deschide UMN Shop →</a></section><section class="panel"><h2>Tranzacții</h2><div id="ledger"></div></section></div><p id="notice"></p>
 <script>
 const csrf={{csrf|tojson}};let wizardStep=1;
 async function api(u,d){let r=await fetch(u,{method:d?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:d?JSON.stringify(d):undefined,cache:'no-store'}),x=await r.json();if(!r.ok)throw Error(x.error||'Eroare');return x}
@@ -277,4 +325,4 @@ document.getElementById('fs').innerHTML=features.map(([k,v])=>'<label><input typ
 function review(plan){selectedPlan=plan;selectedMonths=Number(plan==='FULL'?fm.value:cm.value);selectedFeatures=plan==='CUSTOM'?[...document.querySelectorAll('#fs input:checked')].map(x=>x.value):[];if(plan==='CUSTOM'&&!selectedFeatures.length){out.textContent='Selectează cel puțin o funcție Custom.';return}const monthly=plan==='FULL'?30:10+5*selectedFeatures.length;const total=monthly*selectedMonths;document.getElementById('summary').textContent='Pachet: '+plan+' · Durată: '+selectedMonths+' luni · Preț lunar: '+monthly.toFixed(2)+' RON · Total: '+total.toFixed(2)+' RON · Funcții: '+(plan==='FULL'?'Pachet complet':selectedFeatures.join(', '));document.getElementById('review').classList.remove('hidden');out.textContent=''}
 async function checkout(){try{const r=await fetch('/api/shop/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({plan:selectedPlan,months:selectedMonths,features:selectedFeatures})}),d=await r.json();if(!r.ok)throw Error(d.error||'Comanda nu a putut fi creată.');location.href=d.checkout_path}catch(e){out.textContent=e.message}}
 </script></main></html>"""
-CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Secure Checkout</title><style>body{background:#f4f6fa;color:#152033;font:15px Arial}.box{max-width:520px;margin:7vh auto;background:white;padding:28px;border-radius:18px}label{display:block;margin:14px 0}input{width:100%;padding:12px;box-sizing:border-box;border:1px solid #ccd4e0;border-radius:8px}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:8px}</style><main class="box"><small>UMN · SECURE CHECKOUT</small><h1>Confirmă plata</h1><p>{{order.plan}} · {{order.months}} luni</p><h2>{{"%.2f"|format(order.amount_minor/100)}} RON</h2><form id="pay"><label>Titular<input id="holder" required autocomplete="cc-name"></label><label>Număr card<input id="number" required autocomplete="cc-number" inputmode="numeric"></label><div style="display:flex;gap:8px"><label>MM<input id="month" required></label><label>YYYY<input id="year" required></label><label>CVV<input id="cvv" required maxlength="3"></label></div><button>Pay securely</button></form><p id="status"></p></main><script>const csrf={{csrf|tojson}},token={{token|tojson}},reauthRequired={{reauth_required|tojson}};pay.addEventListener('submit',async e=>{e.preventDefault();let password='';if(reauthRequired){password=prompt('Confirmă parola Owner pentru autorizarea plății:')||'';if(!password){status.textContent='Autorizarea a fost anulată.';return}}pay.style.display='none';status.textContent='Processing payment...';await new Promise(r=>setTimeout(r,6000));const payment={holder:holder.value,number:number.value.replace(/\s/g,''),month:month.value,year:year.value,cvv:cvv.value,password};for(let attempt=0;attempt<4;attempt++){let r,d;try{r=await fetch('/api/checkout/payment/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payment)});d=await r.json()}catch(e){if(attempt<3){status.textContent='Verific rezultatul plății în siguranță…';await new Promise(resolve=>setTimeout(resolve,2000));continue}status.textContent='Nu am putut confirma răspunsul serverului. Nu trimite o altă plată; verifică tranzacția sau contactează admin@admin.umn.internal.';return}if(r.ok){status.textContent='✓ Payment confirmed · '+d.invoice+' · '+d.license_id;setTimeout(()=>{window.location.href='/shop?payment=success'},2000);return}if(d.error==='payment_recorded_license_delivery_pending'){if(attempt<3){status.textContent='Plata a fost autorizată. Finalizez livrarea licenței…';await new Promise(resolve=>setTimeout(resolve,2000));continue}status.textContent='Plata a fost înregistrată o singură dată, dar e-mailul cu licența este încă în curs de livrare. Nu efectua o altă plată. Contactează admin@admin.umn.internal dacă mesajul nu sosește.';return}status.textContent='Payment declined: '+(d.error||'Plata nu a fost acceptată.');setTimeout(()=>{window.location.href='/shop?payment=declined'},2000);return}})</script></main></html>"""
+CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Secure Checkout</title><style>body{background:#f4f6fa;color:#152033;font:15px Arial}.box{max-width:520px;margin:7vh auto;background:white;padding:28px;border-radius:18px}label{display:block;margin:14px 0}input{width:100%;padding:12px;box-sizing:border-box;border:1px solid #ccd4e0;border-radius:8px}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:8px}</style><main class="box"><small>UMN · SECURE CHECKOUT</small><h1>Confirmă plata</h1><p>{{order.plan}} · {{order.months}} luni</p><h2>{{"%.2f"|format(order.amount_minor/100)}} RON</h2><form id="pay"><label>Titular<input id="holder" required autocomplete="cc-name"></label><label>Număr card<input id="number" required autocomplete="cc-number" inputmode="numeric"></label><div style="display:flex;gap:8px"><label>MM<input id="month" required></label><label>YYYY<input id="year" required></label><label>CVV<input id="cvv" required maxlength="3"></label></div><button>Pay securely</button></form><p id="status"></p></main><script>const csrf={{csrf|tojson}},token={{token|tojson}},reauthRequired={{reauth_required|tojson}};pay.addEventListener('submit',async e=>{e.preventDefault();let password='';if(reauthRequired){password=prompt('Confirmă parola Owner pentru autorizarea plății:')||'';if(!password){status.textContent='Autorizarea a fost anulată.';return}}pay.style.display='none';status.textContent='Processing payment...';await new Promise(r=>setTimeout(r,6000));const payment={holder:holder.value,number:number.value.replace(/\s/g,''),month:month.value,year:year.value,cvv:cvv.value,password};for(let attempt=0;attempt<4;attempt++){let r,d;try{r=await fetch('/api/checkout/payment/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payment)});d=await r.json()}catch(e){if(attempt<3){status.textContent='Verific rezultatul plății în siguranță…';await new Promise(resolve=>setTimeout(resolve,2000));continue}status.textContent='Nu am putut confirma răspunsul serverului. Nu trimite o altă plată; verifică tranzacția sau contactează admin@admin.umn.internal.';return}if(r.ok){status.textContent='✓ Payment confirmed · '+d.invoice+' · '+d.license_id;setTimeout(()=>{window.location.href=d.shop_return_url||'/shop?payment=success'},2000);return}if(d.error==='payment_recorded_license_delivery_pending'){if(attempt<3){status.textContent='Plata a fost autorizată. Finalizez livrarea licenței…';await new Promise(resolve=>setTimeout(resolve,2000));continue}status.textContent='Plata a fost înregistrată o singură dată, dar e-mailul cu licența este încă în curs de livrare. Nu efectua o altă plată. Contactează admin@admin.umn.internal dacă mesajul nu sosește.';return}status.textContent='Payment declined: '+(d.error||'Plata nu a fost acceptată.');setTimeout(()=>{window.location.href='/shop?payment=declined'},2000);return}})</script></main></html>"""
