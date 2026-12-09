@@ -214,8 +214,6 @@ jobs:
     - name: UMN - Replay queued Minecraft state to Admin (3 attempts)
       if: steps.umn-tailscale-device.outcome == 'success'
       shell: bash
-      env:
-        UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
       run: |
         set -euo pipefail
         python3 -m py_compile scripts/umn-state-sync.py
@@ -4690,8 +4688,6 @@ async function listBackups(){\n  const d=await readApi(await fetch(\'/api/backup
     - name: UMN - Final full-state snapshot to Admin (8 attempts)
       if: always() && steps.umn-tailscale-device.outcome == 'success'
       shell: bash
-      env:
-        UMN_INSTANCE_ID: ${{ env.UMN_INSTANCE_ID }}
       run: |
         mkdir -p logs runtime
         if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
