@@ -42,8 +42,8 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         source = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
         self.assertIn("persistent_encryption_root_unavailable", source)
-        self.assertIn("runner_tailscale_identity_mismatch", source)
         self.assertIn("stored_finance_card_key_unreadable_or_persistence_failed", source)
+        self.assertIn("Admin a respins identitatea runnerului UMN", source)
         self.assertNotIn('raise RuntimeError("Cheia persistentă de criptare UMN nu este disponibilă în Admin.")', source)
 
 
