@@ -238,7 +238,10 @@ def register_help_assistant(app, context_provider):
 
         def relay():
             try:
-                for line in upstream.iter_lines(decode_unicode=True):
+                # Read every arriving line immediately; Requests' 512-byte default
+                # can hold short AI replies until the upstream stream closes.
+                upstream.encoding="utf-8"
+                for line in upstream.iter_lines(chunk_size=1,decode_unicode=True):
                     if line is None: continue
                     yield (line+"\n").encode("utf-8")
                     if line.startswith("event: done"):
@@ -248,8 +251,8 @@ def register_help_assistant(app, context_provider):
             except Exception as exc:
                 yield ("event: error\ndata: "+json.dumps({"error":str(exc)[:400]},ensure_ascii=False)+"\n\n").encode()
             finally: upstream.close()
-        return Response(stream_with_context(relay()),mimetype="text/event-stream",
-            headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no","Connection":"keep-alive"})
+        return Response(stream_with_context(relay()),content_type="text/event-stream; charset=utf-8",
+            headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
 
     @bp.post("/api/help/chat")
     def help_chat():
