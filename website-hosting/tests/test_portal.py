@@ -213,6 +213,23 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertEqual([x[1] for x in calls], ["/cards/"+card_id+"/debit", "/fulfill"])
         self.assertEqual(calls[0][2]["amount_minor"], 3000)
 
+    def test_bank_card_reveal_uses_umN_auth_instead_of_unconditional_password_prompt(self):
+        self.login()
+        page = self.client.get("/bank").get_data(as_text=True)
+        self.assertIn("/api/finance/reauth/start", page)
+        self.assertIn("auth.api.umn.internal:8443", page)
+        self.assertNotIn("prompt('Confirmă parola Owner pentru afișarea datelor cardului", page)
+
+    def test_shop_uses_cart_before_checkout_and_minimal_processing_page(self):
+        self.login()
+        page = self.client.get("/shop").get_data(as_text=True)
+        self.assertIn("🛒 Coș", page)
+        self.assertIn("Adaugă în coș", page)
+        self.assertIn("Continue to Checkout", page)
+        self.assertNotIn("Proceed to Checkout", page)
+        checkout = self.client.get("/checkout/payment/session/" + "A" * 48)
+        self.assertNotIn("Processing...", checkout.get_data(as_text=True))
+
     def test_old_user_demo_credit_endpoint_is_removed(self):
         self.login()
         response = self.client.post("/api/bank/demo-credit", json={})
