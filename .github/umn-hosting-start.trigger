@@ -74,3 +74,5 @@ UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting
 UMN Need Help assistant deployment trigger
 Updated: 2026-12-09
 Includes /help, private Admin AI proxy, approval-gated Hosting operations, and Owner-approved UMN Mail sending.
+
+UMN Need Help final deployment: dashboard-owner URL routing, AI action approvals, Modrinth compatibility resolution, UMN Mail outbound consent, and dedicated mail CA download for Outlook.
