@@ -156,7 +156,7 @@ def register_help_assistant(app, context_provider):
                 context=context_provider() or {}
                 context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
             upstream=requests.post("http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
-                json={"messages":clean,"context":context},headers={"Accept":"text/event-stream"},
+                json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or "")},headers={"Accept":"text/event-stream"},
                 timeout=(8,125),stream=True)
             if not upstream.ok:
                 try: detail=upstream.json().get("error") or "Admin AI HTTP "+str(upstream.status_code)
