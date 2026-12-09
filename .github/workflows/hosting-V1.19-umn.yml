@@ -3910,9 +3910,12 @@ async function loadAddonProject(kind,id){
 function renderAddonProject(){
   const st=window.umnAddonProject;if(!st)return;const d=st.data,kind=st.kind,box=document.getElementById(kind==='plugins'?'pluginDetails':'modDetails');
   const versions=[...d.compatible_versions,...(st.showUnsupported?d.unsupported_versions:[])];
-  box.innerHTML='<h3>'+addonEsc(d.project.title)+'</h3><p>'+addonEsc(d.project.description)+'</p><p class="muted">Server target: Minecraft '+addonEsc(d.minecraft_version)+' · loader '+addonEsc(d.loader)+'</p>'+
+  const links=[['Source',d.project.source_url],['Issues',d.project.issues_url],['Wiki',d.project.wiki_url]].filter(x=>x[1]&&/^https:\/\//.test(x[1])).map(x=>'<a target="_blank" rel="noopener noreferrer" href="'+addonEsc(x[1])+'">'+x[0]+'</a>').join(' · ');
+  box.innerHTML='<h3>'+addonEsc(d.project.title)+'</h3><p>'+addonEsc(d.project.description)+'</p>'+
+    '<div style="white-space:pre-wrap;max-height:360px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:10px">'+addonEsc(d.project.body||'No extended description provided.')+'</div>'+
+    (links?'<p>'+links+'</p>':'')+'<p class="muted">Provider: Modrinth · Server target: Minecraft '+addonEsc(d.minecraft_version)+' · loader '+addonEsc(d.loader)+'</p>'+
     '<button onclick="toggleUnsupportedAddons()">'+(st.showUnsupported?'Hide unsupported versions':'Load unsupported versions ('+d.unsupported_versions.length+')')+'</button>'+
-    '<div class="file-list">'+versions.map(v=>'<div class="addon-result"><div style="flex:1"><strong>'+addonEsc(v.version_number)+'</strong> '+(v.compatible?'':'<span class="badge">Unsupported</span>')+'<div class="muted">Minecraft: '+addonEsc((v.game_versions||[]).join(', '))+' · Loaders: '+addonEsc((v.loaders||[]).join(', '))+'</div></div><button onclick="requestAddonInstall(\''+addonEsc(v.id)+'\','+(!v.compatible)+')">Install</button></div>').join('')+'</div>';
+    '<div class="file-list">'+versions.map(v=>'<div class="addon-result"><div style="flex:1"><strong>'+addonEsc(v.version_number)+'</strong> '+(v.compatible?'':'<span class="badge">Unsupported</span>')+'<div class="muted">Minecraft: '+addonEsc((v.game_versions||[]).join(', '))+' · Loaders: '+addonEsc((v.loaders||[]).join(', '))+' · Downloads: '+Number(v.downloads||0).toLocaleString()+'</div></div><button onclick="requestAddonInstall(\\''+addonEsc(v.id)+'\\','+(!v.compatible)+')">Install</button></div>').join('')+'</div>';
 }
 function toggleUnsupportedAddons(){window.umnAddonProject.showUnsupported=!window.umnAddonProject.showUnsupported;renderAddonProject();}
 let pendingUnsupportedAddon=null;
