@@ -38,6 +38,15 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         compile(source, "generated_app.py", "exec")
 
 
+    def test_finance_startup_check_uses_values_exported_through_github_env(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        start = workflow.index("UMN - Verify persistent Admin Finance card key and migrate legacy envelope")
+        end = workflow.index("    - name:", start + 10)
+        step = workflow[start:end]
+        self.assertIn('os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")', step)
+        self.assertNotIn("UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}", step)
+
     def test_hosting_startup_checks_and_migrates_admin_finance_key_before_dashboard(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
