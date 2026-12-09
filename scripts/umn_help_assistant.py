@@ -37,7 +37,7 @@ const csrf={{ csrf|tojson }};
 const history=[];
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
 function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
-function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}
+function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}else if(action.name==='mod_install'){const detail=document.createElement('div');detail.textContent=(action.args.project_title||action.args.type)+' · '+(action.args.version_number||('release '+action.args.version_id))+' · Minecraft '+(action.args.minecraft_version||'')+' · '+(action.args.loader||'');box.appendChild(detail)}else if(action.name==='backup_restore'){const detail=document.createElement('div');detail.textContent=action.args.name;box.appendChild(detail)}else if(action.name==='account_user_create'){const detail=document.createElement('div');detail.textContent=action.args.username+' · '+action.args.role;box.appendChild(detail)}else if(action.name==='player_action'){const detail=document.createElement('div');detail.textContent=action.args.action+' · '+action.args.name;box.appendChild(detail)}else if(action.name==='file_save'){const detail=document.createElement('div');detail.textContent=action.args.path+' · '+String(action.args.content||'').length+' caractere';box.appendChild(detail)}else if(action.name==='send_email'){const detail=document.createElement('div');detail.textContent='Către: '+action.args.to+' · Subiect: '+action.args.subject+' · '+String(action.args.body||'').slice(0,240);box.appendChild(detail)}
 const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
 async function sendMessage(){const text=promptEl.value.trim();if(!text||send.disabled)return;promptEl.value='';bubble(text,'user');history.push({role:'user',content:text});send.disabled=true;statusEl.textContent='Asistentul se gândește…';try{const r=await fetch('/api/help/chat',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({messages:history.slice(-12)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Serviciul AI nu este disponibil');const reply=d.reply||'Am primit răspunsul.';bubble(reply,'assistant');history.push({role:'assistant',content:reply});if(d.action&&d.approval_token)actionCard(d.action,d.approval_token);statusEl.textContent='';}catch(e){bubble('Nu am putut obține răspunsul: '+e.message,'assistant');statusEl.textContent='';}finally{send.disabled=false;promptEl.focus()}}
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
@@ -45,6 +45,17 @@ promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 
 def register_help_assistant(app, context_provider):
     bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
+
+    def _local_get(path, query=None):
+        serializer=app.session_interface.get_signing_serializer(app)
+        cookie=serializer.dumps(dict(session))
+        with app.test_client() as client:
+            client.set_cookie(app.config.get("SESSION_COOKIE_NAME","session"),cookie)
+            response=client.get(path,query_string=query or {})
+            data=response.get_json(silent=True) or {}
+            if response.status_code>=400:
+                raise RuntimeError(str(data.get("error") or "Nu am putut verifica datele Modrinth."))
+            return data
     @bp.get("/help")
     def help_page():
         if not session.get("username"):
@@ -88,6 +99,25 @@ def register_help_assistant(app, context_provider):
                 raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
             action=data.get("action")
             result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
+            if isinstance(action,dict) and action.get("name")=="mod_install" and isinstance(action.get("args"),dict) and action["args"].get("query"):
+                kind=str(action["args"].get("type") or "mods")
+                query=str(action["args"].get("query") or "")[:120]
+                if kind not in {"mods","plugins"} or len(query)<2:
+                    return jsonify(ok=False,error="Căutarea modului/pluginului este invalidă."),400
+                search=_local_get("/api/addons/search",{"type":kind,"q":query})
+                hits=search.get("results") or []
+                if not hits:
+                    return jsonify(ok=True,reply="Nu am găsit un rezultat Modrinth pentru „"+query+"”. Încearcă un nume mai exact.",action=None)
+                selected_project=hits[0]
+                project_id=str(selected_project.get("project_id") or "")
+                if not __import__("re").fullmatch(r"[A-Za-z0-9]{6,64}",project_id):
+                    return jsonify(ok=False,error="Modrinth a returnat un identificator de proiect invalid."),502
+                details=_local_get("/api/addons/project/"+project_id)
+                compatible=details.get("compatible_versions") or []
+                if not compatible:
+                    return jsonify(ok=True,reply="Am găsit „"+str(selected_project.get("title") or query)+"”, dar nu există o versiune compatibilă cu Minecraft "+str(details.get("minecraft_version") or "?")+" și loaderul "+str(details.get("loader") or "?")+". Nu am instalat nimic.",action=None)
+                release=compatible[0]
+                action={"name":"mod_install","args":{"type":kind,"version_id":str(release.get("id") or ""),"project_title":str(selected_project.get("title") or query)[:120],"version_number":str(release.get("version_number") or release.get("name") or "")[:80],"minecraft_version":str(details.get("minecraft_version") or "")[:40],"loader":str(details.get("loader") or "")[:40]}}
             if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
                 token=secrets.token_urlsafe(32)
                 session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
