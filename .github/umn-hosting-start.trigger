@@ -40,3 +40,5 @@ UMN Minecraft Hosting V-2.0 deployment request
 UMN deployment: Modrinth catalog + PostgreSQL-backed durable Admin state sync
 
 UMN deployment retry: embedded HTML/YAML escaping corrected; Modrinth and Admin state sync
+
+UMN deployment: commit world checkpoint before Admin retries
