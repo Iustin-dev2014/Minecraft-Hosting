@@ -228,8 +228,13 @@ class WebsitePortalTests(unittest.TestCase):
         self.assertIn("Adaugă în coș", page)
         self.assertIn("Continue to Checkout", page)
         self.assertNotIn("Proceed to Checkout", page)
-        self.assertIn("https://api.umn.internal:8443/processing/", portal._umn_financial_module.CHECKOUT)
-        self.assertIn("PROCESSING_CONTINUE", portal._umn_financial_module.__dict__)
+        self.assertIn("location.assign('/checkout/payment/session/'", portal._umn_financial_module.CHECKOUT)
+        self.assertNotIn("https://api.umn.internal:8443/processing/", portal._umn_financial_module.CHECKOUT)
+        processing = portal._umn_financial_module.PROCESSING_CONTINUE
+        self.assertIn("setTimeout(resolve,5000)", processing)
+        self.assertIn("/api/checkout/payment/", processing)
+        self.assertIn("payment=declined", processing)
+        self.assertIn("payment=error", processing)
         checkout = self.client.get("/checkout/payment/session/" + "A" * 48)
         self.assertNotIn("Processing...", checkout.get_data(as_text=True))
 
