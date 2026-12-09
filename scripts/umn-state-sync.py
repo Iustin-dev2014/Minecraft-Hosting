@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -71,8 +72,12 @@ def build_snapshot():
                 content = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
+            content = re.sub(
+                r'(?i)(["\']?[\\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|webhook)["\']?\\s*[:=]\\s*)(["\'][^"\']*["\']|[^,\\r\\n}]+)',
+                r'\\1[REDACTED]', content
+            )
             config_files.append({"path": str(path.relative_to(BASE)), "content": content})
-            config_bytes += size
+            config_bytes += len(content.encode("utf-8"))
     verification = {}
     for name in ("umn-registration.json", ".umn-policy.jwt", ".umn-policy.tampered",
                  "umn-owner-credential-version", "umn-access-denied.flag", "umn-security-violation.flag"):
