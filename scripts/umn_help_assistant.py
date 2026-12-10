@@ -30,7 +30,22 @@ button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cur
 a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px}.composer{flex-direction:column}.msg{max-width:96%}}
 </style></head><body><main>
 <div class="top"><div><div class="pill">UMN · SMART ASSISTANT</div><h1>✨ Need Help?</h1><p class="sub">Întreabă orice despre Minecraft Hosting și DASHBIRD Admin. Asistentul poate propune operațiuni, dar nu modifică nimic fără aprobarea ta explicită.</p></div><button class="secondary" onclick="location.href='/'">← Dashboard</button></div>
-<section class="panel"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="secondary" onclick="newChat()">＋ Chat nou</button><button class="secondary" onclick="loadChats()">↻ Reîncarcă istoricul</button><select id="savedChats" aria-label="Conversații salvate" onchange="openChat(this.value)" style="flex:1;min-width:180px;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:10px;padding:10px"><option value="">Conversații salvate…</option></select><button class="deny" onclick="deleteChat()">Șterge chat</button></div><div id="chat" aria-live="polite"><div class="msg assistant">Salut! 😊 Sunt asistentul UMN. Te pot ajuta cu serverul, configurarea, modurile și funcțiile disponibile. Spune-mi ce vrei să faci!</div></div>
+<section class="panel"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="secondary" onclick="newChat()">＋ Chat nou</button><button class="secondary" onclick="loadChats()">↻ Reîncarcă istoricul</button><select id="savedChats" aria-label="Conversații salvate" onchange="openChat(this.value)" style="flex:1;min-width:180px;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:10px;padding:10px"><option value="">Conversații salvate…</option></select><button class="deny" onclick="deleteChat()">Șterge chat</button></div><div id="aiControls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:0 0 14px;padding:12px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
+<label style="display:grid;gap:6px;min-width:190px;flex:1">Motor AI
+<select id="aiMode" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit">
+<option value="cloud">AI cloud · furnizor configurat în Admin</option><option value="local">AI local · Ollama pe Admin</option>
+</select></label>
+<label id="providerWrap" style="display:grid;gap:6px;min-width:220px;flex:1">Cheie cloud
+<select id="providerSlot" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"></select></label>
+<span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
+</div>
+<div id="localAiWarning" hidden role="dialog" aria-modal="true" aria-labelledby="localAiWarningTitle" style="position:fixed;inset:0;z-index:9999;background:#020812dd;display:none;align-items:center;justify-content:center;padding:18px">
+<div style="width:min(520px,96vw);background:#13243a;border:1px solid #52708f;border-radius:18px;padding:22px;box-shadow:0 24px 80px #000b">
+<h2 id="localAiWarningTitle" style="margin:0 0 12px">⚠️ Atenție la utilizarea AI-ului local</h2>
+<p style="line-height:1.6;color:#d7e6f5">AI-ul local rulează pe infrastructura UMN prin DASHBIRD Admin. Utilizarea intensivă sau abuzivă poate consuma resurse și poate genera costuri în contul UMN. Admin poate monitoriza utilizarea pentru protejarea infrastructurii. Folosește-l responsabil.</p>
+<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px"><button id="cancelLocalAi" class="secondary" type="button">Anulează</button><button id="acceptLocalAi" class="allow" type="button">Înțeleg · Folosește AI local</button></div>
+</div></div>
+<div id="chat" aria-live="polite"><div class="msg assistant">Salut! 😊 Sunt asistentul UMN. Te pot ajuta cu serverul, configurarea, modurile și funcțiile disponibile. Spune-mi ce vrei să faci!</div></div>
 <div class="composer"><textarea id="prompt" maxlength="8000" placeholder="Scrie întrebarea ta..."></textarea><button id="send" type="button">Trimite ↗</button></div><div id="status" class="status" role="status"></div>
 <p class="sub" style="font-size:12px">Datele trimise furnizorului AI includ doar mesajele conversației și contextul tehnic minim al instanței. Cheile, parolele, tokenurile și secretele Admin nu sunt transmise.</p>
 </section></main>
@@ -38,6 +53,38 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 const csrf={{ csrf|tojson }};
 let history=[];let chatId='';let chatTitle='Conversație nouă';let turns=0;let contextRefreshPending=true;
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
+const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
+let localAiAvailable=false,providerSlots=[];
+async function loadAiOptions(){
+ try{
+  const r=await fetch('/api/help/ai/options');const d=await r.json();
+  if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
+  providerSlots=d.providers||[];localAiAvailable=!!d.local_available;
+  aiMode.querySelector('option[value="local"]').disabled=!localAiAvailable;
+  providerSlot.replaceChildren();
+  for(const slot of providerSlots){
+   const label=slot.configured?('Cheia '+slot.slot+' · '+slot.provider):('Cheia '+slot.slot+' · Neconfigurată');
+   const option=new Option(label,String(slot.slot));option.disabled=!slot.configured;providerSlot.add(option);
+  }
+  const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
+  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Ollama disponibil pe Admin':'Ollama indisponibil');
+  if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când Ollama este disponibil pe Admin.';}
+  refreshAiMode();
+ }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
+}
+function refreshAiMode(){
+ const local=aiMode.value==='local';providerWrap.hidden=local;
+ if(local&&!localAiAvailable){aiAvailability.textContent='Ollama local nu răspunde pe Admin. Verifică pornirea motorului local.';}
+}
+aiMode.addEventListener('change',()=>{
+ if(aiMode.value==='local'){
+  aiMode.value='cloud';localWarning.hidden=false;localWarning.style.display='flex';
+ }else refreshAiMode();
+});
+document.getElementById('cancelLocalAi').addEventListener('click',()=>{localWarning.hidden=true;localWarning.style.display='none';aiMode.value='cloud';refreshAiMode()});
+document.getElementById('acceptLocalAi').addEventListener('click',()=>{
+ localWarning.hidden=true;localWarning.style.display='none';aiMode.value='local';refreshAiMode();
+});
 function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
 async function openHelp(){try{const r=await fetch('/api/help/dashboard-url');const d=await r.json();if(r.ok&&d.dashboard_url){const target=new URL('/help',d.dashboard_url);location.assign(target.href);return}}catch(e){}location.assign('/help')}
 function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}else if(action.name==='mod_install'){const detail=document.createElement('div');detail.textContent=(action.args.project_title||action.args.type)+' · '+(action.args.version_number||('release '+action.args.version_id))+' · Minecraft '+(action.args.minecraft_version||'')+' · '+(action.args.loader||'');box.appendChild(detail)}else if(action.name==='backup_restore'){const detail=document.createElement('div');detail.textContent=action.args.name;box.appendChild(detail)}else if(action.name==='account_user_create'){const detail=document.createElement('div');detail.textContent=action.args.username+' · '+action.args.role;box.appendChild(detail)}else if(action.name==='player_action'){const detail=document.createElement('div');detail.textContent=action.args.action+' · '+action.args.name;box.appendChild(detail)}else if(action.name==='file_save'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent=action.args.path+'\n'+String(action.args.content||'');box.appendChild(detail)}else if(action.name==='send_email'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent='Către: '+action.args.to+'\nSubiect: '+action.args.subject+'\n\n'+String(action.args.body||'');box.appendChild(detail)}
@@ -52,6 +99,8 @@ function makeChatId(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUI
 async function sendMessage(){
  const text=promptEl.value.trim();
  if(!text||send.disabled)return;
+ if(aiMode.value==='cloud'&&!providerSlot.value){statusEl.textContent='Nu există nicio cheie cloud configurată în Admin.';return;}
+ if(aiMode.value==='local'&&!localAiAvailable){statusEl.textContent='Ollama local nu este disponibil pe Admin.';return;}
  const id=chatId||makeChatId();
  chatId=id;
  if(turns===0)chatTitle=text.slice(0,72);
@@ -67,7 +116,8 @@ async function sendMessage(){
   const r=await fetch('/api/help/chat/stream',{
    method:'POST',
    headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-   body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId})
+   body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId,
+    mode:aiMode.value,provider_slot:aiMode.value==='cloud'?Number(providerSlot.value||0):0})
   });
   if(!r.ok){
    let e={};try{e=await r.json()}catch(x){}
@@ -120,7 +170,7 @@ async function sendMessage(){
 }
 send.addEventListener('click',sendMessage);
 window.addEventListener('error',e=>{statusEl.textContent='Eroare JavaScript: '+(e.message||'eroare necunoscută')});
-loadChats();newChat();
+loadChats();newChat();loadAiOptions();
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
@@ -135,6 +185,19 @@ def _role_allows_action(role, action_name):
 
 def register_help_assistant(app, context_provider):
     bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
+
+    def _admin_api_request(method, path, payload=None, params=None, timeout=(5, 15)):
+        base = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "http://api.umn.internal:8787")).rstrip("/")
+        ca = Path("runtime/umn-root-ca.crt")
+        response = requests.request(method, base + path, json=payload, params=params,
+                                    headers={"Accept": "application/json"}, timeout=timeout)
+        try:
+            data = response.json()
+        except Exception:
+            raise RuntimeError("DASHBIRD Admin API a returnat un răspuns invalid (HTTP " + str(response.status_code) + ").")
+        if not response.ok or data.get("ok") is not True:
+            raise RuntimeError(str(data.get("error") or "DASHBIRD Admin API HTTP " + str(response.status_code)))
+        return data
 
     def _local_get(path, query=None):
         serializer=app.session_interface.get_signing_serializer(app)
@@ -179,6 +242,22 @@ def register_help_assistant(app, context_provider):
         data=response.json()
         if not response.ok or data.get("ok") is not True: raise RuntimeError(data.get("error") or "Admin chat storage error")
         return data
+
+    @bp.get("/api/help/ai/options")
+    def help_ai_options():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not instance_id:
+            return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
+        try:
+            data = _admin_api_request("GET", "/api/ai/providers",
+                                      params={"instance_id": instance_id}, timeout=(5, 10))
+            return jsonify(ok=True, providers=data.get("providers", []),
+                           local_available=bool(data.get("local_available")),
+                           local_model=str(data.get("local_model") or "Ollama"))
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:400]), 502
 
     @bp.get("/api/help/chats")
     def help_chats_list():
@@ -226,14 +305,23 @@ def register_help_assistant(app, context_provider):
             if payload.get("include_context") is True:
                 context=context_provider() or {}
                 context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
-            upstream=requests.post("http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
-                json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or "")},headers={"Accept":"text/event-stream"},
-                timeout=(8,125),stream=True)
+            mode = str(payload.get("mode") or "cloud")
+            try:
+                provider_slot = int(payload.get("provider_slot") or 0)
+            except (TypeError, ValueError):
+                return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            token_data = _admin_api_request("POST", "/api/ai/ollama/token",
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(5, 15))
+            upstream=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/stream/"+instance_id,
+                json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
+                      "mode":mode,"provider_slot":provider_slot},
+                headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
+                timeout=(8,185),stream=True)
             if not upstream.ok:
                 try: detail=upstream.json().get("error") or "Admin AI HTTP "+str(upstream.status_code)
                 except Exception: detail="Admin AI HTTP "+str(upstream.status_code)
                 upstream.close(); return jsonify(ok=False,error=str(detail)),upstream.status_code
-        except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 2 minute."),504
+        except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 3 minute."),504
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
         def relay():
@@ -247,7 +335,7 @@ def register_help_assistant(app, context_provider):
                     if line.startswith("event: done"):
                         pass
             except requests.Timeout:
-                yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 2 minute."},ensure_ascii=False)+"\n\n").encode()
+                yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 3 minute."},ensure_ascii=False)+"\n\n").encode()
             except Exception as exc:
                 yield ("event: error\ndata: "+json.dumps({"error":str(exc)[:400]},ensure_ascii=False)+"\n\n").encode()
             finally: upstream.close()
@@ -282,11 +370,15 @@ def register_help_assistant(app, context_provider):
             admin_address=ipaddress.ip_address(admin_ip)
             if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
                 return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
-            response=requests.post(
-                "http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
-                json={"messages":clean,"context":context},
-                headers={"Accept":"application/json"},
-                timeout=(5,115))
+            mode=str(payload.get("mode") or "cloud")
+            try: provider_slot=int(payload.get("provider_slot") or 0)
+            except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            token_data=_admin_api_request("POST","/api/ai/ollama/token",
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot},timeout=(5,15))
+            response=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/"+instance_id,
+                json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot},
+                headers={"Accept":"application/json","Authorization":"Bearer "+str(token_data.get("token") or "")},
+                timeout=(8,185))
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:

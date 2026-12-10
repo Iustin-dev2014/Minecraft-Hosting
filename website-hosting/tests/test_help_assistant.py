@@ -29,6 +29,19 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Need Help?", response.data)
 
+    def test_help_page_includes_local_cloud_selector_and_site_warning(self):
+        response = self.client.get("/help")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'id="aiMode"', response.data)
+        self.assertIn(b'id="providerSlot"', response.data)
+        self.assertIn(b'id="localAiWarning"', response.data)
+        self.assertIn(b'/api/help/ai/options', response.data)
+
+    def test_ai_options_endpoint_requires_login(self):
+        anonymous = self.app.test_client()
+        response = anonymous.get("/api/help/ai/options")
+        self.assertEqual(response.status_code, 401)
+
     def test_role_permissions_gate_mutating_actions(self):
         self.assertTrue(MODULE._role_allows_action("Owner", "send_email"))
         self.assertFalse(MODULE._role_allows_action("Admin", "send_email"))
