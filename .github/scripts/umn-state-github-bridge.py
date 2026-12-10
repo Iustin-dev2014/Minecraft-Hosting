@@ -50,21 +50,43 @@ def put_file(path, raw, message):
     if len(raw) > MAX_FILE:
         fail(f"Encrypted bridge request is too large for the GitHub Contents transport ({len(raw)} bytes).")
     url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+    last_error = "unknown GitHub Contents API error"
+    retryable = {408, 409, 422, 429, 500, 502, 503, 504}
     for attempt in range(1, 7):
-        current = requests.get(url, headers=headers(), params={"ref": BRANCH}, timeout=25)
-        sha = current.json().get("sha", "") if current.status_code == 200 else ""
-        if current.status_code not in (200, 404):
-            fail(f"Could not inspect bridge request path (HTTP {current.status_code}).")
-        body = {"message": message, "content": base64.b64encode(raw).decode(), "branch": BRANCH}
-        if sha:
-            body["sha"] = sha
-        saved = requests.put(url, headers=headers(), json=body, timeout=30)
-        if saved.status_code in (200, 201):
-            return
-        if saved.status_code not in (409, 422):
-            fail(f"Could not publish encrypted bridge request (HTTP {saved.status_code}).")
-        time.sleep(attempt)
-    fail("GitHub Contents bridge request conflicted repeatedly; no identity was changed.")
+        try:
+            current = requests.get(url, headers=headers(), params={"ref": BRANCH}, timeout=25)
+            if current.status_code == 200:
+                current_data = current.json()
+                try:
+                    existing = base64.b64decode(current_data.get("content", ""), validate=False)
+                except Exception:
+                    existing = b""
+                if existing == raw:
+                    print(f"[UMN] Encrypted bridge request already exists; treating the previous write as successful.", flush=True)
+                    return
+                sha = current_data.get("sha", "")
+            elif current.status_code == 404:
+                sha = ""
+            elif current.status_code in retryable:
+                last_error = f"GitHub Contents lookup returned HTTP {current.status_code}"
+                time.sleep(min(2 ** (attempt - 1), 20))
+                continue
+            else:
+                fail(f"Could not inspect bridge request path (HTTP {current.status_code}).")
+            body = {"message": message, "content": base64.b64encode(raw).decode(), "branch": BRANCH}
+            if sha:
+                body["sha"] = sha
+            saved = requests.put(url, headers=headers(), json=body, timeout=30)
+            if saved.status_code in (200, 201):
+                return
+            if saved.status_code not in retryable:
+                fail(f"Could not publish encrypted bridge request (HTTP {saved.status_code}).")
+            last_error = f"GitHub Contents write returned HTTP {saved.status_code}"
+        except requests.RequestException as exc:
+            last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+        if attempt < 6:
+            time.sleep(min(2 ** (attempt - 1), 20))
+    fail(f"Could not publish encrypted bridge request after six retries: {last_error}.")
 
 
 def delete_file(path, sha):
