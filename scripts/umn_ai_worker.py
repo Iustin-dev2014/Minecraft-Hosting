@@ -12,7 +12,10 @@ import os
 import subprocess
 import time
 
-import psutil
+try:
+    import psutil
+except ImportError:  # Tests/minimal bootstrap can run without the optional telemetry package.
+    psutil = None
 import requests
 
 
@@ -25,6 +28,39 @@ INTERVAL = max(15, min(60, int(os.environ.get("UMN_AI_WORKER_HEARTBEAT_SECONDS",
 def worker_cpu_threads(logical_cores: int) -> int:
     """Reserve at most half of the runner's logical CPU capacity for Ollama."""
     return max(1, min(32, int(logical_cores) // 2))
+
+
+def _cpu_percent(interval: float = 1.0) -> float:
+    if psutil is not None:
+        return float(psutil.cpu_percent(interval=interval))
+    def sample():
+        fields = open("/proc/stat", encoding="ascii").readline().split()[1:]
+        values = [int(value) for value in fields]
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    try:
+        total_before, idle_before = sample()
+        time.sleep(max(0.0, interval))
+        total_after, idle_after = sample()
+        elapsed = total_after - total_before
+        return 0.0 if elapsed <= 0 else round(100.0 * (1.0 - (idle_after-idle_before)/elapsed), 1)
+    except (OSError, ValueError, IndexError):
+        return 100.0
+
+
+def _available_memory_mb() -> int:
+    if psutil is not None:
+        return int(psutil.virtual_memory().available / (1024 * 1024))
+    try:
+        for line in open("/proc/meminfo", encoding="ascii"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def _logical_cpu_count() -> int:
+    return (psutil.cpu_count(logical=True) if psutil is not None else None) or os.cpu_count() or 1
 
 
 def tailscale_ip() -> str:
@@ -69,8 +105,8 @@ def main() -> int:
     print("[UMN AI worker] Ollama worker started on private Tailscale address " + host_ip, flush=True)
 
     while True:
-        cpu = psutil.cpu_percent(interval=1)
-        available_mb = int(psutil.virtual_memory().available / (1024 * 1024))
+        cpu = _cpu_percent(interval=1)
+        available_mb = _available_memory_mb()
         api_ready = False
         try:
             response = requests.get(endpoint + "/api/version", timeout=(2, 3))
@@ -80,8 +116,8 @@ def main() -> int:
         capacity = bool(api_ready and cpu < 82 and available_mb >= 2800)
         payload = {
             "model": MODEL,
-            "cpu_cores": psutil.cpu_count(logical=True) or 1,
-            "ai_cpu_threads": worker_cpu_threads(psutil.cpu_count(logical=True) or 1),
+            "cpu_cores": _logical_cpu_count(),
+            "ai_cpu_threads": worker_cpu_threads(_logical_cpu_count()),
             "cpu_budget_percent": 50,
             "minecraft_priority": True,
             "cpu_percent": round(cpu, 1),
