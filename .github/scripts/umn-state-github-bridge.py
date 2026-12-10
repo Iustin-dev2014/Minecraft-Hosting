@@ -202,7 +202,10 @@ def run(args):
     request_path = f"{REQUEST_DIR}/{request_id}.json"
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
 
+    response_key = None
+
     def publish_request(current_oidc, refresh=False):
+        nonlocal response_key
         message = {"request_id": request_id, "instance_id": args.instance_id,
                    "action": args.action, "oidc_token": current_oidc,
                    "response_public_key": public_pem, "response_mode": "symmetric-v2",
@@ -212,9 +215,12 @@ def run(args):
         verb = "refresh" if refresh else "publish"
         put_file(request_path, encrypted,
                  f"UMN: {verb} encrypted Tailscale {args.action} request {request_id}")
-        return current_response_key
+        # Keep the first AES key for legacy responses. Refreshing OIDC must
+        # never leave response_key undefined or replace the original key.
+        if response_key is None:
+            response_key = current_response_key
 
-    response_key = publish_request(oidc)
+    publish_request(oidc)
     print(f"[UMN] Encrypted {args.action} request published to GitHub; waiting for private Admin confirmation.", flush=True)
 
     deadline = time.time() + args.timeout
