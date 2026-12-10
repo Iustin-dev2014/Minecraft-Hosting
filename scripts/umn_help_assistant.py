@@ -193,6 +193,7 @@ async function sendMessage(){
  }catch(e){
   live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
+  await loadAiUsage();
  }finally{
   send.disabled=false;
   promptEl.focus();
