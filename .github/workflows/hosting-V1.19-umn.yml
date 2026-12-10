@@ -917,6 +917,13 @@ jobs:
         getcap "$(readlink -f .venv/bin/python)" || true
         .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
 
+    - name: Run UMN AI assistant and worker tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        .venv/bin/python -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
+        .venv/bin/python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v
+
     - name: Restore Owner credentials from private Admin
       shell: bash
       run: |
@@ -978,10 +985,8 @@ jobs:
           echo "[UMN AI worker] Admin/instance identity is not ready; keeping this runner out of the AI pool."
           exit 0
         fi
-        if ! .venv/bin/python -c 'import psutil, requests' >/dev/null 2>&1; then
-          echo "::warning::psutil/requests are unavailable; AI worker not started."
-          exit 0
-        fi
+        .venv/bin/python -m pip install --disable-pip-version-check psutil requests
+        .venv/bin/python -c 'import psutil, requests; print("[UMN AI worker] psutil and requests are ready.")'
         HOST_IP="$(tailscale ip -4 | head -n 1)"
         if [[ ! "$HOST_IP" =~ ^100\.([6][4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; then
           echo "::warning::Hosting Tailscale IPv4 address is invalid; AI worker not started."
