@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install isolated engine dependency
-        run: python -m pip install --disable-pip-version-check Flask requests cryptography
+        run: python -m pip install --disable-pip-version-check Flask requests cryptography psutil
       - name: Compile
         run: python -m py_compile website-hosting/engine.py website-hosting/portal.py website-hosting/umn_financial.py website-hosting/tests/test_engine.py scripts/umn_help_assistant.py website-hosting/tests/test_help_assistant.py
       - name: Unit tests
