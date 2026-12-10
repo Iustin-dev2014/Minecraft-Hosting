@@ -432,7 +432,8 @@ def register_help_assistant(app, context_provider):
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:
-                raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
+                return jsonify(ok=False, error=str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))),
+                               usage=data.get("usage")), response.status_code
             action=data.get("action")
             result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
             if isinstance(action,dict) and action.get("name")=="mod_install" and isinstance(action.get("args"),dict) and action["args"].get("query"):
