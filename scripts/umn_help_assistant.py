@@ -73,8 +73,9 @@ async function loadAiOptions(){
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
 }
 function refreshAiMode(){
- const local=aiMode.value==='local';providerWrap.hidden=local;
- if(local&&!localAiAvailable){aiAvailability.textContent='Ollama local nu răspunde pe Admin. Verifică pornirea motorului local.';}
+ const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
+ if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: Ollama local pe Admin · fără chei cloud.':'Ollama local nu răspunde pe Admin. Verifică pornirea motorului local.';}
+ else{aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'disponibil':'indisponibil');}
 }
 aiMode.addEventListener('change',()=>{
  if(aiMode.value==='local'){
