@@ -922,7 +922,7 @@ jobs:
       run: |
         set -euo pipefail
         .venv/bin/python -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
-        .venv/bin/python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v
+        .venv/bin/python -m unittest discover -s website-hosting/tests -p 'test_*.py' -v
 
     - name: Restore Owner credentials from private Admin
       shell: bash
