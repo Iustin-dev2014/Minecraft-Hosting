@@ -33,7 +33,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <section class="panel"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="secondary" onclick="newChat()">＋ Chat nou</button><button class="secondary" onclick="loadChats()">↻ Reîncarcă istoricul</button><select id="savedChats" aria-label="Conversații salvate" onchange="openChat(this.value)" style="flex:1;min-width:180px;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:10px;padding:10px"><option value="">Conversații salvate…</option></select><button class="deny" onclick="deleteChat()">Șterge chat</button></div><div id="aiControls" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:0 0 14px;padding:12px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
 <label style="display:grid;gap:6px;min-width:190px;flex:1">Motor AI
 <select id="aiMode" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit">
-<option value="cloud">AI cloud · furnizor configurat în Admin</option><option value="local">AI local · Ollama pe Admin</option>
+<option value="cloud">AI cloud · furnizor configurat în Admin</option><option value="local">AI local · llama.cpp pe Admin</option>
 </select></label>
 <label id="providerWrap" style="display:grid;gap:6px;min-width:220px;flex:1">Cheie cloud
 <select id="providerSlot" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"></select></label>
@@ -76,8 +76,8 @@ async function loadAiOptions(){
    const option=new Option(label,String(slot.slot));option.disabled=!slot.configured;providerSlot.add(option);
   }
   const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
-  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Ollama disponibil pe Admin':'Ollama indisponibil');
-  if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când Ollama este disponibil pe Admin.';}
+  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'llama.cpp disponibil pe Admin':'llama.cpp indisponibil');
+  if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.';}
   refreshAiMode();
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
 }
@@ -101,7 +101,7 @@ async function loadAiUsage(){
 }
 function refreshAiMode(){
  const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
- if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: Ollama local pe Admin · fără chei cloud.':'Ollama local nu răspunde pe Admin. Verifică pornirea motorului local.';}
+ if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: llama.cpp local pe Admin · fără chei cloud.':'llama.cpp local nu răspunde pe Admin. Verifică pornirea motorului local.';}
  else{aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'disponibil':'indisponibil');}
 }
 aiMode.addEventListener('change',()=>{
@@ -128,7 +128,7 @@ async function sendMessage(){
  const text=promptEl.value.trim();
  if(!text||send.disabled)return;
  if(aiMode.value==='cloud'&&!providerSlot.value){statusEl.textContent='Nu există nicio cheie cloud configurată în Admin.';return;}
- if(aiMode.value==='local'&&!localAiAvailable){statusEl.textContent='Ollama local nu este disponibil pe Admin.';return;}
+ if(aiMode.value==='local'&&!localAiAvailable){statusEl.textContent='llama.cpp local nu este disponibil pe Admin.';return;}
  const id=chatId||makeChatId();
  chatId=id;
  if(turns===0)chatTitle=text.slice(0,72);
@@ -286,7 +286,7 @@ def register_help_assistant(app, context_provider):
                                       params={"instance_id": instance_id}, timeout=(5, 10))
             return jsonify(ok=True, providers=data.get("providers", []),
                            local_available=bool(data.get("local_available")),
-                           local_model=str(data.get("local_model") or "Ollama"))
+                           local_model=str(data.get("local_model") or "llama.cpp"))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
