@@ -1,1 +1,1 @@
-Restart Hosting session after migrating the central Admin AI client to llama.cpp.
+Restart Hosting session after fixing renewable short-lived OIDC authorization for encrypted Admin Tailscale state restore.
