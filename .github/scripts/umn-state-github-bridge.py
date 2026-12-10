@@ -241,8 +241,8 @@ def run(args):
             if not isinstance(result.get("payload"), dict) or not isinstance(result.get("status"), int):
                 fail("Admin bridge returned a malformed encrypted response.")
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\\n")
-            Path(args.status_file).write_text(str(result["status"]) + "\\n")
+            Path(args.output).write_text(json.dumps(result["payload"], separators=(",", ":")) + "\n")
+            Path(args.status_file).write_text(str(result["status"]) + "\n")
             delete_file(response_path, response_file["sha"])
             if args.action == "save":
                 private_path.unlink(missing_ok=True)
