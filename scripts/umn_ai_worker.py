@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import time
+from pathlib import Path
 
 try:
     import psutil
@@ -34,7 +35,7 @@ def _cpu_percent(interval: float = 1.0) -> float:
     if psutil is not None:
         return float(psutil.cpu_percent(interval=interval))
     def sample():
-        fields = open("/proc/stat", encoding="ascii").readline().split()[1:]
+        fields = Path("/proc/stat").read_text(encoding="ascii").splitlines()[0].split()[1:]
         values = [int(value) for value in fields]
         return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
     try:
@@ -51,7 +52,7 @@ def _available_memory_mb() -> int:
     if psutil is not None:
         return int(psutil.virtual_memory().available / (1024 * 1024))
     try:
-        for line in open("/proc/meminfo", encoding="ascii"):
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) // 1024
     except (OSError, ValueError, IndexError):
