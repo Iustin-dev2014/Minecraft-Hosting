@@ -37,6 +37,14 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn(b'id="localAiWarning"', response.data)
         self.assertIn(b'/api/help/ai/options', response.data)
 
+    def test_local_mode_hides_cloud_controls_and_requires_explicit_warning_acceptance(self):
+        response = self.client.get("/help")
+        html = response.data.decode("utf-8")
+        self.assertIn("providerWrap.hidden=local", html)
+        self.assertIn("providerWrap.style.display=local?'none':'grid'", html)
+        self.assertIn("aiMode.addEventListener('change'", html)
+        self.assertIn("acceptLocalAi", html)
+
     def test_ai_options_endpoint_requires_login(self):
         anonymous = self.app.test_client()
         response = anonymous.get("/api/help/ai/options")
