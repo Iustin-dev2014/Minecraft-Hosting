@@ -1,0 +1,33 @@
+name: UMN Hosting AI Worker CI
+
+'on':
+  push:
+    branches:
+      - main
+      - umn-runtime
+    paths:
+      - scripts/umn_ai_worker.py
+      - scripts/umn_help_assistant.py
+      - website-hosting/tests/test_help_assistant.py
+      - .github/workflows/umn-ai-ci.yml
+
+permissions:
+  contents: read
+
+jobs:
+  ai-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Hosting AI test dependencies
+        run: python -m pip install --disable-pip-version-check flask requests psutil
+      - name: Compile Hosting AI modules
+        run: python -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
+      - name: Run Need Help assistant tests
+        run: python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v

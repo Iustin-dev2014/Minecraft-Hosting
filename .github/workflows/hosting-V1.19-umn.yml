@@ -217,7 +217,7 @@ jobs:
       run: |
         set -euo pipefail
         python3 -m py_compile scripts/umn-state-sync.py
-        python3 -m py_compile scripts/umn_help_assistant.py
+        python3 -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
         python3 scripts/umn-state-sync.py replay
     - name: Commit persistent Tailscale device metadata immediately
       if: always() && steps.umn-tailscale-device.outcome == 'success'
@@ -959,6 +959,74 @@ jobs:
         Path("runtime/umn-owner-credential-version").write_text(str(version)+chr(10),encoding="ascii")
         PY
         echo "[UMN] Owner credentials and their version were restored from private Admin."
+    - name: Start temporary private UMN Ollama AI worker
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p logs runtime
+        if [ -z "$UMN_INSTANCE_ID" ] || [ -z "$UMN_ADMIN_TAILSCALE_IP" ]; then
+          echo "[UMN AI worker] Admin/instance identity is not ready; keeping this runner out of the AI pool."
+          exit 0
+        fi
+        if ! python -c 'import psutil, requests' >/dev/null 2>&1; then
+          echo "::warning::psutil/requests are unavailable; AI worker not started."
+          exit 0
+        fi
+        HOST_IP="$(tailscale ip -4 | head -n 1)"
+        if [[ ! "$HOST_IP" =~ ^100\.([6][4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; then
+          echo "::warning::Hosting Tailscale IPv4 address is invalid; AI worker not started."
+          exit 0
+        fi
+        FREE_MB="$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
+        if [ "$FREE_MB" -lt 4500 ]; then
+          echo "[UMN AI worker] Only $FREE_MB MB RAM is available; preserving memory for Minecraft."
+          exit 0
+        fi
+        if ! command -v ollama >/dev/null 2>&1; then
+          curl -fsSL https://ollama.com/install.sh | sh || true
+        fi
+        if ! command -v ollama >/dev/null 2>&1; then
+          echo "::warning::Ollama could not be installed; this Hosting runner will not advertise AI capacity."
+          exit 0
+        fi
+        sudo systemctl stop ollama >/dev/null 2>&1 || true
+        pkill -x ollama >/dev/null 2>&1 || true
+        export OLLAMA_HOST="$HOST_IP:11434"
+        export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-worker-models"
+        mkdir -p "$OLLAMA_MODELS"
+        sudo iptables -C INPUT -i tailscale0 -p tcp -s "$UMN_ADMIN_TAILSCALE_IP" --dport 11434 -j ACCEPT 2>/dev/null || \
+          sudo iptables -I INPUT 1 -i tailscale0 -p tcp -s "$UMN_ADMIN_TAILSCALE_IP" --dport 11434 -j ACCEPT
+        sudo iptables -C INPUT -i tailscale0 -p tcp --dport 11434 -j DROP 2>/dev/null || \
+          sudo iptables -I INPUT 2 -i tailscale0 -p tcp --dport 11434 -j DROP
+        nohup env OLLAMA_HOST="$HOST_IP:11434" OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 \
+          OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=5m \
+          nice -n 10 ollama serve > logs/umn-ai-worker-ollama.log 2>&1 &
+        echo $! > runtime/umn-ai-worker-ollama.pid
+        READY=0
+        for attempt in $(seq 1 40); do
+          if curl -fsS "http://$HOST_IP:11434/api/version" >/dev/null 2>&1; then READY=1; break; fi
+          sleep 2
+        done
+        if [ "$READY" -ne 1 ]; then
+          echo "::warning::Private Ollama worker did not become ready; Minecraft Hosting continues without AI worker capacity."
+          tail -n 60 logs/umn-ai-worker-ollama.log || true
+          exit 0
+        fi
+        MODEL="qwen3:1.7b"
+        if ! ollama pull "$MODEL"; then
+          echo "::warning::Unable to download the small Ollama worker model; runner remains available for Minecraft only."
+          exit 0
+        fi
+        {
+          echo "UMN_HOST_TAILSCALE_IP=$HOST_IP"
+          echo "UMN_AI_WORKER_MODEL=$MODEL"
+          echo "UMN_AI_WORKER_HEARTBEAT_SECONDS=25"
+        } >> "$GITHUB_ENV"
+        export UMN_HOST_TAILSCALE_IP="$HOST_IP" UMN_AI_WORKER_MODEL="$MODEL" UMN_AI_WORKER_HEARTBEAT_SECONDS=25
+        nohup .venv/bin/python scripts/umn_ai_worker.py >> logs/umn-ai-worker.log 2>&1 &
+        echo $! > runtime/umn-ai-worker.pid
+        echo "[UMN AI worker] Started on $HOST_IP:11434; Admin-only Tailscale firewall is active."
+
     - name: UMN - Verify persistent Admin Finance card key and migrate legacy envelope
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       # Values exported by earlier steps through GITHUB_ENV are already present
