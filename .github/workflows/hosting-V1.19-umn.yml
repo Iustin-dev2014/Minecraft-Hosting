@@ -1011,12 +1011,18 @@ jobs:
         mkdir -p "$OLLAMA_MODELS"
         sudo iptables -C INPUT -i tailscale0 -p tcp -s "$UMN_ADMIN_TAILSCALE_IP" --dport 11434 -j ACCEPT 2>/dev/null || \
           sudo iptables -I INPUT 1 -i tailscale0 -p tcp -s "$UMN_ADMIN_TAILSCALE_IP" --dport 11434 -j ACCEPT
+        sudo apt-get install -y --no-install-recommends cpulimit
         sudo iptables -C INPUT -i tailscale0 -p tcp --dport 11434 -j DROP 2>/dev/null || \
           sudo iptables -I INPUT 2 -i tailscale0 -p tcp --dport 11434 -j DROP
+        CORES="$(nproc)"
+        CPU_LIMIT="$((CORES * 50))"
         nohup env OLLAMA_HOST="$HOST_IP:11434" OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 \
           OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m \
           nice -n 10 ollama serve > logs/umn-ai-worker-ollama.log 2>&1 &
-        echo $! > runtime/umn-ai-worker-ollama.pid
+        OLLAMA_PID="$!"
+        echo "$OLLAMA_PID" > runtime/umn-ai-worker-ollama.pid
+        cpulimit --limit="$CPU_LIMIT" --pid="$OLLAMA_PID" --background
+        echo "[UMN AI worker] CPU budget configured for 50 percent of runner capacity (CORES logical CPUs)."
         READY=0
         for attempt in $(seq 1 40); do
           if curl -fsS "http://$HOST_IP:11434/api/version" >/dev/null 2>&1; then READY=1; break; fi
