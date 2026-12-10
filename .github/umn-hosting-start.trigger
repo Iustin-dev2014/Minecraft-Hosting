@@ -1,1 +1,1 @@
-UMN AI verification restart: worker dependencies, assistant tests, local/cloud mode checks.
+Final UMN runtime restart: expanded AI, worker, add-on tests and hardened worker dependencies.
