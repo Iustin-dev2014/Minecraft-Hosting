@@ -207,13 +207,14 @@ def run(args):
                    "action": args.action, "oidc_token": current_oidc,
                    "response_public_key": public_pem, "response_mode": "symmetric-v2",
                    "payload": payload}
-        encrypted, _ = encrypt_request(admin_public_pem, actual_key_id, request_id,
-                                       args.instance_id, args.action, message)
+        encrypted, current_response_key = encrypt_request(
+            admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
         verb = "refresh" if refresh else "publish"
         put_file(request_path, encrypted,
                  f"UMN: {verb} encrypted Tailscale {args.action} request {request_id}")
+        return current_response_key
 
-    publish_request(oidc)
+    response_key = publish_request(oidc)
     print(f"[UMN] Encrypted {args.action} request published to GitHub; waiting for private Admin confirmation.", flush=True)
 
     deadline = time.time() + args.timeout
@@ -259,6 +260,8 @@ def run(args):
             if get_file(response_path):
                 continue
             fresh_oidc = refresh_oidc_token()
+            # Keep the first response key: Admin wraps the response key to the
+            # per-request RSA public key, while legacy responses use this AES key.
             publish_request(fresh_oidc, refresh=True)
             next_oidc_refresh = time.monotonic() + 90
             print("[UMN] Refreshed short-lived GitHub OIDC authorization while awaiting Admin.", flush=True)
