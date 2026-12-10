@@ -1,1 +1,1 @@
-Run expanded UMN Hosting AI, worker, and add-on contract tests.
+Re-run expanded UMN Hosting verification after fixing add-on contract test escaping.
