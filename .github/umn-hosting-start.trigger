@@ -1,1 +1,1 @@
-Restart Hosting with Qwen3 4B plus add-on upload/delete controls.
+Final runtime restart: Qwen3 4B and hardened add-on upload/delete UI.
