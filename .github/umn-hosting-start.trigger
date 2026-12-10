@@ -1,1 +1,1 @@
-Restart UMN Hosting AI worker with Qwen3 4B and refreshed model cache.
+Restart Hosting with Qwen3 4B plus add-on upload/delete controls.
