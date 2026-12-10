@@ -20,6 +20,16 @@ class AIWorkerBudgetTests(unittest.TestCase):
     def test_worker_thread_budget_is_bounded(self):
         self.assertEqual(MODULE.worker_cpu_threads(256), 32)
 
+    def test_worker_telemetry_has_a_standard_library_fallback(self):
+        original = MODULE.psutil
+        try:
+            MODULE.psutil = None
+            self.assertGreaterEqual(MODULE._logical_cpu_count(), 1)
+            self.assertGreaterEqual(MODULE._available_memory_mb(), 0)
+            self.assertGreaterEqual(MODULE._cpu_percent(interval=0), 0)
+        finally:
+            MODULE.psutil = original
+
 
 if __name__ == "__main__":
     unittest.main()
