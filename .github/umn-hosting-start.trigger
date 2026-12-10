@@ -1,1 +1,1 @@
-Final runtime restart: Qwen3 4B and hardened add-on upload/delete UI.
+UMN AI verification restart: worker dependencies, assistant tests, local/cloud mode checks.
