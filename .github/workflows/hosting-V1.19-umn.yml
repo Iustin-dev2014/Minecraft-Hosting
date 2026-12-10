@@ -962,6 +962,13 @@ jobs:
         Path("runtime/umn-owner-credential-version").write_text(str(version)+chr(10),encoding="ascii")
         PY
         echo "[UMN] Owner credentials and their version were restored from private Admin."
+    - name: Restore temporary Ollama worker model cache
+      uses: actions/cache@v4
+      with:
+        path: .umn-ai-worker-models
+        key: umn-hosting-ollama-${{ runner.os }}-qwen3-1.7b-v1
+        restore-keys: |
+          umn-hosting-ollama-${{ runner.os }}-
     - name: Start temporary private UMN Ollama AI worker
       shell: bash
       run: |
@@ -971,7 +978,7 @@ jobs:
           echo "[UMN AI worker] Admin/instance identity is not ready; keeping this runner out of the AI pool."
           exit 0
         fi
-        if ! python -c 'import psutil, requests' >/dev/null 2>&1; then
+        if ! .venv/bin/python -c 'import psutil, requests' >/dev/null 2>&1; then
           echo "::warning::psutil/requests are unavailable; AI worker not started."
           exit 0
         fi
