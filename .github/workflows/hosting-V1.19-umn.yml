@@ -966,7 +966,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .umn-ai-worker-models
-        key: umn-hosting-ollama-${{ runner.os }}-qwen3-1.7b-v1
+        key: umn-hosting-ollama-${{ runner.os }}-qwen3-4b-v1
         restore-keys: |
           umn-hosting-ollama-${{ runner.os }}-
     - name: Start temporary private UMN Ollama AI worker
@@ -1009,7 +1009,7 @@ jobs:
         sudo iptables -C INPUT -i tailscale0 -p tcp --dport 11434 -j DROP 2>/dev/null || \
           sudo iptables -I INPUT 2 -i tailscale0 -p tcp --dport 11434 -j DROP
         nohup env OLLAMA_HOST="$HOST_IP:11434" OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 \
-          OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=5m \
+          OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m \
           nice -n 10 ollama serve > logs/umn-ai-worker-ollama.log 2>&1 &
         echo $! > runtime/umn-ai-worker-ollama.pid
         READY=0
@@ -1022,7 +1022,8 @@ jobs:
           tail -n 60 logs/umn-ai-worker-ollama.log || true
           exit 0
         fi
-        MODEL="qwen3:1.7b"
+        MODEL="qwen3:4b"
+        ollama rm qwen3:1.7b >/dev/null 2>&1 || true
         if ! ollama pull "$MODEL"; then
           echo "::warning::Unable to download the small Ollama worker model; runner remains available for Minecraft only."
           exit 0
