@@ -42,6 +42,17 @@ class StateBridgeClientRetryTests(unittest.TestCase):
             MODULE.put_file(".umn-state-bridge/requests/test.json", raw, "test")
         put.assert_not_called()
 
+    def test_bridge_response_read_retries_transient_github_500(self):
+        expected = {"sha": "response-sha", "content": "e30="}
+        with patch.object(MODULE, "headers", return_value={}), \
+             patch.object(MODULE.requests, "get", side_effect=[
+                 self.Response(500), self.Response(200, expected)
+             ]) as get, \
+             patch.object(MODULE.time, "sleep"):
+            result = MODULE.get_file(".umn-state-bridge/responses/test.json")
+        self.assertEqual(result["sha"], "response-sha")
+        self.assertEqual(get.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
