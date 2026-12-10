@@ -1,1 +1,1 @@
-Final UMN runtime restart: expanded AI, worker, add-on tests and hardened worker dependencies.
+Run full UMN Need Help quota UI, worker CPU budget, AI worker and Hosting runtime verification.
