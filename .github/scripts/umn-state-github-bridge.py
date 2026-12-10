@@ -129,6 +129,32 @@ def encrypt_request(admin_public_pem, key_id, request_id, instance_id, action, m
     return json.dumps(envelope, separators=(",", ":")).encode(), key
 
 
+def refresh_oidc_token():
+    """Mint a fresh short-lived GitHub OIDC token while Admin is starting up."""
+    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "").strip()
+    request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "").strip()
+    if not url or not request_token:
+        fail("GitHub Actions OIDC refresh credentials are unavailable.")
+    try:
+        response = requests.get(
+            url,
+            params={"audience": "urn:umn-tailscale-state-v1"},
+            headers={"Authorization": "Bearer " + request_token,
+                     "Accept": "application/json"},
+            timeout=20,
+        )
+        if response.status_code != 200:
+            fail(f"GitHub OIDC token refresh failed (HTTP {response.status_code}).")
+        token = str(response.json().get("value", "")).strip()
+    except requests.RequestException as exc:
+        fail(f"GitHub OIDC token refresh failed ({type(exc).__name__}).")
+    except (ValueError, TypeError, AttributeError):
+        fail("GitHub OIDC token refresh returned an invalid response.")
+    if not token or len(token) > 20000:
+        fail("GitHub OIDC token refresh returned an empty or oversized token.")
+    return token
+
+
 def run(args):
     if not re.fullmatch(r"umn-[0-9]{5,20}", args.instance_id):
         fail("Instance ID is invalid.")
@@ -169,21 +195,29 @@ def run(args):
         payload = {"repository_id": str(args.repository_id),
                    "state": Path(args.state_b64_file).read_text(encoding="ascii").strip()}
 
-    oidc = os.environ.get("UMN_STATE_OIDC_TOKEN", "").strip()
-    if not oidc or len(oidc) > 20000:
-        fail("Short-lived GitHub OIDC token is missing or invalid.")
+    # Always mint immediately before publishing: the shell bootstrap may have
+    # spent time creating the temporary response key after its initial token request.
+    oidc = refresh_oidc_token()
     request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
-    message = {"request_id": request_id, "instance_id": args.instance_id,
-               "action": args.action, "oidc_token": oidc,
-               "response_public_key": public_pem, "response_mode": "symmetric-v2",
-               "payload": payload}
-    encrypted, response_key = encrypt_request(admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
     request_path = f"{REQUEST_DIR}/{request_id}.json"
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
-    put_file(request_path, encrypted, f"UMN: encrypted Tailscale {args.action} request {request_id}")
+
+    def publish_request(current_oidc, refresh=False):
+        message = {"request_id": request_id, "instance_id": args.instance_id,
+                   "action": args.action, "oidc_token": current_oidc,
+                   "response_public_key": public_pem, "response_mode": "symmetric-v2",
+                   "payload": payload}
+        encrypted, _ = encrypt_request(admin_public_pem, actual_key_id, request_id,
+                                       args.instance_id, args.action, message)
+        verb = "refresh" if refresh else "publish"
+        put_file(request_path, encrypted,
+                 f"UMN: {verb} encrypted Tailscale {args.action} request {request_id}")
+
+    publish_request(oidc)
     print(f"[UMN] Encrypted {args.action} request published to GitHub; waiting for private Admin confirmation.", flush=True)
 
     deadline = time.time() + args.timeout
+    next_oidc_refresh = time.monotonic() + 90
     while time.time() < deadline:
         response_file = get_file(response_path)
         if response_file:
@@ -212,8 +246,22 @@ def run(args):
             delete_file(response_path, response_file["sha"])
             if args.action == "save":
                 private_path.unlink(missing_ok=True)
-            print(f"[UMN] Private Admin confirmed {args.action} (HTTP {result['status']}).", flush=True)
+            if result["status"] in (200, 404):
+                print(f"[UMN] Private Admin successfully processed {args.action} (HTTP {result['status']}).", flush=True)
+            else:
+                print(f"[UMN] Private Admin rejected {args.action} (HTTP {result['status']}); encrypted response received.", flush=True)
             return
+        if time.monotonic() >= next_oidc_refresh:
+            # GitHub OIDC tokens are short-lived. Admin can still be starting
+            # while this request waits in the private GitHub Contents queue.
+            # Refresh every 90 seconds, well before token expiry, and retain the
+            # same request ID so the response remains bound to this run.
+            if get_file(response_path):
+                continue
+            fresh_oidc = refresh_oidc_token()
+            publish_request(fresh_oidc, refresh=True)
+            next_oidc_refresh = time.monotonic() + 90
+            print("[UMN] Refreshed short-lived GitHub OIDC authorization while awaiting Admin.", flush=True)
         time.sleep(5)
     fail(f"Private Admin did not answer the encrypted {args.action} request within {args.timeout} seconds; no replacement device was created.")
 
