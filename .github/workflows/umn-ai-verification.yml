@@ -25,10 +25,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check flask psutil requests pyjwt cryptography
+        run: python -m pip install --disable-pip-version-check flask requests pyjwt cryptography
       - name: Compile UMN AI modules
-        run: python -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
-      - name: Verify worker dependencies
-        run: python -c "import psutil, requests; print('psutil and requests import successfully')"
+        run: python -m py_compile scripts/umn_help_assistant.py
       - name: Run UMN Hosting AI unit tests
         run: python -m unittest discover -s website-hosting/tests -p 'test_*.py' -v
