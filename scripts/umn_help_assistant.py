@@ -361,9 +361,15 @@ def register_help_assistant(app, context_provider):
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(8,610),stream=True)
             if not upstream.ok:
-                try: detail=upstream.json().get("error") or "Admin AI HTTP "+str(upstream.status_code)
-                except Exception: detail="Admin AI HTTP "+str(upstream.status_code)
-                upstream.close(); return jsonify(ok=False,error=str(detail)),upstream.status_code
+                try:
+                    error_payload = upstream.json()
+                    detail = error_payload.get("error") or "Admin AI HTTP " + str(upstream.status_code)
+                    usage = error_payload.get("usage")
+                except Exception:
+                    detail = "Admin AI HTTP " + str(upstream.status_code)
+                    usage = None
+                upstream.close()
+                return jsonify(ok=False, error=str(detail), usage=usage), upstream.status_code
         except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 10 minute."),504
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
