@@ -1,1 +1,1 @@
-Re-run expanded UMN Hosting verification after fixing add-on contract test escaping.
+Re-run Hosting verification after correcting HTML attribute assertions.
