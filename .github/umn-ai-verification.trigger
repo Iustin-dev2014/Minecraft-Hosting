@@ -1,1 +1,1 @@
-Run isolated UMN Hosting AI and worker tests.
+Run expanded UMN Hosting AI, worker, and add-on contract tests.
