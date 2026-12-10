@@ -31,4 +31,4 @@ jobs:
       - name: Verify worker dependencies
         run: python -c "import psutil, requests; print('psutil and requests import successfully')"
       - name: Run UMN Hosting AI unit tests
-        run: python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v
+        run: python -m unittest discover -s website-hosting/tests -p 'test_*.py' -v
