@@ -8,6 +8,7 @@ on:
     paths:
       - "website-hosting/**"
       - "scripts/umn_help_assistant.py"
+      - ".github/scripts/umn-state-github-bridge.py"
       - ".github/workflows/hosting-V1.19-umn.yml"
       - ".github/workflows/website-engine-ci.yml"
 
