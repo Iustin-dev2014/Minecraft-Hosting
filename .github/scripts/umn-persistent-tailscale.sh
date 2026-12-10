@@ -25,9 +25,7 @@ if not record.get("device_id") or not record.get("tailscale_ip"):
 PY
 fi
 
-STATE_OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=urn:umn-tailscale-state-v1"
-STATE_OIDC_TOKEN="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 5 --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$STATE_OIDC_URL" | jq -er .value)"
-export UMN_STATE_OIDC_TOKEN="$STATE_OIDC_TOKEN"
+# The bridge client requests a fresh OIDC token immediately before each encrypted request.
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out runtime/umn-state-session.key >/dev/null 2>&1
 chmod 600 runtime/umn-state-session.key
 openssl pkey -in runtime/umn-state-session.key -pubout -out runtime/umn-state-session.pub >/dev/null 2>&1
@@ -57,7 +55,6 @@ else
   jq -c '{error,ok,message,device_id,tailscale_ips}' runtime/umn-state-restore.json 2>/dev/null || true
   exit 1
 fi
-unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 
 if [ "$RESTORE_CODE" = "200" ]; then
   RESTORED_STATE=true
@@ -145,7 +142,6 @@ else
   exit 1
 fi
 rm -f runtime/umn-state-session.key runtime/umn-state-session.pub
-unset UMN_STATE_OIDC_TOKEN STATE_OIDC_TOKEN
 sudo tailscale set --operator="$USER" --accept-dns=false --ssh
 
 # Tailscale may acknowledge "up" before its local status snapshot has
