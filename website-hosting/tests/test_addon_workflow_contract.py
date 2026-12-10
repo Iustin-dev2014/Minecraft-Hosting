@@ -23,8 +23,8 @@ class AddonWorkflowContractTests(unittest.TestCase):
         self.assertIn("target.parent != folder", self.source)
 
     def test_dashboard_exposes_mobile_upload_and_delete_controls(self):
-        self.assertIn('id=\\"pluginFile\\"', self.source)
-        self.assertIn('id=\\"modFile\\"', self.source)
+        self.assertIn('id="pluginFile"', self.source)
+        self.assertIn('id="modFile"', self.source)
         self.assertIn("uploadAddon('plugins')", self.source)
         self.assertIn("uploadAddon('mods')", self.source)
         self.assertIn("async function deleteAddon", self.source)
