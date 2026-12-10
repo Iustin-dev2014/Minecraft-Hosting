@@ -26,7 +26,7 @@ h1{font-size:clamp(26px,5vw,38px);margin:8px 0}.sub{color:var(--muted);line-heig
 .composer{display:flex;gap:10px;align-items:stretch}.composer textarea{flex:1;min-width:0;min-height:64px;resize:vertical;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:12px;padding:12px;font:inherit}
 button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cursor:pointer;background:#247ac0;color:white}button:disabled{opacity:.5;cursor:wait}.secondary{background:#263b55}.allow{background:#13875e}.deny{background:#7c3346}
 .action{border:1px solid #9a7a36;background:#2c281b;border-radius:14px;padding:14px;margin:8px 0}.action p{color:#f3d89b}
-.status{min-height:22px;color:var(--muted);margin-top:8px}.pill{border:1px solid #3c5976;border-radius:999px;padding:5px 10px;color:#b8d5ef;font-size:12px}
+.usagebar{height:8px;background:#263a55;border-radius:20px;overflow:hidden;margin-top:6px}.usagebar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d5bd,#6c8cff)}.status{min-height:22px;color:var(--muted);margin-top:8px}.pill{border:1px solid #3c5976;border-radius:999px;padding:5px 10px;color:#b8d5ef;font-size:12px}
 a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px}.composer{flex-direction:column}.msg{max-width:96%}}
 </style></head><body><main>
 <div class="top"><div><div class="pill">UMN · SMART ASSISTANT</div><h1>✨ Need Help?</h1><p class="sub">Întreabă orice despre Minecraft Hosting și DASHBIRD Admin. Asistentul poate propune operațiuni, dar nu modifică nimic fără aprobarea ta explicită.</p></div><button class="secondary" onclick="location.href='/'">← Dashboard</button></div>
@@ -39,6 +39,15 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <select id="providerSlot" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"></select></label>
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
+<section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
+<div class="usage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
+<div><div class="sub">Mesaje</div><strong id="usageMessages">—</strong><div class="usagebar"><i id="usageMessagesBar"></i></div></div>
+<div><div class="sub">Tokenuri estimate</div><strong id="usageTokens">—</strong><div class="usagebar"><i id="usageTokensBar"></i></div></div>
+<div><div class="sub">Procesare</div><strong id="usageMinutes">—</strong><div class="usagebar"><i id="usageMinutesBar"></i></div></div>
+</div><p id="usageNotice" class="sub" style="margin:10px 0 0;font-size:12px"></p>
+<a href="mailto:admin@admin.umn.internal?subject=Solicitare%20cot%C4%83%20suplimentar%C4%83%20AI" style="display:inline-block;margin-top:8px">Solicită o cotă suplimentară</a>
+</section>
 <div id="localAiWarning" hidden role="dialog" aria-modal="true" aria-labelledby="localAiWarningTitle" style="position:fixed;inset:0;z-index:9999;background:#020812dd;display:none;align-items:center;justify-content:center;padding:18px">
 <div style="width:min(520px,96vw);background:#13243a;border:1px solid #52708f;border-radius:18px;padding:22px;box-shadow:0 24px 80px #000b">
 <h2 id="localAiWarningTitle" style="margin:0 0 12px">⚠️ Atenție la utilizarea AI-ului local</h2>
@@ -71,6 +80,24 @@ async function loadAiOptions(){
   if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când Ollama este disponibil pe Admin.';}
   refreshAiMode();
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
+}
+function renderAiUsage(u){
+ const limits=u.limits||{},used=u.used||{},remaining=u.remaining||{};
+ const fmt=n=>new Intl.NumberFormat('ro-RO').format(n||0);
+ const set=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value};
+ const bar=(id,value,limit)=>{const node=document.getElementById(id);if(node)node.style.width=Math.min(100,limit?value/limit*100:0)+'%'};
+ set('usageMessages',fmt(used.messages)+' / '+fmt(limits.messages));
+ set('usageTokens',fmt(used.tokens)+' / '+fmt(limits.tokens));
+ set('usageMinutes',(Number(used.processing_seconds||0)/60).toFixed(1)+' / '+(Number(limits.processing_seconds||0)/60).toFixed(0)+' min');
+ bar('usageMessagesBar',used.messages,limits.messages);bar('usageTokensBar',used.tokens,limits.tokens);bar('usageMinutesBar',used.processing_seconds,limits.processing_seconds);
+ const reset=u.reset_at?new Date(u.reset_at).toLocaleString('ro-RO'):'—';
+ set('usageReset','Resetare: '+reset);
+ const exhausted=u.exhausted||[];
+ set('usageNotice',exhausted.length?'Limită epuizată ('+exhausted.join(', ')+'). Asistentul AI este oprit până la resetare sau majorarea cotei.':'Disponibil: '+fmt(remaining.messages)+' mesaje · '+fmt(remaining.tokens)+' tokenuri · '+(Number(remaining.processing_seconds||0)/60).toFixed(1)+' minute.');
+}
+async function loadAiUsage(){
+ try{const r=await fetch('/api/help/ai/usage',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Consumul AI nu este disponibil');renderAiUsage(d.usage)}
+ catch(e){document.getElementById('usageNotice').textContent='Nu am putut încărca consumul AI: '+e.message}
 }
 function refreshAiMode(){
  const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
@@ -122,6 +149,7 @@ async function sendMessage(){
   });
   if(!r.ok){
    let e={};try{e=await r.json()}catch(x){}
+   if(e.usage)renderAiUsage(e.usage);
    throw Error(e.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')');
   }
   if(!r.body||!r.body.getReader)throw Error('Browserul nu permite streaming pentru acest răspuns.');
@@ -149,6 +177,7 @@ async function sendMessage(){
   if(buffer.trim())processBlock(buffer);
   if(!finalData)throw Error('Fluxul AI s-a încheiat fără un răspuns final.');
   const reply=finalData.reply||'Am primit răspunsul.';
+  await loadAiUsage();
   live.textContent=reply;
   history.push({role:'assistant',content:reply});
   turns++;contextRefreshPending=false;
@@ -164,6 +193,7 @@ async function sendMessage(){
  }catch(e){
   live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
+  await loadAiUsage();
  }finally{
   send.disabled=false;
   promptEl.focus();
@@ -171,7 +201,7 @@ async function sendMessage(){
 }
 send.addEventListener('click',sendMessage);
 window.addEventListener('error',e=>{statusEl.textContent='Eroare JavaScript: '+(e.message||'eroare necunoscută')});
-loadChats();newChat();loadAiOptions();
+loadChats();newChat();loadAiOptions();loadAiUsage();
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
@@ -260,6 +290,19 @@ def register_help_assistant(app, context_provider):
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
+    @bp.get("/api/help/ai/usage")
+    def help_ai_usage():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not instance_id:
+            return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
+        try:
+            data = _admin_api_request("GET", "/api/v1/ai/usage/" + instance_id, timeout=(5, 12))
+            return jsonify(ok=True, usage=data.get("usage", {}))
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:400]), 502
+
     @bp.get("/api/help/chats")
     def help_chats_list():
         if not session.get("username"): return jsonify(ok=False,error="Login required"),401
@@ -319,9 +362,15 @@ def register_help_assistant(app, context_provider):
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(8,610),stream=True)
             if not upstream.ok:
-                try: detail=upstream.json().get("error") or "Admin AI HTTP "+str(upstream.status_code)
-                except Exception: detail="Admin AI HTTP "+str(upstream.status_code)
-                upstream.close(); return jsonify(ok=False,error=str(detail)),upstream.status_code
+                try:
+                    error_payload = upstream.json()
+                    detail = error_payload.get("error") or "Admin AI HTTP " + str(upstream.status_code)
+                    usage = error_payload.get("usage")
+                except Exception:
+                    detail = "Admin AI HTTP " + str(upstream.status_code)
+                    usage = None
+                upstream.close()
+                return jsonify(ok=False, error=str(detail), usage=usage), upstream.status_code
         except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 10 minute."),504
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
@@ -383,7 +432,8 @@ def register_help_assistant(app, context_provider):
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:
-                raise RuntimeError(str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))))
+                return jsonify(ok=False, error=str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))),
+                               usage=data.get("usage")), response.status_code
             action=data.get("action")
             result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
             if isinstance(action,dict) and action.get("name")=="mod_install" and isinstance(action.get("args"),dict) and action["args"].get("query"):
