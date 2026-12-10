@@ -1,6 +1,11 @@
 name: Minecraft Hosting - Start UMN Instance
 
 'on':
+  push:
+    branches:
+      - main
+    paths:
+      - .github/umn-hosting-start.trigger
   workflow_dispatch:
     inputs:
       session_minutes:
@@ -35,10 +40,14 @@ permissions:
   contents: write
   id-token: write
 
+concurrency:
+  group: minecraft-hosting-dispatch
+  cancel-in-progress: true
+
 jobs:
   hosting:
     uses: Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@main
     with:
       session_minutes: ${{ github.event.inputs.session_minutes || '300' }}
       java_version: ${{ github.event.inputs.java_version || '21' }}
-      restart_existing: ${{ inputs.restart_existing }}
+      restart_existing: ${{ github.event_name == 'push' || inputs.restart_existing }}
