@@ -1,1 +1,1 @@
-Restart Hosting session after fixing renewable short-lived OIDC authorization for encrypted Admin Tailscale state restore.
+Restart Hosting to validate encrypted Tailscale OIDC refresh with retained response key.
