@@ -195,9 +195,9 @@ def run(args):
         payload = {"repository_id": str(args.repository_id),
                    "state": Path(args.state_b64_file).read_text(encoding="ascii").strip()}
 
-    oidc = os.environ.get("UMN_STATE_OIDC_TOKEN", "").strip()
-    if not oidc or len(oidc) > 20000:
-        oidc = refresh_oidc_token()
+    # Always mint immediately before publishing: the shell bootstrap may have
+    # spent time creating the temporary response key after its initial token request.
+    oidc = refresh_oidc_token()
     request_id = f"{args.instance_id}-{os.environ['GITHUB_RUN_ID']}-{attempt}-{args.action}"
     request_path = f"{REQUEST_DIR}/{request_id}.json"
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
