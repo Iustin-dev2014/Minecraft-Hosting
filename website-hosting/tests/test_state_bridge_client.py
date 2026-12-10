@@ -53,6 +53,23 @@ class StateBridgeClientRetryTests(unittest.TestCase):
         self.assertEqual(result["sha"], "response-sha")
         self.assertEqual(get.call_count, 2)
 
+    def test_oidc_refresh_mints_a_new_token_for_state_audience(self):
+        with patch.dict(MODULE.os.environ, {
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.actions.githubusercontent.com/request",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "runner-request-token",
+        }), patch.object(MODULE.requests, "get", return_value=self.Response(200, {"value": "fresh-oidc-token"})) as get:
+            token = MODULE.refresh_oidc_token()
+        self.assertEqual(token, "fresh-oidc-token")
+        args, kwargs = get.call_args
+        self.assertEqual(args[0], "https://token.actions.githubusercontent.com/request")
+        self.assertEqual(kwargs["params"], {"audience": "urn:umn-tailscale-state-v1"})
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer runner-request-token")
+
+    def test_oidc_refresh_rejects_missing_github_request_credentials(self):
+        with patch.dict(MODULE.os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit):
+                MODULE.refresh_oidc_token()
+
 
 if __name__ == "__main__":
     unittest.main()
