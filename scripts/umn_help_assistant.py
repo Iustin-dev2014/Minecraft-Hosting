@@ -317,12 +317,12 @@ def register_help_assistant(app, context_provider):
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
                       "mode":mode,"provider_slot":provider_slot},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
-                timeout=(8,185),stream=True)
+                timeout=(8,610),stream=True)
             if not upstream.ok:
                 try: detail=upstream.json().get("error") or "Admin AI HTTP "+str(upstream.status_code)
                 except Exception: detail="Admin AI HTTP "+str(upstream.status_code)
                 upstream.close(); return jsonify(ok=False,error=str(detail)),upstream.status_code
-        except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 3 minute."),504
+        except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 10 minute."),504
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
         def relay():
@@ -336,7 +336,7 @@ def register_help_assistant(app, context_provider):
                     if line.startswith("event: done"):
                         pass
             except requests.Timeout:
-                yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 3 minute."},ensure_ascii=False)+"\n\n").encode()
+                yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 10 minute."},ensure_ascii=False)+"\n\n").encode()
             except Exception as exc:
                 yield ("event: error\ndata: "+json.dumps({"error":str(exc)[:400]},ensure_ascii=False)+"\n\n").encode()
             finally: upstream.close()
