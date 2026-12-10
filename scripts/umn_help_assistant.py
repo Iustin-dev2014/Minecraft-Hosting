@@ -354,7 +354,7 @@ def register_help_assistant(app, context_provider):
                 provider_slot = int(payload.get("provider_slot") or 0)
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
-            token_data = _admin_api_request("POST", "/api/ai/ollama/token",
+            token_data = _admin_api_request("POST", "/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(5, 15))
             upstream=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
@@ -423,7 +423,7 @@ def register_help_assistant(app, context_provider):
             mode=str(payload.get("mode") or "cloud")
             try: provider_slot=int(payload.get("provider_slot") or 0)
             except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
-            token_data=_admin_api_request("POST","/api/ai/ollama/token",
+            token_data=_admin_api_request("POST","/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot},timeout=(5,15))
             response=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/"+instance_id,
                 json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot},
