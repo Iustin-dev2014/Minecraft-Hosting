@@ -29,6 +29,18 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Need Help?", response.data)
 
+    def test_help_page_exposes_monthly_ai_usage_graphs_and_quota_request(self):
+        response = self.client.get("/help")
+        self.assertEqual(response.status_code, 200)
+        for marker in (b'id="usagePanel"', b'id="usageMessages"', b'id="usageTokens"',
+                       b'id="usageMinutes"', b'/api/help/ai/usage', b'Solicit'):
+            self.assertIn(marker, response.data)
+
+    def test_ai_usage_proxy_requires_login(self):
+        anonymous = self.app.test_client()
+        response = anonymous.get("/api/help/ai/usage")
+        self.assertEqual(response.status_code, 401)
+
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
         self.assertEqual(response.status_code, 200)
