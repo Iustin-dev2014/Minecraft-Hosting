@@ -37,14 +37,23 @@ def headers():
 
 
 def get_file(path):
-    r = requests.get(f"https://api.github.com/repos/{REPO}/contents/{path}",
-                     headers=headers(), params={"ref": BRANCH}, timeout=25)
-    if r.status_code == 404:
-        return None
-    if r.status_code != 200:
-        fail(f"GitHub state bridge read failed for {path} (HTTP {r.status_code}).")
-    return r.json()
-
+    url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+    last_error = "unknown GitHub Contents API error"
+    for attempt in range(1, 7):
+        try:
+            r = requests.get(url, headers=headers(), params={"ref": BRANCH}, timeout=25)
+            if r.status_code == 404:
+                return None
+            if r.status_code == 200:
+                return r.json()
+            if r.status_code not in {408, 429, 500, 502, 503, 504}:
+                fail(f"GitHub state bridge read failed for {path} (HTTP {r.status_code}).")
+            last_error = f"HTTP {r.status_code}"
+        except requests.RequestException as exc:
+            last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+        if attempt < 6:
+            time.sleep(min(2 ** (attempt - 1), 20))
+    fail(f"GitHub state bridge read failed for {path} after six retries: {last_error}.")
 
 def put_file(path, raw, message):
     if len(raw) > MAX_FILE:
