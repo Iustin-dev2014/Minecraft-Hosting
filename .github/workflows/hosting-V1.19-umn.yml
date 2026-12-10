@@ -929,6 +929,9 @@ jobs:
           ADMIN_IP="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(p.get("TailscaleIPs",[""])[0]) for p in d.get("Peer",{}).values() if str(p.get("HostName","")).split(".")[0]=="umn-admin" and p.get("TailscaleIPs")]' 2>/dev/null | head -n 1)"
           if [ -n "$ADMIN_IP" ]; then
             echo "UMN_ADMIN_TAILSCALE_IP=$ADMIN_IP" >> "$GITHUB_ENV"
+            if ! grep -qE "[[:space:]]api[.]umn[.]internal([[:space:]]|$)" /etc/hosts; then
+              echo "$ADMIN_IP api.umn.internal" | sudo tee -a /etc/hosts >/dev/null
+            fi
             CODE="$(curl -sS --connect-timeout 4 --max-time 10 -o /tmp/umn-credentials.json -w '%{http_code}' "http://$ADMIN_IP:8787/api/v1/credentials?instance_id=$UMN_INSTANCE_ID" 2>/dev/null || true)"
             if [ "$CODE" = "200" ]; then
               break
