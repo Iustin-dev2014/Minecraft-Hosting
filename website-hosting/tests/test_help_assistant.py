@@ -1,6 +1,7 @@
 import importlib.util
 import pathlib
 import unittest
+from unittest.mock import patch
 from flask import Flask
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -40,6 +41,53 @@ class NeedHelpAssistantTests(unittest.TestCase):
         anonymous = self.app.test_client()
         response = anonymous.get("/api/help/ai/usage")
         self.assertEqual(response.status_code, 401)
+
+    def test_ai_usage_proxy_returns_admin_monthly_counters(self):
+        usage = {"period": "2026-12", "limits": {"messages": 200, "tokens": 200000, "processing_seconds": 6000},
+                 "used": {"messages": 3, "tokens": 1200, "processing_seconds": 24},
+                 "remaining": {"messages": 197, "tokens": 198800, "processing_seconds": 5976},
+                 "reset_at": "2027-01-01T00:00:00Z", "daily": [], "events": []}
+
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "usage": usage}
+
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123"}), \
+             patch.object(MODULE.requests, "request", return_value=FakeResponse()):
+            response = self.client.get("/api/help/ai/usage")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["usage"]["used"]["messages"], 3)
+
+    def test_chat_stream_forwards_quota_error_and_usage_from_admin(self):
+        usage = {"period": "2026-12", "limits": {"messages": 200, "tokens": 200000, "processing_seconds": 6000},
+                 "used": {"messages": 200, "tokens": 1500, "processing_seconds": 20},
+                 "remaining": {"messages": 0, "tokens": 198500, "processing_seconds": 5980},
+                 "exhausted": ["messages"], "reset_at": "2027-01-01T00:00:00Z"}
+
+        class FakeResponse:
+            def __init__(self, data, status):
+                self.data = data
+                self.status_code = status
+                self.ok = status < 400
+            def json(self):
+                return self.data
+            def close(self):
+                pass
+
+        token = FakeResponse({"ok": True, "token": "one-use"}, 200)
+        upstream = FakeResponse({"ok": False, "error": "Ai atins limita lunară de mesaje AI.", "usage": usage}, 429)
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
+             patch.object(MODULE.requests, "request", return_value=token), \
+             patch.object(MODULE.requests, "post", return_value=upstream):
+            response = self.client.post("/api/help/chat/stream", json={
+                "messages": [{"role": "user", "content": "Salut"}],
+                "mode": "local", "provider_slot": 0, "chat_id": "chat-test-123456"
+            })
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.get_json()["usage"]["used"]["messages"], 200)
 
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
