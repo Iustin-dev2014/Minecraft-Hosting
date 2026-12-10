@@ -18,7 +18,7 @@ import requests
 
 INSTANCE_ID = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
 ADMIN_IP = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
-MODEL = str(os.environ.get("UMN_AI_WORKER_MODEL", "qwen3:1.7b")).strip()
+MODEL = str(os.environ.get("UMN_AI_WORKER_MODEL", "qwen3:4b")).strip()
 INTERVAL = max(15, min(60, int(os.environ.get("UMN_AI_WORKER_HEARTBEAT_SECONDS", "25"))))
 
 
