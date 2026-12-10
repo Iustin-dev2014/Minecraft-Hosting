@@ -5008,6 +5008,14 @@ jobs:
           logs/
         retention-days: 7
         if-no-files-found: ignore
+    - name: Stop temporary UMN AI worker
+      if: always()
+      shell: bash
+      run: |
+        sudo systemctl stop umn-ai-worker-ollama.service >/dev/null 2>&1 || true
+        if [ -f runtime/umn-ai-worker-ollama.pid ]; then
+          kill "$(cat runtime/umn-ai-worker-ollama.pid)" 2>/dev/null || true
+        fi
     - name: Stop UMN live log relay
       if: always()
       shell: bash
