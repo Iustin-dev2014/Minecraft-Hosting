@@ -55,7 +55,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
                 return {"ok": True, "usage": usage}
 
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123"}), \
-             patch.object(MODULE.requests, "request", return_value=FakeResponse()):
+             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
             response = self.client.get("/api/help/ai/usage")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["usage"]["used"]["messages"], 3)
@@ -80,8 +80,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         upstream = FakeResponse({"ok": False, "error": "Ai atins limita lunară de mesaje AI.", "usage": usage}, 429)
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
                                             "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
-             patch.object(MODULE.requests, "request", return_value=token), \
-             patch.object(MODULE.requests, "post", return_value=upstream):
+             patch.object(MODULE, "_ai_http_request", side_effect=[token, upstream]):
             response = self.client.post("/api/help/chat/stream", json={
                 "messages": [{"role": "user", "content": "Salut"}],
                 "mode": "local", "provider_slot": 0, "chat_id": "chat-test-123456"
