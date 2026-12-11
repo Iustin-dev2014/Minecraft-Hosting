@@ -337,8 +337,8 @@ promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 
 def _role_allows_action(role, action_name):
     permissions = {
-        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","file_save","send_email","domain_update","dashboard_url_update","mailbox_create","mailbox_delete","mail_alias_create","mail_alias_delete","update_download","update_install"},
-        "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","addon_delete","player_action","file_save"},
+        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","server_command","file_save","send_email","domain_update","dashboard_url_update","mailbox_create","mailbox_delete","mail_alias_create","mail_alias_delete","update_download","update_install"},
+        "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","addon_delete","player_action","server_command","file_save"},
         "Moderator": {"player_action"},
     }
     return action_name in permissions.get(str(role or ""), set())
@@ -851,6 +851,15 @@ def register_help_assistant(app, context_provider):
             if not re.fullmatch(r"(?:(?:alpha|beta)_)?v[0-9]+[.][0-9]+(?:[.][0-9]+)?",version):
                 return jsonify(ok=False,error="Versiunea actualizării UMN este invalidă."),400
             action["args"]={"version":version}
+        if action["name"]=="server_command":
+            command=str(action["args"].get("command") or "").strip()
+            has_control=any(ord(char)<32 or ord(char)==127 for char in command)
+            if not command or len(command)>512 or has_control:
+                return jsonify(ok=False,error="Comanda Minecraft trebuie să fie o singură linie, fără caractere de control și maximum 512 caractere."),400
+            command=command.lstrip("/")
+            if not command:
+                return jsonify(ok=False,error="Comanda Minecraft este goală."),400
+            action["args"]={"command":command}
         token=secrets.token_urlsafe(32)
         session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
         return jsonify(ok=True,approval_token=token,action=action)
