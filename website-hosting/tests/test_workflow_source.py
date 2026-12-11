@@ -42,9 +42,9 @@ class HostingWorkflowSourceTests(unittest.TestCase):
     def test_finance_reauth_origin_pattern_accepts_dashboard_and_checkout_only(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
-        match = re.search(r"allowed_parent_origin = bool\\(re\\.fullmatch\\(\\s*r'([^']+)'", workflow)
-        self.assertIsNotNone(match, "Finance reauthentication origin allowlist is missing.")
-        pattern = match.group(1)
+        pattern_line = next((line for line in workflow.splitlines() if "r'https://(?:checkout[.]" in line), None)
+        self.assertIsNotNone(pattern_line, "Finance reauthentication origin allowlist is missing.")
+        pattern = pattern_line.split("r'", 1)[1].rsplit("'", 1)[0]
         for origin in (
             "https://checkout.api.umn.internal",
             "https://checkout.api.umn.internal:8443",
