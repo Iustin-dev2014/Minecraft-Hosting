@@ -634,6 +634,73 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False,error=str(exc)[:600]),502
 
 
+    @bp.post("/api/help/inspect")
+    def help_inspect_action():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token", "")),
+                                      str(session.get("csrf", ""))):
+            return jsonify(ok=False, error="CSRF validation failed"), 403
+        payload = request.get_json(silent=True) or {}
+        action = payload.get("action")
+        if not isinstance(action, dict) or not isinstance(action.get("args", {}), dict):
+            return jsonify(ok=False, error="Cererea de verificare nu este validă."), 400
+        name = str(action.get("name") or "")
+        args = action.get("args", {})
+        try:
+            capability = _capability(name, write=False)
+            if not capability or capability.get("confirmation") is not False or capability.get("method") != "GET":
+                return jsonify(ok=False, error="Această verificare nu este permisă de registrul UMN."), 403
+            role = str((context_provider() or {}).get("account", {}).get("role") or "")
+            if role not in capability.get("roles", []):
+                return jsonify(ok=False, error="Rolul contului nu permite această verificare."), 403
+            path = str(capability.get("path") or "")
+            placeholders = re.findall(r"\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}", path)
+            for key in placeholders:
+                value = str(args.get(key) or "")
+                if not value or len(value) > 160 or value in {".", ".."} or "/" in value or "\\\\" in value:
+                    return jsonify(ok=False, error="Parametru de cale invalid: " + key), 400
+                if key == "project_id" and not re.fullmatch(r"[A-Za-z0-9]{6,64}", value):
+                    return jsonify(ok=False, error="ID-ul proiectului Modrinth este invalid."), 400
+                if key == "job_id" and not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", value):
+                    return jsonify(ok=False, error="ID-ul operațiunii este invalid."), 400
+                if key == "kind" and value not in {"mods", "plugins"}:
+                    return jsonify(ok=False, error="Categoria trebuie să fie mods sau plugins."), 400
+                path = path.replace("{" + key + "}", quote(value, safe=""))
+            query = {}
+            allowed_query = set((capability.get("args") or {}).keys()) - set(placeholders)
+            for key in allowed_query:
+                if key in args and args[key] is not None:
+                    query[key] = str(args[key])[:500]
+            if name == "files_list":
+                relative = Path(str(query.get("path") or ""))
+                blocked = {"runtime", "database", "backups", ".git", ".ssh", "secrets", "credentials"}
+                if (relative.is_absolute() or any(part in {"..", "."} or part.lower() in blocked
+                                                   or part.startswith(".") for part in relative.parts)
+                        or relative.name.lower() in {"server.properties", "ops.json", "whitelist.json",
+                                                     "usercache.json", "banned-ips.json", "banned-players.json"}
+                        or relative.suffix.lower() in {".key", ".pem", ".p12", ".pfx", ".env"}):
+                    return jsonify(ok=False, error="Calea solicitată conține date protejate și a fost blocată."), 403
+            result = _local_get(path, query)
+            if name == "console_read" and isinstance(result, dict):
+                log = str(result.get("log") or "")[-5000:]
+                log = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+",
+                             r"\\1\\2[redacted]", log)
+                result = {"log": log, "diagnostics": result.get("diagnostics"),
+                          "crash_detected": bool(result.get("crash_detected"))}
+            elif name == "files_list" and isinstance(result, dict) and result.get("type") == "file":
+                content = str(result.get("content") or "")[:5000]
+                content = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+",
+                                 r"\\1\\2[redacted]", content)
+                result = {"type": "file", "content": content, "truncated": len(str(result.get("content") or "")) > 5000}
+            serialized = json.dumps(result, ensure_ascii=False, default=str)
+            if len(serialized) > 9000:
+                result = {"summary": serialized[:8500], "truncated": True}
+            return jsonify(ok=True, name=name, description=str(capability.get("description") or "")[:240],
+                           result=result)
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:400]), 502
+
     @bp.post("/api/help/prepare")
     def help_prepare_action():
         if not session.get("username"): return jsonify(ok=False,error="Login required"),401
