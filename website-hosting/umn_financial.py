@@ -433,8 +433,16 @@ def ai_credit_checkout_pay(token):
  c=db()
  try:
   card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone()
-  if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
-   notify_decline("Card invalid, expirat sau blocat.");return err("Card invalid, expirat sau blocat.",402)
+  if not card:
+   notify_decline("Cardul nu a fost găsit în contul Owner.");return err("Cardul nu a fost găsit în contul Owner.",402)
+  if card["status"]!="ACTIVE":
+   notify_decline("Cardul virtual este blocat sau inactiv.");return err("Cardul virtual este blocat sau inactiv.",402)
+  if card["exp_month"]!=m or card["exp_year"]!=y:
+   notify_decline("Data expirării cardului nu corespunde.");return err("Data expirării cardului nu corespunde.",402)
+  if card["cvv_digest"]!=mac(card["card_id"]+":"+cvv):
+   notify_decline("CVV-ul cardului este incorect.");return err("CVV-ul cardului este incorect.",402)
+  if (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
+   notify_decline("Cardul virtual a expirat.");return err("Cardul virtual a expirat.",402)
  finally:c.close()
  debit_reference="UMN-AI-CREDITS-"+order_id
  central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
