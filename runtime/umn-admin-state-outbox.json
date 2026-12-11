@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "queued_at": "2026-12-11T19:35:57.116758+00:00",
+  "queued_at": "2026-12-11T19:37:27.413872+00:00",
   "attempts": 8,
   "last_error": "Admin HTTP 500: {\"error\":\"admin_internal_error\",\"message\":\"The Admin operation failed unexpectedly. The full traceback is recorded in logs/umn-api.log and the Admin Actions diagnostics.\",\"ok\":false}\n",
   "snapshot": {
     "schema_version": 1,
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "60371fcbda90eb2592ce7388fd53dc85c20ba74c",
-    "captured_at": "2026-12-11T19:34:20.181587+00:00",
+    "server_repository_commit": "5aec93c1fd3754829a3c4825c86bd657a4de2cb3",
+    "captured_at": "2026-12-11T19:36:58.882481+00:00",
     "instance_id": "umn-1473573546",
     "workflow": {
       "repository": "Iustin-dev2014/Minecraft-Hosting",
@@ -35,14 +35,14 @@
       "umn-registration.json": {
         "path": "runtime/umn-registration.json",
         "size": 354,
-        "modified_at": "2026-12-11T19:34:11.009269+00:00",
+        "modified_at": "2026-12-11T19:36:57.823763+00:00",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016"
       },
       ".umn-policy.jwt": {
         "path": "runtime/.umn-policy.jwt",
         "size": 981,
-        "modified_at": "2026-12-11T19:34:11.003099+00:00",
-        "sha256": "0db35bbc2bcbdd3442213c5bbcd5c1ffba312dbd25b48809f371414eeaaf285b"
+        "modified_at": "2026-12-11T19:36:57.822688+00:00",
+        "sha256": "45b351524ef21e8923ce3d1e6d457a4c08081697c1daa9de43d21e04026ee7bf"
       },
       "umn-owner-credential-version": {
         "path": "runtime/umn-owner-credential-version",
@@ -1113,8 +1113,8 @@
       {
         "path": "server-data/umn-bank/bank.sqlite3",
         "size": 106496,
-        "modified_at": "2026-12-11T19:29:23.001360+00:00",
-        "sha256": "5012d61bb6ced809db2959035425d666e67d27eb6facde2a6459d11755172618"
+        "modified_at": "2026-12-11T19:36:15.168312+00:00",
+        "sha256": "191a1e2c2d9fa28f21b7c5f6044e6874e096ea63816561cd6104e44110a91e3d"
       },
       {
         "path": "server-data/umn-financial-network/.env.example",
