@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "queued_at": "2026-12-11T19:58:14.387770+00:00",
+  "queued_at": "2026-12-11T19:59:43.249946+00:00",
   "attempts": 8,
   "last_error": "Admin HTTP 500: {\"error\":\"admin_internal_error\",\"message\":\"The Admin operation failed unexpectedly. The full traceback is recorded in logs/umn-api.log and the Admin Actions diagnostics.\",\"ok\":false}\n",
   "snapshot": {
     "schema_version": 1,
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "f7540cc77508450a5d6ab6d751d59d8d0c167e94",
-    "captured_at": "2026-12-11T19:57:46.759652+00:00",
+    "server_repository_commit": "023182acdd18a2b9843773d8cd56f562b3bf6dc9",
+    "captured_at": "2026-12-11T19:59:15.410369+00:00",
     "instance_id": "umn-1473573546",
     "workflow": {
       "repository": "Iustin-dev2014/Minecraft-Hosting",
@@ -35,14 +35,14 @@
       "umn-registration.json": {
         "path": "runtime/umn-registration.json",
         "size": 354,
-        "modified_at": "2026-12-11T19:57:45.684395+00:00",
+        "modified_at": "2026-12-11T19:59:14.049175+00:00",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016"
       },
       ".umn-policy.jwt": {
         "path": "runtime/.umn-policy.jwt",
         "size": 981,
-        "modified_at": "2026-12-11T19:57:45.683393+00:00",
-        "sha256": "626b9c4391d86217dc98a55df32581e303be191b33e82500eb74a67c61e8affa"
+        "modified_at": "2026-12-11T19:59:14.048254+00:00",
+        "sha256": "51bedcbdfda633186393d1f156e3ae1c0f2979282bb1e2ced3199e3e445f69ac"
       },
       "umn-owner-credential-version": {
         "path": "runtime/umn-owner-credential-version",
