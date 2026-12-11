@@ -5,6 +5,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSISTANT = (ROOT / "scripts" / "umn_help_assistant.py").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+DISPATCH_WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-dispatch.yml").read_text(encoding="utf-8")
 
 
 class UMNAIActionsTests(unittest.TestCase):
@@ -46,6 +47,13 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn('if action["name"]=="server_command":', ASSISTANT)
         self.assertIn("maximum 512 caractere", ASSISTANT)
         self.assertIn("approval_token", ASSISTANT)
+
+    def test_hosting_restart_cancels_the_previous_long_lived_run_before_replacement(self):
+        self.assertIn("group: minecraft-hosting-dispatch-${{ github.run_id }}", DISPATCH_WORKFLOW)
+        self.assertIn("cancel_previous:", DISPATCH_WORKFLOW)
+        self.assertIn("actions: write", DISPATCH_WORKFLOW)
+        self.assertIn("actions/runs/${run_id}/cancel", DISPATCH_WORKFLOW)
+        self.assertIn("needs: cancel_previous", DISPATCH_WORKFLOW)
 
     def test_owner_user_deletion_cannot_remove_owner_or_current_session(self):
         block = WORKFLOW.split("@app.delete('/api/users/<username>')", 1)[1].split(
