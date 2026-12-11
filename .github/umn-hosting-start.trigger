@@ -1,1 +1,1 @@
-Restart UMN Hosting after final finance Auth origin and AI credits popup fix.
+Restart Hosting with final trusted API-origin allowlist and AI credits popup fix.
