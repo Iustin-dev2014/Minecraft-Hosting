@@ -9,7 +9,22 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
 from flask import Blueprint, Response, jsonify, redirect, request, session, stream_with_context
+
+_AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=8, pool_maxsize=32, max_retries=0, pool_block=False)
+
+
+def _ai_http_request(method, url, *, json=None, params=None, headers=None, timeout=None, stream=False):
+    """Reuse a thread-safe urllib3 keep-alive pool for every private Admin AI hop."""
+    request_headers = {"Connection": "keep-alive", "Accept-Encoding": "identity",
+                       "User-Agent": "UMN-Hosting-AI/1.0"}
+    request_headers.update(headers or {})
+    prepared = requests.Request(method, url, params=params, json=json, headers=request_headers).prepare()
+    return _AI_HTTP_ADAPTER.send(prepared, stream=stream, timeout=timeout,
+                                 verify=True, cert=None, proxies={})
+
+
 
 _PENDING_TTL = 180
 _PAGE = r"""<!doctype html>
@@ -217,10 +232,16 @@ def _role_allows_action(role, action_name):
 def register_help_assistant(app, context_provider):
     bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
 
-    def _admin_api_request(method, path, payload=None, params=None, timeout=(5, 15)):
-        base = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "http://api.umn.internal:8787")).rstrip("/")
-        ca = Path("runtime/umn-root-ca.crt")
-        response = requests.request(method, base + path, json=payload, params=params,
+    def _admin_api_request(method, path, payload=None, params=None, timeout=(2, 15)):
+        configured = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "")).strip().rstrip("/")
+        admin_ip = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
+        if configured:
+            base = configured
+        elif re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
+            base = "http://" + admin_ip + ":8787"
+        else:
+            base = "http://api.umn.internal:8787"
+        response = _ai_http_request(method, base + path, json=payload, params=params,
                                     headers={"Accept": "application/json"}, timeout=timeout)
         try:
             data = response.json()
@@ -269,7 +290,7 @@ def register_help_assistant(app, context_provider):
         if address not in ipaddress.ip_network("100.64.0.0/10"): raise RuntimeError("Adresa privată Admin nu este validă.")
         ca=Path("runtime/umn-root-ca.crt"); verify=str(ca) if ca.is_file() else True
         url="http://"+str(address)+":8787/api/v1/ai/chats/"+instance_id+path
-        response=requests.request(method,url,json=payload,timeout=(8,20),verify=verify)
+        response=_ai_http_request(method,url,json=payload,timeout=(2,20))
         data=response.json()
         if not response.ok or data.get("ok") is not True: raise RuntimeError(data.get("error") or "Admin chat storage error")
         return data
@@ -354,13 +375,17 @@ def register_help_assistant(app, context_provider):
                 provider_slot = int(payload.get("provider_slot") or 0)
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
-                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(5, 15))
-            upstream=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/stream/"+instance_id,
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(2, 15))
+            token_issue_seconds = time.monotonic() - token_started
+            stream_started = time.monotonic()
+            upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
                       "mode":mode,"provider_slot":provider_slot},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
-                timeout=(8,610),stream=True)
+                timeout=(2,610),stream=True)
+            upstream_headers_seconds = time.monotonic() - stream_started
             if not upstream.ok:
                 try:
                     error_payload = upstream.json()
@@ -375,22 +400,29 @@ def register_help_assistant(app, context_provider):
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
         def relay():
+            first_line_at = None
             try:
-                # Read every arriving line immediately; Requests' 512-byte default
-                # can hold short AI replies until the upstream stream closes.
                 upstream.encoding="utf-8"
+                yield ("event: telemetry\ndata: "+json.dumps({
+                    "token_issue_seconds": round(token_issue_seconds,4),
+                    "upstream_headers_seconds": round(upstream_headers_seconds,4),
+                },ensure_ascii=True)+"\n\n").encode("utf-8")
                 for line in upstream.iter_lines(chunk_size=1,decode_unicode=True):
                     if line is None: continue
+                    if first_line_at is None:
+                        first_line_at = time.monotonic()
+                        yield ("event: telemetry\ndata: "+json.dumps({
+                            "time_to_first_upstream_line_seconds": round(first_line_at-stream_started,4),
+                        },ensure_ascii=True)+"\n\n").encode("utf-8")
                     yield (line+"\n").encode("utf-8")
-                    if line.startswith("event: done"):
-                        pass
             except requests.Timeout:
                 yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 10 minute."},ensure_ascii=False)+"\n\n").encode()
             except Exception as exc:
                 yield ("event: error\ndata: "+json.dumps({"error":str(exc)[:400]},ensure_ascii=False)+"\n\n").encode()
             finally: upstream.close()
         return Response(stream_with_context(relay()),content_type="text/event-stream; charset=utf-8",
-            headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
+            headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive",
+                     "Content-Encoding":"identity","Vary":"Accept-Encoding"})
 
     @bp.post("/api/help/chat")
     def help_chat():
