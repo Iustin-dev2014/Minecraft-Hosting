@@ -5,3 +5,4 @@ UMN AI Billing checkout test fixture isolated; final verified restart 2026-12-11
 UMN AI Billing receipt retry deployed; final runner restart 2026-12-11T12:32:00+02:00
 
 Finance Owner handoff verification fix 2026-12-11T13:19:10.427Z
+checkout-auth-popup-diagnostics-2026-12-11
