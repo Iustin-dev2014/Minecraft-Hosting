@@ -2617,22 +2617,21 @@ jobs:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
+            # Bind every Finance Auth popup to the exact opener origin. Without this,
+            # the Admin-created 2FA challenge targets the registered Dashboard origin
+            # instead of Shop/Checkout, so postMessage never reaches the waiting popup.
+            parent_origin = str(request.host_url or '').rstrip('/').lower()
+            allowed_parent_origin = bool(re.fullmatch(
+                r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
+                parent_origin,
+            ))
+            if not allowed_parent_origin:
+                return jsonify(error='Finance reauthentication is not available on this host.'), 403
             try:
                 status = admin_owner_2fa_call('GET')
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
                     session.pop('owner_finance_password_allowed_until', None)
-                    # Keep the exact browser origin (including :8443 when present)
-                    # so Auth postMessage targets the real opener origin. Banking is
-                    # hosted on the private Dashboard hostname, while Shop and the
-                    # separate payment checkout use their own Finance hostnames.
-                    parent_origin = str(request.host_url or '').rstrip('/').lower()
-                    allowed_parent_origin = bool(re.fullmatch(
-                        r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
-                        parent_origin,
-                    ))
-                    if not allowed_parent_origin:
-                        return jsonify(error='Finance reauthentication is not available on this host.'), 403
                     page = admin_owner_2fa_call('POST', 'finance-password', {
                         'username': username, 'parent_origin': parent_origin,
                     })
@@ -2641,7 +2640,9 @@ jobs:
                 session.pop('owner_finance_password_allowed_until', None)
                 session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
-                challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
+                challenge = admin_owner_2fa_call('POST', 'login', {
+                    'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                })
                 with PENDING_2FA_LOGINS_LOCK:
                     now = time.time()
                     for key in list(PENDING_2FA_LOGINS):
