@@ -690,7 +690,7 @@ def register_help_assistant(app, context_provider):
             if role not in capability.get("roles", []):
                 return jsonify(ok=False, error="Rolul contului nu permite această verificare."), 403
             path = str(capability.get("path") or "")
-            placeholders = re.findall(r"\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}", path)
+            placeholders = re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", path)
             for key in placeholders:
                 value = str(args.get(key) or "")
                 if not value or len(value) > 160 or value in {".", ".."} or "/" in value or "\\\\" in value:
@@ -719,14 +719,14 @@ def register_help_assistant(app, context_provider):
             result = _local_get(path, query)
             if name == "console_read" and isinstance(result, dict):
                 log = str(result.get("log") or "")[-5000:]
-                log = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+",
-                             r"\\1\\2[redacted]", log)
+                log = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
+                             r"\1\2[redacted]", log)
                 result = {"log": log, "diagnostics": result.get("diagnostics"),
                           "crash_detected": bool(result.get("crash_detected"))}
             elif name == "files_list" and isinstance(result, dict) and result.get("type") == "file":
                 content = str(result.get("content") or "")[:5000]
-                content = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+",
-                                 r"\\1\\2[redacted]", content)
+                content = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
+                                 r"\1\2[redacted]", content)
                 result = {"type": "file", "content": content, "truncated": len(str(result.get("content") or "")) > 5000}
             serialized = json.dumps(result, ensure_ascii=False, default=str)
             if len(serialized) > 9000:
@@ -861,7 +861,7 @@ def register_help_assistant(app, context_provider):
         if method not in {"POST","DELETE"} or not path.startswith("/api/") or ".." in path:
             session.pop("umn_help_pending_action",None)
             return jsonify(ok=False,error="Ruta operațiunii nu este permisă."),403
-        for key in re.findall(r"\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}",path):
+        for key in re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}",path):
             value=str(args.get(key) or "")
             if not value or len(value)>180 or value in {".",".."} or "/" in value or "\\\\" in value:
                 session.pop("umn_help_pending_action",None)
