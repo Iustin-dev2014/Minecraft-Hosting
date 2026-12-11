@@ -13,7 +13,7 @@ class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
         self.assertIn("controller.abort(),15000", checkout)
         self.assertIn("function popupNotice(popup,heading,detail)", checkout)
         self.assertIn("Nu s-a putut deschide UMN Auth", checkout)
-        self.assertIn("popupNotice(popup,'Confirmare UMN Auth a eșuat',err.message)", checkout)
+        self.assertIn("popupNotice(financePopup,'Confirmarea UMN Auth a eșuat',err.message)", checkout)
         self.assertIn("certificatul UMN Root CA este de încredere", checkout)
         self.assertNotIn("catch(err){if(!popup.closed)popup.close();status.textContent=err.message", checkout)
 
@@ -22,7 +22,7 @@ class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
         processing = source.split('PROCESSING_CONTINUE=r\"\"\"', 1)[1].split('\"\"\"', 1)[0]
         self.assertIn("sessionStorage.getItem('umn-checkout-'+token)", processing)
         self.assertIn("Datele de plată nu au putut fi recuperate.", processing)
-        self.assertIn("Do not retry payment", processing)
+        self.assertIn("înainte de a reîncerca.", processing)
 
 
 if __name__ == "__main__":
