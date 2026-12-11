@@ -2426,7 +2426,19 @@ jobs:
             except Exception as exc:
                 raise RuntimeError(f'Admin returned a non-JSON 2FA response (HTTP {response.status_code}).') from exc
             if response.status_code >= 400:
-                raise RuntimeError(str(result.get('error') or result.get('message') or f'Admin returned HTTP {response.status_code}'))
+                reason = str(result.get('error') or result.get('message') or f'Admin returned HTTP {response.status_code}')
+                if reason == 'invalid_finance_password_challenge':
+                    # Preserve the two safe diagnostic flags from Admin so the
+                    # checkout popup can identify whether the registry identity
+                    # or the opener-origin allowlist rejected this challenge.
+                    reason += (
+                        ' (Admin diagnostics: identity_configured='
+                        + str(bool(result.get('identity_configured'))).lower()
+                        + ', parent_origin_allowed='
+                        + str(bool(result.get('parent_origin_allowed'))).lower()
+                        + ')'
+                    )
+                raise RuntimeError(reason)
             return result
 
         @app.route('/api/2fa/page/<kind>/<token>', methods=['GET', 'POST'])
