@@ -252,10 +252,10 @@ def register_help_assistant(app, context_provider):
     def _admin_api_request(method, path, payload=None, params=None, timeout=(2, 15)):
         configured = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "")).strip().rstrip("/")
         admin_ip = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
-        if configured:
-            base = configured
-        elif re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
+        if re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
             base = "http://" + admin_ip + ":8787"
+        elif configured:
+            base = configured
         else:
             base = "http://api.umn.internal:8787"
         response = _ai_http_request(method, base + path, json=payload, params=params,
