@@ -177,7 +177,10 @@ async function sendMessage(){
    const line=(block.match(/^data:\s*(.+)$/m)||[])[1];
    if(!line)return;
    const data=JSON.parse(line);
-   if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
+   if(ev==='telemetry'){const a=Number(data.token_issue_seconds||0),b=Number(data.upstream_headers_seconds||0),c=Number(data.time_to_first_upstream_line_seconds||0);statusEl.textContent='Conexiune Admin: token '+a.toFixed(3)+'s · stream headers '+b.toFixed(3)+'s'+(c?' · primul eveniment '+c.toFixed(3)+'s':'')}
+   else if(ev==='status'){statusEl.textContent=data.message||'Pregătesc motorul AI…'}
+   else if(ev==='progress'){const total=Number(data.total||0),processed=Number(data.processed||0),cached=Number(data.cache||0),pct=total?Math.min(100,processed/total*100):0;statusEl.textContent='Procesare prompt llama.cpp: '+processed+'/'+total+' ('+pct.toFixed(0)+'%) · cache reutilizat '+cached+' tokenuri'}
+   else if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
    else if(ev==='done'){finalData=data;live.textContent=data.reply||'Am primit răspunsul.'}
    else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
   };
@@ -203,8 +206,12 @@ async function sendMessage(){
    else bubble(pd.error||'Acțiunea nu a putut fi pregătită pentru aprobare.','assistant');
   }
   const saved=await fetch('/api/help/chats/'+chatId,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({title:chatTitle,messages:history})});
-  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.';
-  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje';}
+  const diag=finalData.diagnostics||{},tim=diag.llama_timings||{};
+  const perf=diag.first_token_seconds!==undefined?' · TTFT '+Number(diag.first_token_seconds).toFixed(2)+'s':'';
+  const promptRate=tim.prompt_per_second?' · prompt '+Number(tim.prompt_per_second).toFixed(1)+' tok/s':'';
+  const genRate=tim.predicted_per_second?' · generare '+Number(tim.predicted_per_second).toFixed(1)+' tok/s':'';
+  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+perf+promptRate+genRate;
+  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+perf+promptRate+genRate;}
  }catch(e){
   live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
