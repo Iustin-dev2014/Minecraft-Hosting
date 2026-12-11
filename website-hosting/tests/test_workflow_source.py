@@ -65,16 +65,18 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         ):
             self.assertIsNone(re.fullmatch(pattern, origin), origin)
 
-    def test_ai_credit_password_auth_popup_is_not_closed_before_navigation(self):
+    def test_ai_credit_auth_popup_preserves_diagnostics_and_never_silently_closes(self):
         root = Path(__file__).resolve().parents[2]
         finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
         start = finance.index('AI_CREDIT_CHECKOUT=r"""')
         end = finance.index('AI_CREDIT_PROCESSING=r"""', start)
         checkout = finance[start:end]
-        password_branch = checkout.index("if(d.requires_password)")
-        close_popup = checkout.index("if(!popup.closed)popup.close()", password_branch)
-        navigate_auth = checkout.index("popup.location.href=u.href", password_branch)
-        self.assertLess(navigate_auth, close_popup)
+        self.assertIn("popupNotice(popup,'Nu s-a putut pregăti UMN Auth'", checkout)
+        self.assertIn("credentials:'same-origin'", checkout)
+        self.assertIn("identity Owner înregistrată", checkout)
+        self.assertIn("popup.location.href=u.href", checkout)
+        self.assertIn("HTTP '+r.status", checkout)
+        self.assertNotIn("if(!popup.closed)popup.close()", checkout)
         self.assertNotIn("prompt(", checkout)
 
     def test_generated_flask_application_python_compiles(self):
