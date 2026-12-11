@@ -82,7 +82,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             if action == "/ai-credits/purchase":
                 return {"ok": True, "status": "PAID", "purchased_balance_minor": 100}, 200
             raise AssertionError(action)
-        with self.client.session_transaction() as state:
+        with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
             state["username"] = owner
             state["csrf"] = "csrf-test"
             state["owner_finance_reauth_until"] = int(time.time()) + 300
