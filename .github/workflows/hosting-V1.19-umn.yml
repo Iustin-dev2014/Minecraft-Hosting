@@ -2628,7 +2628,7 @@ jobs:
                     # separate payment checkout use their own Finance hostnames.
                     parent_origin = str(request.host_url or '').rstrip('/').lower()
                     allowed_parent_origin = bool(re.fullmatch(
-                        r'https://(?:checkout\\.api\\.umn\\.internal|shop\\.umn\\.internal|dashboard\\.umn\\.internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.dashboard\\.umn\\.internal)(?::(?:443|8443))?',
+                        r'https://(?:checkout[.]api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
                         parent_origin,
                     ))
                     if not allowed_parent_origin:
