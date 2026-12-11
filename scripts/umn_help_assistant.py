@@ -3,13 +3,29 @@ import html
 import ipaddress
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
 from flask import Blueprint, Response, jsonify, redirect, request, session, stream_with_context
+
+_AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=8, pool_maxsize=32, max_retries=0, pool_block=False)
+
+
+def _ai_http_request(method, url, *, json=None, params=None, headers=None, timeout=None, stream=False):
+    """Reuse a thread-safe urllib3 keep-alive pool for every private Admin AI hop."""
+    request_headers = {"Connection": "keep-alive", "Accept-Encoding": "identity",
+                       "User-Agent": "UMN-Hosting-AI/1.0"}
+    request_headers.update(headers or {})
+    prepared = requests.Request(method, url, params=params, json=json, headers=request_headers).prepare()
+    return _AI_HTTP_ADAPTER.send(prepared, stream=stream, timeout=timeout,
+                                 verify=True, cert=None, proxies={})
+
+
 
 _PENDING_TTL = 180
 _PAGE = r"""<!doctype html>
@@ -40,7 +56,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
 <section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
-<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><button id="billingButton" type="button" class="secondary">Billing and usage ↗</button><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
 <div class="usage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
 <div><div class="sub">Mesaje</div><strong id="usageMessages">—</strong><div class="usagebar"><i id="usageMessagesBar"></i></div></div>
 <div><div class="sub">Tokenuri estimate</div><strong id="usageTokens">—</strong><div class="usagebar"><i id="usageTokensBar"></i></div></div>
@@ -99,6 +115,15 @@ async function loadAiUsage(){
  try{const r=await fetch('/api/help/ai/usage',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Consumul AI nu este disponibil');renderAiUsage(d.usage)}
  catch(e){document.getElementById('usageNotice').textContent='Nu am putut încărca consumul AI: '+e.message}
 }
+async function openAiBilling(){
+ const popup=window.open('about:blank','umn-ai-billing','popup,width=1180,height=900');
+ if(!popup){document.getElementById('usageNotice').textContent='Permite ferestrele pop-up pentru Billing and Usage.';return}
+ const button=document.getElementById('billingButton');button.disabled=true;
+ try{const r=await fetch('/api/help/ai/billing/open',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Billing and Usage nu este disponibil.');popup.location.replace(d.url)}
+ catch(e){popup.close();document.getElementById('usageNotice').textContent=e.message}
+ finally{button.disabled=false}
+}
+document.getElementById('billingButton').addEventListener('click',openAiBilling);
 function refreshAiMode(){
  const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
  if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: llama.cpp local pe Admin · fără chei cloud.':'llama.cpp local nu răspunde pe Admin. Verifică pornirea motorului local.';}
@@ -162,7 +187,10 @@ async function sendMessage(){
    const line=(block.match(/^data:\s*(.+)$/m)||[])[1];
    if(!line)return;
    const data=JSON.parse(line);
-   if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
+   if(ev==='telemetry'){const a=Number(data.token_issue_seconds||0),b=Number(data.upstream_headers_seconds||0),c=Number(data.time_to_first_upstream_line_seconds||0);statusEl.textContent='Conexiune Admin: token '+a.toFixed(3)+'s · stream headers '+b.toFixed(3)+'s'+(c?' · primul eveniment '+c.toFixed(3)+'s':'')}
+   else if(ev==='status'){statusEl.textContent=data.message||'Pregătesc motorul AI…'}
+   else if(ev==='progress'){const total=Number(data.total||0),processed=Number(data.processed||0),cached=Number(data.cache||0),pct=total?Math.min(100,processed/total*100):0;statusEl.textContent='Procesare prompt llama.cpp: '+processed+'/'+total+' ('+pct.toFixed(0)+'%) · cache reutilizat '+cached+' tokenuri'}
+   else if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
    else if(ev==='done'){finalData=data;live.textContent=data.reply||'Am primit răspunsul.'}
    else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
   };
@@ -188,8 +216,12 @@ async function sendMessage(){
    else bubble(pd.error||'Acțiunea nu a putut fi pregătită pentru aprobare.','assistant');
   }
   const saved=await fetch('/api/help/chats/'+chatId,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({title:chatTitle,messages:history})});
-  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.';
-  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje';}
+  const diag=finalData.diagnostics||{},tim=diag.llama_timings||{};
+  const perf=diag.first_token_seconds!==undefined?' · TTFT '+Number(diag.first_token_seconds).toFixed(2)+'s':'';
+  const promptRate=tim.prompt_per_second?' · prompt '+Number(tim.prompt_per_second).toFixed(1)+' tok/s':'';
+  const genRate=tim.predicted_per_second?' · generare '+Number(tim.predicted_per_second).toFixed(1)+' tok/s':'';
+  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+perf+promptRate+genRate;
+  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+perf+promptRate+genRate;}
  }catch(e){
   live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
@@ -217,10 +249,16 @@ def _role_allows_action(role, action_name):
 def register_help_assistant(app, context_provider):
     bp = Blueprint("umn_help_assistant_" + secrets.token_hex(4), __name__)
 
-    def _admin_api_request(method, path, payload=None, params=None, timeout=(5, 15)):
-        base = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "http://api.umn.internal:8787")).rstrip("/")
-        ca = Path("runtime/umn-root-ca.crt")
-        response = requests.request(method, base + path, json=payload, params=params,
+    def _admin_api_request(method, path, payload=None, params=None, timeout=(2, 15)):
+        configured = str(os.environ.get("UMN_ADMIN_API_BASE_URL", "")).strip().rstrip("/")
+        admin_ip = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
+        if re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
+            base = "http://" + admin_ip + ":8787"
+        elif configured:
+            base = configured
+        else:
+            base = "http://api.umn.internal:8787"
+        response = _ai_http_request(method, base + path, json=payload, params=params,
                                     headers={"Accept": "application/json"}, timeout=timeout)
         try:
             data = response.json()
@@ -269,7 +307,7 @@ def register_help_assistant(app, context_provider):
         if address not in ipaddress.ip_network("100.64.0.0/10"): raise RuntimeError("Adresa privată Admin nu este validă.")
         ca=Path("runtime/umn-root-ca.crt"); verify=str(ca) if ca.is_file() else True
         url="http://"+str(address)+":8787/api/v1/ai/chats/"+instance_id+path
-        response=requests.request(method,url,json=payload,timeout=(8,20),verify=verify)
+        response=_ai_http_request(method,url,json=payload,timeout=(2,20))
         data=response.json()
         if not response.ok or data.get("ok") is not True: raise RuntimeError(data.get("error") or "Admin chat storage error")
         return data
@@ -287,6 +325,23 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=True, providers=data.get("providers", []),
                            local_available=bool(data.get("local_available")),
                            local_model=str(data.get("local_model") or "llama.cpp"))
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:400]), 502
+
+    @bp.post("/api/help/ai/billing/open")
+    def help_ai_billing_open():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token", "")),
+                                      str(session.get("csrf", ""))):
+            return jsonify(ok=False, error="CSRF validation failed"), 403
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not instance_id:
+            return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
+        try:
+            data = _admin_api_request("POST", "/api/v1/ai/billing/handoff/" + instance_id,
+                                      payload={}, timeout=(2, 15))
+            return jsonify(ok=True, url=data.get("url"))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
@@ -354,13 +409,17 @@ def register_help_assistant(app, context_provider):
                 provider_slot = int(payload.get("provider_slot") or 0)
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
-                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(5, 15))
-            upstream=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/stream/"+instance_id,
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(2, 15))
+            token_issue_seconds = time.monotonic() - token_started
+            stream_started = time.monotonic()
+            upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
                       "mode":mode,"provider_slot":provider_slot},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
-                timeout=(8,610),stream=True)
+                timeout=(2,610),stream=True)
+            upstream_headers_seconds = time.monotonic() - stream_started
             if not upstream.ok:
                 try:
                     error_payload = upstream.json()
@@ -375,22 +434,29 @@ def register_help_assistant(app, context_provider):
         except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
 
         def relay():
+            first_line_at = None
             try:
-                # Read every arriving line immediately; Requests' 512-byte default
-                # can hold short AI replies until the upstream stream closes.
                 upstream.encoding="utf-8"
+                yield ("event: telemetry\ndata: "+json.dumps({
+                    "token_issue_seconds": round(token_issue_seconds,4),
+                    "upstream_headers_seconds": round(upstream_headers_seconds,4),
+                },ensure_ascii=True)+"\n\n").encode("utf-8")
                 for line in upstream.iter_lines(chunk_size=1,decode_unicode=True):
                     if line is None: continue
+                    if first_line_at is None:
+                        first_line_at = time.monotonic()
+                        yield ("event: telemetry\ndata: "+json.dumps({
+                            "time_to_first_upstream_line_seconds": round(first_line_at-stream_started,4),
+                        },ensure_ascii=True)+"\n\n").encode("utf-8")
                     yield (line+"\n").encode("utf-8")
-                    if line.startswith("event: done"):
-                        pass
             except requests.Timeout:
                 yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 10 minute."},ensure_ascii=False)+"\n\n").encode()
             except Exception as exc:
                 yield ("event: error\ndata: "+json.dumps({"error":str(exc)[:400]},ensure_ascii=False)+"\n\n").encode()
             finally: upstream.close()
         return Response(stream_with_context(relay()),content_type="text/event-stream; charset=utf-8",
-            headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
+            headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive",
+                     "Content-Encoding":"identity","Vary":"Accept-Encoding"})
 
     @bp.post("/api/help/chat")
     def help_chat():
@@ -415,8 +481,6 @@ def register_help_assistant(app, context_provider):
         try:
             context=context_provider() or {}
             context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
-            ca=Path("runtime/umn-root-ca.crt")
-            verify=str(ca) if ca.is_file() else True
             admin_address=ipaddress.ip_address(admin_ip)
             if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
                 return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
@@ -425,10 +489,10 @@ def register_help_assistant(app, context_provider):
             except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
             token_data=_admin_api_request("POST","/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot},timeout=(5,15))
-            response=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/"+instance_id,
+            response=_ai_http_request("POST","http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
                 json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot},
                 headers={"Accept":"application/json","Authorization":"Bearer "+str(token_data.get("token") or "")},
-                timeout=(8,185))
+                timeout=(2,185),stream=False)
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:

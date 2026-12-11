@@ -1,0 +1,110 @@
+import importlib.util
+import pathlib
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("umn_financial_ai_credit_test", ROOT / "website-hosting" / "umn_financial.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class UMNAICreditCheckoutTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root_patch = patch.object(MODULE, "ROOT", pathlib.Path(self.temp.name))
+        self.root_patch.start()
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-umn-ai-credit-checkout"
+        self.app.testing = True
+        self.app.register_blueprint(MODULE.bp)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.root_patch.stop()
+        self.temp.cleanup()
+
+    def test_shop_handoff_opens_checkout_with_verified_owner_session(self):
+        token = "A" * 40
+        order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
+                 "owner_login": "owner", "credits_minor": 100, "charge_minor": 500,
+                 "currency": "USD", "charge_currency": "RON", "expires": int(time.time()) + 600}
+        def admin_call(method, owner, payload=None, action=""):
+            if action.startswith("/ai-credits/handoff/"):
+                return {"ok": True, "owner": "owner", "order": order}, 200
+            if action.startswith("/ai-credits/order/"):
+                return {"ok": True, "order": order}, 200
+            raise AssertionError(action)
+        with patch.object(MODULE, "admin_finance_call", side_effect=admin_call):
+            first = self.client.get("https://shop.umn.internal/ai-credits/open/" + token)
+            self.assertEqual(first.status_code, 303)
+            self.assertIn("checkout.api.umn.internal/account/buy/ai-credits/" + token, first.headers["Location"])
+            checkout_url = first.headers["Location"]
+            second = self.client.get(checkout_url)
+            self.assertEqual(second.status_code, 303)
+            page = self.client.get("https://checkout.api.umn.internal/account/buy/ai-credits/" + token)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Adres", page.data)
+        self.assertIn(b"Cod po", page.data)
+        self.assertIn(b"Pay Securely", page.data)
+
+    def test_ai_credit_payment_validates_billing_address_and_debits_virtual_card(self):
+        owner = "owner"
+        card_id = "UMN-CARD-" + "A" * 18
+        pan = "4242424242424242"
+        cvv = "123"
+        expiry_month = 12
+        expiry_year = MODULE.datetime.now(MODULE.timezone.utc).year + 2
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (card_id, owner, "VISA", MODULE.mac(pan), pan[-4:], expiry_month, expiry_year,
+                 MODULE.mac(card_id + ":" + cvv), "UMN Owner", "blue", "ACTIVE", int(time.time()), None),
+            )
+            conn.commit()
+            conn.close()
+        order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
+                 "owner_login": owner, "credits_minor": 100, "charge_minor": 500,
+                 "currency": "USD", "charge_currency": "RON", "expires": int(time.time()) + 600}
+        calls = []
+        def admin_call(method, who, payload=None, action=""):
+            calls.append((method, who, action, payload))
+            if action.startswith("/ai-credits/order/"):
+                return {"ok": True, "order": order}, 200
+            if action.endswith("/debit"):
+                return {"ok": True, "debited": True, "reference": "UMN-AI-CREDITS-" + order["order_id"]}, 200
+            if action == "/ai-credits/purchase":
+                return {"ok": True, "status": "PAID", "purchased_balance_minor": 100}, 200
+            raise AssertionError(action)
+        with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
+            state["username"] = owner
+            state["csrf"] = "csrf-test"
+            state["owner_finance_reauth_until"] = int(time.time()) + 300
+        payload = {
+            "holder": "UMN Owner", "number": pan, "month": expiry_month,
+            "year": expiry_year, "cvv": cvv,
+            "billing_address": {"name": "Owner", "street": "Test 1", "city": "Piatra Neamt",
+                                "region": "Neamt", "postal_code": "610000", "country": "Romania"},
+        }
+        with patch.object(MODULE, "admin_finance_call", side_effect=admin_call):
+            response = self.client.post(
+                "/api/account/buy/ai-credits/" + "D" * 40,
+                json=payload, headers={"X-CSRF-Token": "csrf-test"},
+                base_url="https://checkout.api.umn.internal",
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["status"], "PAID")
+        self.assertEqual([x[2] for x in calls], [
+            "/ai-credits/order/" + "D" * 40, "/cards/" + card_id + "/debit", "/ai-credits/purchase"
+        ])
+        self.assertEqual(calls[-1][3]["billing_address"]["postal_code"], "610000")
+
+
+if __name__ == "__main__":
+    unittest.main()

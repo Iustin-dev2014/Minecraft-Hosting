@@ -4,8 +4,14 @@ from pathlib import Path
 from datetime import datetime,timezone
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
 import requests
+from requests.adapters import HTTPAdapter
 bp=Blueprint("umn_financial",__name__)
 ROOT=Path(os.environ.get("UMN_BANK_DATA","server-data/umn-bank"))
+_ADMIN_HTTP_ADAPTER=HTTPAdapter(pool_connections=8,pool_maxsize=32,max_retries=0,pool_block=False)
+def _admin_http_request(method,url,*,payload=None,params=None,timeout=(2,90)):
+ headers={"Accept":"application/json","Accept-Encoding":"identity","Connection":"keep-alive","User-Agent":"UMN-Finance/1.0"}
+ prepared=requests.Request(method,url,json=payload,params=params,headers=headers).prepare()
+ return _ADMIN_HTTP_ADAPTER.send(prepared,stream=False,timeout=timeout,verify=True,cert=None,proxies={})
 FEATURES={"visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate"}
 def db():
  ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
@@ -44,6 +50,18 @@ def dashboard_origin():
 def financial_domain_session_router():
  host=request.host.split(":",1)[0].lower()
  if host not in {"shop.umn.internal","checkout.api.umn.internal"}:return None
+ credit_open = re.fullmatch(r"/ai-credits/open/([A-Za-z0-9_-]{32,64})", request.path)
+ if host=="shop.umn.internal" and credit_open:
+  token=credit_open.group(1)
+  try:
+   handoff_data,handoff_status=admin_finance_call("GET","",action="/ai-credits/handoff/"+token)
+   if handoff_status>=400:return err(str(handoff_data.get("error") or "AI credit checkout handoff failed."),handoff_status)
+   owner=str(handoff_data.get("owner") or "").strip()
+   if not owner:return err("AI credit checkout Owner identity is missing.",403)
+   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+   checkout_handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
+   return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+checkout_handoff,code=303)
+  except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
  token=request.args.get("handoff","")
  if token:
   owner=consume_domain_handoff(token,host)
@@ -73,7 +91,9 @@ def finance_owner_session_guard():
  bank_api=(path in {"/api/bank/overview","/api/bank/create","/api/bank/cards"}
            or bool(re.fullmatch(r"/api/bank/cards/[^/]+/(?:reveal|block)",path)))
  checkout_api=(bool(re.fullmatch(r"/checkout/payment/session/[A-Za-z0-9_-]{32,64}",path))
-               or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path)))
+               or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path))
+               or bool(re.fullmatch(r"/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path))
+               or bool(re.fullmatch(r"/api/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path)))
  protected=(path=="/bank" or bank_api or path=="/shop/open"
             or path=="/api/shop/orders" or checkout_api)
  if not protected:return None
@@ -127,7 +147,7 @@ def admin_finance_call(method,owner,payload=None,action=""):
  if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})",ip) or not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}",iid):
   raise RuntimeError("Conexiunea privată către UMN Admin nu este configurată.")
  url=f"http://{ip}:8787/api/v1/finance/{iid}"+str(action or "")
- response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=90)
+ response=_admin_http_request(method,url,params={"owner":owner} if method=="GET" else None,payload=payload,timeout=(2,90))
  try:data=response.json()
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
  return data,response.status_code
@@ -340,6 +360,95 @@ def pay(token):
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref,shop_return_url=shop_return_url)
  except Exception:c.rollback();raise
  finally:c.close()
+AI_CREDIT_CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN AI Secure Checkout</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#142238;font:15px Arial}.box{max-width:620px;margin:4vh auto;background:white;padding:26px;border-radius:18px;box-shadow:0 18px 60px #10223a22}label{display:block;margin:11px 0;font-weight:600}input,select{width:100%;padding:12px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.muted{color:#607089;font-size:13px}.summary{background:#edf4ff;padding:14px;border-radius:12px;line-height:1.7}.hidden{display:none!important}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:9px;font-weight:800;margin-top:12px}.note{font-size:12px;color:#52637b;line-height:1.5}@media(max-width:520px){.grid{grid-template-columns:1fr}.box{margin:10px;padding:18px}}</style>
+<main class="box"><small>UMN · SECURE AI CHECKOUT</small><h1>⚡ Cumpără credite AI</h1>
+<div class="summary"><b>Credite:</b> USD {{'%.2f'|format(order.credits_minor/100)}}<br><b>Total card virtual UMN:</b> {{'%.2f'|format(order.charge_minor/100)}} RON<br><b>Primești:</b> {{'{:,}'.format(order.credits_minor*1000).replace(',','.')}} tokenuri · {{order.credits_minor}} mesaje · {{order.credits_minor}} minute de procesare</div>
+<p class="muted">Conversie internă fixă UMN: 1 USD credit = 5,00 RON. Plățile sunt simulate exclusiv prin soldul cardului virtual UMN.</p>
+<form id="pay">
+<h3>Adresă de facturare</h3>
+<label>Nume complet<input id="billName" required autocomplete="name" maxlength="160"></label>
+<label>Adresă<input id="billStreet" required autocomplete="street-address" maxlength="160"></label>
+<div class="grid"><label>Oraș<input id="billCity" required autocomplete="address-level2" maxlength="100"></label><label>Județ / Regiune<input id="billRegion" required autocomplete="address-level1" maxlength="100"></label></div>
+<div class="grid"><label>Cod poștal<input id="billPostal" required autocomplete="postal-code" maxlength="24"></label><label>Țară<input id="billCountry" required autocomplete="country-name" maxlength="80" value="România"></label></div>
+<h3>Card virtual UMN</h3>
+<label>Titular card<input id="holder" required autocomplete="cc-name" maxlength="80"></label>
+<label>Număr card<input id="number" required autocomplete="cc-number" inputmode="numeric" maxlength="23"></label>
+<div class="grid"><label>Luna expirării<input id="month" required inputmode="numeric" maxlength="2" placeholder="MM"></label><label>Anul expirării<input id="year" required inputmode="numeric" maxlength="4" placeholder="YYYY"></label></div>
+<label>CVV<input id="cvv" required maxlength="3" inputmode="numeric" autocomplete="cc-csc"></label>
+<p class="note">Datele cardului sunt folosite numai pentru verificarea și debitarea virtuală UMN. Nu sunt salvate în jurnalul AI. După Pay Securely se deschide UMN Auth pentru parola Owner sau metoda 2FA configurată.</p>
+<button id="payButton" type="submit">Pay Securely</button></form><p id="status" role="status"></p></main>
+<script>
+const csrf={{csrf|tojson}},token={{token|tojson}};let financePopup=null,afterAuth=null;
+async function api(url,data){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data||{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}
+function startProcessing(credentials){const billing={name:billName.value.trim(),street:billStreet.value.trim(),city:billCity.value.trim(),region:billRegion.value.trim(),postal_code:billPostal.value.trim(),country:billCountry.value.trim()};const payment={holder:holder.value,number:number.value.replace(/\s/g,''),month:month.value,year:year.value,cvv:cvv.value,billing_address:billing,...credentials};sessionStorage.setItem('umn-ai-checkout-'+token,JSON.stringify(payment));location.assign('/account/buy/ai-credits/'+encodeURIComponent(token)+'?process=1')}
+pay.addEventListener('submit',async e=>{e.preventDefault();payButton.disabled=true;status.textContent='Verific identitatea Owner…';const popup=window.open('about:blank','umn-ai-checkout-2fa','popup,width=520,height=760');if(!popup){status.textContent='Permite ferestrele pop-up pentru UMN Auth.';payButton.disabled=false;return}try{const d=await api('/api/finance/reauth/start',{});if(d.requires_2fa){const u=new URL(d.login_url);if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\/account\/2fa\/login\/[A-Za-z0-9_-]{40,60}$/.test(u.pathname))throw Error('Link UMN Auth invalid.');u.searchParams.set('parent_origin',location.origin);afterAuth=()=>startProcessing({});financePopup=popup;popup.location=u.href;return}if(!popup.closed)popup.close();if(d.requires_password){const password=prompt('Introdu parola Owner. 2FA nu este activ pentru acest cont:')||'';if(!password){payButton.disabled=false;return}startProcessing({password});return}throw Error('Metoda de reautentificare nu este disponibilă.')}catch(err){if(!popup.closed)popup.close();status.textContent=err.message;payButton.disabled=false}});
+window.addEventListener('message',async event=>{if(event.origin!=='https://auth.api.umn.internal:8443'||event.source!==financePopup||!event.data||event.data.type!=='umn-hosting-2fa-login')return;try{const d=await api('/api/login/2fa/complete',{assertion:event.data.assertion});if(!d.reauthenticated)throw Error(d.error||'Confirmarea UMN Auth a eșuat.');if(financePopup&&!financePopup.closed)financePopup.close();financePopup=null;if(afterAuth)afterAuth()}catch(err){status.textContent=err.message;payButton.disabled=false}});
+</script></html>"""
+AI_CREDIT_PROCESSING=r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN AI Credits</title><style>html,body{margin:0;width:100%;height:100%;background:#fff;color:#111;font:16px Arial}body{display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}</style><body><main><h2>Processing...</h2><p>Verifying the UMN virtual card debit and crediting your AI balance.</p></main><script>
+const token={{token|tojson}};let payment={};try{payment=JSON.parse(sessionStorage.getItem('umn-ai-checkout-'+token)||'{}')}catch(e){}sessionStorage.removeItem('umn-ai-checkout-'+token);
+const returnBase='https://api.umn.internal/account/ai/billing-and-usage';
+async function finish(state,reason){const url=returnBase+'?payment='+encodeURIComponent(state)+(reason?'&reason='+encodeURIComponent(reason):'');if(window.opener){try{window.opener.location.assign(url)}catch(e){}window.close();setTimeout(()=>location.replace(url),400)}else location.replace(url)}
+async function run(){await new Promise(resolve=>setTimeout(resolve,5000));if(!payment.number||!payment.billing_address){await finish('error','Datele de plată sau adresa de facturare lipsesc.');return}for(let attempt=0;attempt<4;attempt++){let r,d;try{r=await fetch('/api/account/buy/ai-credits/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':{{csrf|tojson}}},body:JSON.stringify(payment)});d=await r.json()}catch(e){if(attempt<3){await new Promise(x=>setTimeout(x,1500));continue}await finish('error','Confirmarea plății nu a putut fi obținută. Verifică Billing and Usage înainte să reîncerci.');return}if(r.ok){await finish('success');return}if(d.error==='payment_recorded_credit_delivery_pending'&&attempt<3){await new Promise(x=>setTimeout(x,1500));continue}await finish(r.status===402||r.status===400||r.status===409?'declined':'error',d.error||'Plata nu a putut fi confirmată.');return}}run();
+</script></body></html>"""
+
+@bp.get("/account/buy/ai-credits/<token>")
+def ai_credit_checkout_page(token):
+ u=who()
+ if not u:return redirect("/login")
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):abort(404)
+ if request.args.get("process")=="1":
+  return render_template_string(AI_CREDIT_PROCESSING,csrf=session.get("csrf",""),token=token)
+ order,status=admin_finance_call("GET",u,action="/ai-credits/order/"+token)
+ if status>=400:return err(str(order.get("error") or "Comanda AI nu este disponibilă."),status)
+ return render_template_string(AI_CREDIT_CHECKOUT,csrf=session.get("csrf",""),token=token,order=order["order"])
+
+@bp.post("/api/account/buy/ai-credits/<token>")
+def ai_credit_checkout_pay(token):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Invalid checkout token.",404)
+ d=request.get_json(silent=True) or {}
+ now_auth=int(time.time())
+ if int(session.get("owner_finance_reauth_until") or 0)<now_auth:
+  if int(session.get("owner_finance_password_allowed_until") or 0)<now_auth:return err("reauth_required",401)
+  reauth=current_app.config.get("UMN_FINANCE_REAUTH")
+  if not callable(reauth) or not reauth(d):return err("Parola Owner nu este corectă.",401)
+  session.pop("owner_finance_password_allowed_until",None);session["owner_finance_reauth_until"]=now_auth+300
+ order_data,order_status=admin_finance_call("GET",u,action="/ai-credits/order/"+token)
+ if order_status>=400:return err(str(order_data.get("error") or "Comanda AI nu este disponibilă."),order_status)
+ order=order_data["order"];order_id=str(order["order_id"]);invoice=str(order["invoice"])
+ billing=d.get("billing_address") if isinstance(d.get("billing_address"),dict) else {}
+ billing={key:str(billing.get(key) or "").strip()[:160] for key in ("name","street","city","region","postal_code","country")}
+ if any(not billing[key] for key in billing):return err("Completează toate câmpurile adresei de facturare.")
+ pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ try:m=int(d.get("month"));y=int(d.get("year"));y=y+2000 if y<100 else y
+ except (TypeError,ValueError):m=0;y=0
+ def notify_decline(reason):
+  try:admin_finance_call("POST",u,{"owner":u,"order_id":order_id,"reason":reason},"/ai-credits/declined")
+  except Exception:current_app.logger.exception("UMN AI credit decline notification failed for %s",order_id)
+ if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:
+  notify_decline("Datele cardului sunt incorecte.");return err("Datele cardului sunt incorecte.",402)
+ c=db()
+ try:
+  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone()
+  if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
+   notify_decline("Card invalid, expirat sau blocat.");return err("Card invalid, expirat sau blocat.",402)
+ finally:c.close()
+ debit_reference="UMN-AI-CREDITS-"+order_id
+ central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
+ if status==402:
+  notify_decline("Sold insuficient pe cardul virtual UMN.");return err("Sold insuficient pe cardul virtual UMN.",402)
+ if status>=400:return err("UMN Finance nu a putut confirma debitarea. Plata nu a fost finalizată.",503)
+ purchase,pstatus=admin_finance_call("POST",u,{"owner":u,"order_id":order_id,"invoice":invoice,
+  "credits_minor":int(order["credits_minor"]),"charge_minor":int(order["charge_minor"]),
+  "debit_reference":debit_reference,"card_id":card["card_id"],"billing_address":billing},"/ai-credits/purchase")
+ if pstatus>=400:return err("payment_recorded_credit_delivery_pending",503)
+ return jsonify(ok=True,status="PAID",order_id=order_id,invoice=invoice,
+  credits_minor=int(order["credits_minor"]),purchased_balance_minor=int(purchase.get("purchased_balance_minor",0)),
+  billing_return_url="https://api.umn.internal/account/ai/billing-and-usage?payment=success")
+
 BANK=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Banking</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font:15px system-ui}main{max-width:1000px;margin:30px auto;padding:18px}.panel,.metric{background:#151f32;border:1px solid #293852;border-radius:16px;padding:20px;margin:12px 0}.grid,.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}input,textarea,select{width:100%;padding:11px;margin:6px 0 14px;border:1px solid #43536e;border-radius:9px;background:#0b1220;color:white}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:11px 15px;margin:5px;cursor:pointer}.secondary{background:#293852}.big{font-size:24px;font-weight:700}.hidden{display:none!important}.card{padding:22px;border-radius:18px;color:white;min-height:155px;background:linear-gradient(135deg,#14243a,#334d70);margin:12px 0;box-shadow:0 20px 50px #0008;transform:perspective(900px) rotateY(-7deg) rotateX(3deg);transition:.3s}.card:hover{transform:perspective(900px) rotateY(0) rotateX(0)}.cardtop{display:flex;justify-content:space-between;font-size:12px;letter-spacing:.12em}.cardnum{margin-top:32px;font:18px ui-monospace,monospace;letter-spacing:.12em}.cardbottom{display:flex;justify-content:space-between;margin-top:12px;font-size:11px}.item{padding:12px;border-bottom:1px solid #293852}#notice{white-space:pre-wrap;color:#a7f3d0}.stepbar{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}.stepdot{padding:7px 10px;border-radius:20px;background:#293852;color:#aab8cf;font-size:12px}.stepdot.active{background:#245d9c;color:white}.wizardstep{min-height:180px}.extras label{display:block;padding:8px}.summary{background:#0b1427;padding:14px;border-radius:12px;line-height:1.8}
