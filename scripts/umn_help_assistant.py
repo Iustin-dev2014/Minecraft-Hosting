@@ -726,11 +726,14 @@ def register_help_assistant(app, context_provider):
         if not session.get("username"): return jsonify(ok=False,error="Login required"),401
         if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token","")),str(session.get("csrf",""))): return jsonify(ok=False,error="CSRF validation failed"),403
         payload=request.get_json(silent=True) or {}; action=payload.get("action")
-        allowed={"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}
-        if not isinstance(action,dict) or action.get("name") not in allowed or not isinstance(action.get("args",{}),dict):
+        if not isinstance(action,dict) or not isinstance(action.get("args",{}),dict):
             return jsonify(ok=False,error="Acțiunea propusă nu este validă."),400
+        capability=_capability(str(action.get("name") or ""),write=True)
+        if not capability or capability.get("confirmation") is not True:
+            return jsonify(ok=False,error="Acțiunea nu este autorizată de registrul Admin."),403
         role=(context_provider() or {}).get("account",{}).get("role")
-        if not _role_allows_action(role,action["name"]): return jsonify(ok=False,error="Rolul contului nu permite această operațiune."),403
+        if role not in capability.get("roles",[]) or not _role_allows_action(role,action["name"]):
+            return jsonify(ok=False,error="Rolul contului nu permite această operațiune."),403
         if action["name"]=="mod_install" and action["args"].get("query"):
             kind=str(action["args"].get("type") or "mods"); query=str(action["args"].get("query") or "")[:120]
             if kind not in {"mods","plugins"} or len(query)<2:
@@ -755,6 +758,31 @@ def register_help_assistant(app, context_provider):
                 return jsonify(ok=False,error=str(exc)[:400]),502
         if action["name"]=="mod_install" and not __import__("re").fullmatch(r"[A-Za-z0-9]{6,64}",str(action["args"].get("version_id",""))):
             return jsonify(ok=False,error="Identificatorul versiunii Modrinth este invalid."),400
+        if action["name"]=="addon_delete":
+            kind=str(action["args"].get("kind") or "mods")
+            filename=str(action["args"].get("filename") or "")
+            query=str(action["args"].get("query") or "").strip()[:120]
+            if kind not in {"mods","plugins"}:
+                return jsonify(ok=False,error="Categoria trebuie să fie mods sau plugins."),400
+            if not filename and query:
+                try:
+                    installed=_local_get("/api/addons",{"type":kind}).get("files") or []
+                    matches=[item for item in installed if isinstance(item,dict) and
+                             (str(item.get("name") or "").casefold()==query.casefold() or
+                              query.casefold() in str(item.get("name") or "").casefold())]
+                    if len(matches)!=1:
+                        return jsonify(ok=False,error=("Nu am găsit un singur fișier potrivit. Fișiere găsite: "+
+                            ", ".join(str(item.get("name")) for item in matches[:10]) or "niciunul")+". Alege numele exact."),409
+                    filename=str(matches[0].get("name") or "")
+                    action["args"]["filename"]=filename
+                except Exception as exc:
+                    return jsonify(ok=False,error=str(exc)[:400]),502
+            if not re.fullmatch(r"[A-Za-z0-9._+-]{1,180}\\.jar",filename) or Path(filename).name!=filename:
+                return jsonify(ok=False,error="Numele fișierului JAR este invalid sau lipsește."),400
+        if action["name"]=="account_user_delete":
+            username=str(action["args"].get("username") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{3,24}",username) or username==str(session.get("username") or ""):
+                return jsonify(ok=False,error="Utilizatorul nu poate fi șters sau numele este invalid."),400
         token=secrets.token_urlsafe(32)
         session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
         return jsonify(ok=True,approval_token=token,action=action)
