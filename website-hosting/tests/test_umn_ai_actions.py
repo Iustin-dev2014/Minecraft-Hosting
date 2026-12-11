@@ -5,6 +5,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSISTANT = (ROOT / "scripts" / "umn_help_assistant.py").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+DISPATCH_WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-dispatch.yml").read_text(encoding="utf-8")
 
 
 class UMNAIActionsTests(unittest.TestCase):
@@ -32,6 +33,27 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn("oneTimeSecretCard", ASSISTANT)
         self.assertIn("Ea nu este adăugată în istoricul conversației.", ASSISTANT)
         self.assertNotIn("history.push({role:'assistant',content:d.one_time_secret", ASSISTANT)
+
+    def test_prompt_history_is_compacted_for_fast_cold_requests(self):
+        self.assertIn("def _compact_ai_messages(messages, max_user_chars=1600, max_assistant_chars=450)", ASSISTANT)
+        self.assertIn("for item in messages[-2:]", ASSISTANT)
+        self.assertIn("max_knowledge_chars=400", ASSISTANT)
+        self.assertIn("clean=_compact_ai_messages(clean)", ASSISTANT)
+
+    def test_server_commands_are_owner_admin_only_and_require_explicit_approval(self):
+        self.assertIn('"server_command"', ASSISTANT)
+        role_block = ASSISTANT.split("def _role_allows_action", 1)[1].split("def register_help_assistant", 1)[0]
+        self.assertIn('"server_command"', role_block)
+        self.assertIn('if action["name"]=="server_command":', ASSISTANT)
+        self.assertIn("maximum 512 caractere", ASSISTANT)
+        self.assertIn("approval_token", ASSISTANT)
+
+    def test_hosting_restart_cancels_the_previous_long_lived_run_before_replacement(self):
+        self.assertIn("group: minecraft-hosting-dispatch-${{ github.run_id }}", DISPATCH_WORKFLOW)
+        self.assertIn("cancel_previous:", DISPATCH_WORKFLOW)
+        self.assertIn("actions: write", DISPATCH_WORKFLOW)
+        self.assertIn("actions/runs/${run_id}/cancel", DISPATCH_WORKFLOW)
+        self.assertIn("needs: cancel_previous", DISPATCH_WORKFLOW)
 
     def test_owner_user_deletion_cannot_remove_owner_or_current_session(self):
         block = WORKFLOW.split("@app.delete('/api/users/<username>')", 1)[1].split(
