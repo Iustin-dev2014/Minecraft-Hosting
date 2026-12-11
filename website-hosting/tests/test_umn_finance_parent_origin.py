@@ -33,5 +33,16 @@ class UMNFinancePopupOriginTests(unittest.TestCase):
         self.assertIn("[.]dashboard[.]umn[.]internal", WORKFLOW)
 
 
+    def test_finance_reauth_defines_canonical_owner_identity_before_password_challenge(self):
+        block = WORKFLOW.split("@app.post('/api/finance/reauth/start')", 1)[1].split(
+            "@app.post('/api/finance/reauth/complete')", 1
+        )[0]
+        self.assertIn("finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()", block)
+        self.assertLess(block.index("finance_owner_identity ="), block.index("admin_owner_2fa_call('POST', 'finance-password'"))
+        self.assertIn("/account/password/login/", WORKFLOW)
+        self.assertNotIn("/account/finance/password/", WORKFLOW)
+
+
+
 if __name__ == "__main__":
     unittest.main()
