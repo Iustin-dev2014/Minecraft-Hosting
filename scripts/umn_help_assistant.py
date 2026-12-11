@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -307,8 +307,8 @@ promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 
 def _role_allows_action(role, action_name):
     permissions = {
-        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"},
-        "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","player_action","file_save"},
+        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","file_save","send_email"},
+        "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","addon_delete","player_action","file_save"},
         "Moderator": {"player_action"},
     }
     return action_name in permissions.get(str(role or ""), set())
@@ -335,6 +335,34 @@ def register_help_assistant(app, context_provider):
         if not response.ok or data.get("ok") is not True:
             raise RuntimeError(str(data.get("error") or "DASHBIRD Admin API HTTP " + str(response.status_code)))
         return data
+
+    capability_cache = {"expires": 0.0, "manifest": None}
+
+    def _capability_manifest():
+        now = time.time()
+        cached = capability_cache.get("manifest")
+        if isinstance(cached, dict) and now < float(capability_cache.get("expires") or 0):
+            return cached
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not instance_id:
+            raise RuntimeError("Identitatea instanței UMN lipsește pentru registrul de capabilități.")
+        data = _admin_api_request("GET", "/api/v1/ai/capabilities/" + instance_id, timeout=(2, 10))
+        manifest = data.get("capabilities")
+        if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+            raise RuntimeError("Registrul de capabilități UMN are o versiune invalidă.")
+        if not isinstance(manifest.get("read_actions"), list) or not isinstance(manifest.get("write_actions"), list):
+            raise RuntimeError("Registrul de capabilități UMN este incomplet.")
+        capability_cache.update({"expires": now + 60.0, "manifest": manifest})
+        return manifest
+
+    def _capability(name, write=None):
+        manifest = _capability_manifest()
+        groups = []
+        if write is not True:
+            groups.extend(manifest.get("read_actions", []))
+        if write is not False:
+            groups.extend(manifest.get("write_actions", []))
+        return next((item for item in groups if isinstance(item, dict) and item.get("name") == name), None)
 
     def _local_get(path, query=None):
         serializer=app.session_interface.get_signing_serializer(app)
