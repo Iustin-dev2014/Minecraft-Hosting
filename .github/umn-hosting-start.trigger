@@ -1,1 +1,1 @@
-Restart UMN Hosting after final finance reauthentication hardening.
+Restart UMN Hosting for Dashboard finance Auth-origin support.
