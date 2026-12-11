@@ -33,6 +33,14 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn("Ea nu este adăugată în istoricul conversației.", ASSISTANT)
         self.assertNotIn("history.push({role:'assistant',content:d.one_time_secret", ASSISTANT)
 
+    def test_server_commands_are_owner_admin_only_and_require_explicit_approval(self):
+        self.assertIn('"server_command"', ASSISTANT)
+        role_block = ASSISTANT.split("def _role_allows_action", 1)[1].split("def register_help_assistant", 1)[0]
+        self.assertIn('"server_command"', role_block)
+        self.assertIn('if action["name"]=="server_command":', ASSISTANT)
+        self.assertIn("maximum 512 caractere", ASSISTANT)
+        self.assertIn("approval_token", ASSISTANT)
+
     def test_owner_user_deletion_cannot_remove_owner_or_current_session(self):
         block = WORKFLOW.split("@app.delete('/api/users/<username>')", 1)[1].split(
             "@app.post('/api/shutdown')", 1
