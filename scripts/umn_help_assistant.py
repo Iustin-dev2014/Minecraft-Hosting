@@ -833,22 +833,29 @@ def register_help_assistant(app, context_provider):
             except Exception as exc:
                 session.pop("umn_help_pending_action",None)
                 return jsonify(ok=False,error=str(exc)[:500]),502
-        routes={
-            "server_start":("/api/start",{}),
-            "server_stop":("/api/stop",{}),
-            "server_restart":("/api/restart",{}),
-            "server_install":("/api/install",args),
-            "backup_create":("/api/backups/create",{}),
-            "backup_restore":("/api/backups/restore",args),
-            "mod_install":("/api/addons/install",args),
-            "account_user_create":("/api/users",{"username":str(args.get("username","")),"password":secrets.token_urlsafe(24),"role":str(args.get("role","Moderator"))}),
-            "player_action":("/api/player",args),
-            "file_save":("/api/files/save",args),
-        }
-        if name not in routes:
+        capability=_capability(name,write=True)
+        if not capability or capability.get("confirmation") is not True:
             session.pop("umn_help_pending_action",None)
-            return jsonify(ok=False,error="Acțiunea nu este permisă."),403
-        path,data=routes[name]
+            return jsonify(ok=False,error="Acțiunea nu mai este autorizată de registrul Admin."),403
+        role=str((context_provider() or {}).get("account",{}).get("role") or "")
+        if role not in capability.get("roles",[]) or not _role_allows_action(role,name):
+            session.pop("umn_help_pending_action",None)
+            return jsonify(ok=False,error="Rolul contului nu permite această operațiune."),403
+        method=str(capability.get("method") or "").upper()
+        path=str(capability.get("path") or "")
+        if method not in {"POST","DELETE"} or not path.startswith("/api/") or ".." in path:
+            session.pop("umn_help_pending_action",None)
+            return jsonify(ok=False,error="Ruta operațiunii nu este permisă."),403
+        for key in re.findall(r"\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}",path):
+            value=str(args.get(key) or "")
+            if not value or len(value)>180 or value in {".",".."} or "/" in value or "\\\\" in value:
+                session.pop("umn_help_pending_action",None)
+                return jsonify(ok=False,error="Parametru de rută invalid: "+key),400
+            path=path.replace("{"+key+"}",quote(value,safe=""))
+        data=dict(args)
+        if name=="account_user_create":
+            data={"username":str(args.get("username","")),"password":secrets.token_urlsafe(24),
+                  "role":str(args.get("role","Moderator"))}
         if name=="file_save":
             relative=Path(str(data.get("path","")))
             content=str(data.get("content",""))
@@ -872,7 +879,7 @@ def register_help_assistant(app, context_provider):
         csrf=session.get("csrf","")
         with app.test_client() as client:
             client.set_cookie(app.config.get("SESSION_COOKIE_NAME","session"),cookie)
-            response=client.post(path,json=data,headers={"X-CSRF-Token":csrf})
+            response=client.open(path,method=method,json=data,headers={"X-CSRF-Token":csrf})
             try:result=response.get_json()
             except Exception:result=None
             status=response.status_code
@@ -886,5 +893,9 @@ def register_help_assistant(app, context_provider):
             message="Backup creat: "+str((result or {}).get("name") or "gata")
         elif name=="mod_install":
             message="Instalarea a fost pornită. Verifică progresul în fila Mods/Plugins."
+        elif name=="addon_delete":
+            message="Fișierul JAR "+str((result or {}).get("deleted") or args.get("filename") or "")+" a fost șters. Repornește serverul pentru a descărca add-on-ul din memorie."
+        elif name=="account_user_delete":
+            message="Utilizatorul "+str((result or {}).get("deleted") or args.get("username") or "")+" a fost șters."
         return jsonify(ok=True,message=message)
     app.register_blueprint(bp)
