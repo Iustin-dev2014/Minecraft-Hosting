@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
     def test_secure_checkout_keeps_auth_errors_visible(self):
         source = (ROOT / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
-        checkout = source.split('\\nCHECKOUT=r"""', 1)[1].split('PROCESSING_CONTINUE=r"""', 1)[0]
+        checkout = source.split('\nCHECKOUT=r"""', 1)[1].split('PROCESSING_CONTINUE=r"""', 1)[0]
         self.assertIn("new AbortController()", checkout)
         self.assertIn("controller.abort(),15000", checkout)
         self.assertIn("function popupNotice(popup,heading,detail)", checkout)
