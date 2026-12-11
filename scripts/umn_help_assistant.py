@@ -83,6 +83,10 @@ h1{font-size:clamp(26px,5vw,38px);margin:8px 0}.sub{color:var(--muted);line-heig
 .composer{display:flex;gap:10px;align-items:stretch}.composer textarea{flex:1;min-width:0;min-height:64px;resize:vertical;background:#081526;color:var(--text);border:1px solid #34516e;border-radius:12px;padding:12px;font:inherit}
 button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cursor:pointer;background:#247ac0;color:white}button:disabled{opacity:.5;cursor:wait}.secondary{background:#263b55}.allow{background:#13875e}.deny{background:#7c3346}
 .action{border:1px solid #9a7a36;background:#2c281b;border-radius:14px;padding:14px;margin:8px 0}.action p{color:#f3d89b}
+.msg.assistant.live{position:relative;min-height:44px}
+.msg.assistant.live::after{content:'▍';display:inline-block;margin-left:3px;color:var(--cyan);animation:umn-caret 1s steps(2,end) infinite}
+@keyframes umn-caret{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.msg.assistant.live::after{animation:none}}
 .usagebar{height:8px;background:#263a55;border-radius:20px;overflow:hidden;margin-top:6px}.usagebar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d5bd,#6c8cff)}.status{min-height:22px;color:var(--muted);margin-top:8px}.pill{border:1px solid #3c5976;border-radius:999px;padding:5px 10px;color:#b8d5ef;font-size:12px}
 a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px}.composer{flex-direction:column}.msg{max-width:96%}}
 </style></head><body><main>
@@ -179,7 +183,9 @@ document.getElementById('cancelLocalAi').addEventListener('click',()=>{localWarn
 document.getElementById('acceptLocalAi').addEventListener('click',()=>{
  localWarning.hidden=true;localWarning.style.display='none';aiMode.value='local';refreshAiMode();
 });
-function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);chat.scrollTop=chat.scrollHeight;return el}
+function chatIsPinned(){return chat.scrollHeight-chat.scrollTop-chat.clientHeight<140}
+function keepChatPinned(){if(chatIsPinned())chat.scrollTop=chat.scrollHeight}
+function bubble(text,who){const pinned=chatIsPinned();const el=document.createElement('div');el.className='msg '+who;el.textContent=text;chat.appendChild(el);if(pinned)chat.scrollTop=chat.scrollHeight;return el}
 async function openHelp(){try{const r=await fetch('/api/help/dashboard-url');const d=await r.json();if(r.ok&&d.dashboard_url){const target=new URL('/help',d.dashboard_url);location.assign(target.href);return}}catch(e){}location.assign('/help')}
 function actionCard(action,token){const box=document.createElement('div');box.className='action';const title=document.createElement('strong');title.textContent='⚠️ Confirmare necesară';box.appendChild(title);const p=document.createElement('p');const names={server_start:'Pornire server Minecraft',server_stop:'Oprire server Minecraft',server_restart:'Repornire server Minecraft',server_install:'Instalare / schimbare software Minecraft',backup_create:'Creare backup Minecraft',backup_restore:'Restaurare backup Minecraft',mod_install:'Instalare mod sau plugin',account_user_create:'Creare utilizator în cont',player_action:'Acțiune asupra unui jucător',file_save:'Modificare fișier Minecraft',send_email:'Trimitere e-mail din UMN Mail'};p.textContent=names[action.name]||'Operațiune pe server';box.appendChild(p);if(action.name==='server_install'){const detail=document.createElement('div');detail.textContent='Minecraft '+action.args.minecraft+' · '+action.args.software+(action.args.loader?' · '+action.args.loader:'');box.appendChild(detail)}else if(action.name==='mod_install'){const detail=document.createElement('div');detail.textContent=(action.args.project_title||action.args.type)+' · '+(action.args.version_number||('release '+action.args.version_id))+' · Minecraft '+(action.args.minecraft_version||'')+' · '+(action.args.loader||'');box.appendChild(detail)}else if(action.name==='backup_restore'){const detail=document.createElement('div');detail.textContent=action.args.name;box.appendChild(detail)}else if(action.name==='account_user_create'){const detail=document.createElement('div');detail.textContent=action.args.username+' · '+action.args.role;box.appendChild(detail)}else if(action.name==='player_action'){const detail=document.createElement('div');detail.textContent=action.args.action+' · '+action.args.name;box.appendChild(detail)}else if(action.name==='file_save'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent=action.args.path+'\n'+String(action.args.content||'');box.appendChild(detail)}else if(action.name==='send_email'){const detail=document.createElement('pre');detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#081526;padding:10px;border-radius:8px';detail.textContent='Către: '+action.args.to+'\nSubiect: '+action.args.subject+'\n\n'+String(action.args.body||'');box.appendChild(detail)}
 const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';const yes=document.createElement('button');yes.className='allow';yes.textContent='Allow · Execută';const no=document.createElement('button');no.className='deny';no.textContent='Refuză';row.append(yes,no);box.appendChild(row);yes.onclick=async()=>{yes.disabled=no.disabled=true;statusEl.textContent='Execut operațiunea aprobată…';try{const r=await fetch('/api/help/approve',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea a eșuat');bubble('✅ '+(d.message||'Operațiunea aprobată a fost executată.'),'assistant');statusEl.textContent='Gata!';}catch(e){bubble('Nu am putut executa operațiunea: '+e.message,'assistant');statusEl.textContent='';}box.remove()};no.onclick=async()=>{yes.disabled=no.disabled=true;try{await fetch('/api/help/deny',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})})}catch(e){}box.remove();statusEl.textContent='Operațiunea a fost refuzată.'};chat.appendChild(box);chat.scrollTop=chat.scrollHeight}
@@ -204,7 +210,24 @@ async function sendMessage(){
  send.disabled=true;
  statusEl.textContent='Mesaj trimis. Conectez asistentul AI…';
  const live=bubble('Se conectează la asistentul AI…','assistant');
- let raw='',finalData=null;
+ live.classList.add('live');
+ let raw='',finalData=null,renderFrame=0;
+ const flushLiveRender=()=>{
+  if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
+  const partial=partialReply(raw);
+  if(partial)live.textContent=partial;
+  keepChatPinned();
+ };
+ const scheduleLiveRender=()=>{
+  if(renderFrame)return;
+  renderFrame=requestAnimationFrame(()=>{
+   renderFrame=0;
+   const partial=partialReply(raw);
+   if(partial)live.textContent=partial;
+   else if(!live.textContent)live.textContent='Pregătesc răspunsul…';
+   keepChatPinned();
+  });
+ };
  try{
   const includeContext=(contextRefreshPending||turns===0||turns%30===0);
   const r=await fetch('/api/help/chat/stream',{
@@ -231,8 +254,8 @@ async function sendMessage(){
    if(ev==='telemetry'){const a=Number(data.token_issue_seconds||0),b=Number(data.upstream_headers_seconds||0),c=Number(data.time_to_first_upstream_line_seconds||0);statusEl.textContent='Conexiune Admin: token '+a.toFixed(3)+'s · stream headers '+b.toFixed(3)+'s'+(c?' · primul eveniment '+c.toFixed(3)+'s':'')}
    else if(ev==='status'){statusEl.textContent=data.message||'Pregătesc motorul AI…'}
    else if(ev==='progress'){const total=Number(data.total||0),processed=Number(data.processed||0),cached=Number(data.cache||0),pct=total?Math.min(100,processed/total*100):0;statusEl.textContent='Procesare prompt llama.cpp: '+processed+'/'+total+' ('+pct.toFixed(0)+'%) · cache reutilizat '+cached+' tokenuri'}
-   else if(ev==='delta'){raw+=data.text||'';live.textContent=partialReply(raw);chat.scrollTop=chat.scrollHeight}
-   else if(ev==='done'){finalData=data;live.textContent=data.reply||'Am primit răspunsul.'}
+   else if(ev==='delta'){raw+=data.text||'';scheduleLiveRender()}
+   else if(ev==='done'){finalData=data;flushLiveRender();live.textContent=data.reply||partialReply(raw)||'Am primit răspunsul.'}
    else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
   };
   while(true){
@@ -246,7 +269,9 @@ async function sendMessage(){
   if(buffer.trim())processBlock(buffer);
   if(!finalData)throw Error('Fluxul AI s-a încheiat fără un răspuns final.');
   const reply=finalData.reply||'Am primit răspunsul.';
+  flushLiveRender();
   await loadAiUsage();
+  live.classList.remove('live');
   live.textContent=reply;
   history.push({role:'assistant',content:reply});
   turns++;contextRefreshPending=false;
@@ -264,6 +289,8 @@ async function sendMessage(){
   if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+perf+promptRate+genRate;
   else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+perf+promptRate+genRate;}
  }catch(e){
+  flushLiveRender();
+  live.classList.remove('live');
   live.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
   await loadAiUsage();
