@@ -4,8 +4,14 @@ from pathlib import Path
 from datetime import datetime,timezone
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
 import requests
+from requests.adapters import HTTPAdapter
 bp=Blueprint("umn_financial",__name__)
 ROOT=Path(os.environ.get("UMN_BANK_DATA","server-data/umn-bank"))
+_ADMIN_HTTP_ADAPTER=HTTPAdapter(pool_connections=8,pool_maxsize=32,max_retries=0,pool_block=False)
+def _admin_http_request(method,url,*,payload=None,params=None,timeout=(2,90)):
+ headers={"Accept":"application/json","Accept-Encoding":"identity","Connection":"keep-alive","User-Agent":"UMN-Finance/1.0"}
+ prepared=requests.Request(method,url,json=payload,params=params,headers=headers).prepare()
+ return _ADMIN_HTTP_ADAPTER.send(prepared,stream=False,timeout=timeout,verify=True,cert=None,proxies={})
 FEATURES={"visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate"}
 def db():
  ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
@@ -141,7 +147,7 @@ def admin_finance_call(method,owner,payload=None,action=""):
  if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})",ip) or not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}",iid):
   raise RuntimeError("Conexiunea privată către UMN Admin nu este configurată.")
  url=f"http://{ip}:8787/api/v1/finance/{iid}"+str(action or "")
- response=requests.request(method,url,params={"owner":owner} if method=="GET" else None,json=payload,timeout=90)
+ response=_admin_http_request(method,url,params={"owner":owner} if method=="GET" else None,payload=payload,timeout=(2,90))
  try:data=response.json()
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
  return data,response.status_code
