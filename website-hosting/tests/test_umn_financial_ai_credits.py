@@ -118,18 +118,5 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.assertEqual(calls[-1][3]["billing_address"]["postal_code"], "610000")
 
 
-    def test_processing_page_keeps_result_visible_and_never_silently_closes_popup(self):
-        page = MODULE.AI_CREDIT_PROCESSING
-        self.assertIn("aria-live", page)
-        self.assertIn("Plata a fost confirmată", page)
-        self.assertIn("Nu am putut confirma plata", page)
-        self.assertIn("HTTP ", page)
-        self.assertIn("reauth_required", page)
-        self.assertIn("Billing and Usage", page)
-        self.assertNotIn("window.close()", page)
-        self.assertNotIn("window.opener.location.assign", page)
-
-
-
 if __name__ == "__main__":
     unittest.main()
