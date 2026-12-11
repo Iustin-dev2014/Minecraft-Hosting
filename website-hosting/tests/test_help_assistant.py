@@ -37,6 +37,26 @@ class NeedHelpAssistantTests(unittest.TestCase):
                        b'id="usageMinutes"', b'/api/help/ai/usage', b'Solicit'):
             self.assertIn(marker, response.data)
 
+    def test_help_page_exposes_billing_and_usage_button(self):
+        response = self.client.get("/help")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'id="billingButton"', response.data)
+        self.assertIn(b'/api/help/ai/billing/open', response.data)
+
+    def test_ai_billing_handoff_requires_owner_and_returns_admin_page_url(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "url": "https://api.umn.internal/account/ai/billing-and-usage/token?handoff=one-use"}
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
+             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+            response = self.client.post("/api/help/ai/billing/open", json={},
+                                        headers={"X-CSRF-Token": "test-csrf"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("/account/ai/billing-and-usage/token", response.get_json()["url"])
+
     def test_ai_usage_proxy_requires_login(self):
         anonymous = self.app.test_client()
         response = anonymous.get("/api/help/ai/usage")
