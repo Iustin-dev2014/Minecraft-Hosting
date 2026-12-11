@@ -44,6 +44,18 @@ def dashboard_origin():
 def financial_domain_session_router():
  host=request.host.split(":",1)[0].lower()
  if host not in {"shop.umn.internal","checkout.api.umn.internal"}:return None
+ credit_open = re.fullmatch(r"/ai-credits/open/([A-Za-z0-9_-]{32,64})", request.path)
+ if host=="shop.umn.internal" and credit_open:
+  token=credit_open.group(1)
+  try:
+   handoff_data,handoff_status=admin_finance_call("GET","",action="/ai-credits/handoff/"+token)
+   if handoff_status>=400:return err(str(handoff_data.get("error") or "AI credit checkout handoff failed."),handoff_status)
+   owner=str(handoff_data.get("owner") or "").strip()
+   if not owner:return err("AI credit checkout Owner identity is missing.",403)
+   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+   checkout_handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
+   return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+checkout_handoff,code=303)
+  except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
  token=request.args.get("handoff","")
  if token:
   owner=consume_domain_handoff(token,host)
@@ -73,7 +85,9 @@ def finance_owner_session_guard():
  bank_api=(path in {"/api/bank/overview","/api/bank/create","/api/bank/cards"}
            or bool(re.fullmatch(r"/api/bank/cards/[^/]+/(?:reveal|block)",path)))
  checkout_api=(bool(re.fullmatch(r"/checkout/payment/session/[A-Za-z0-9_-]{32,64}",path))
-               or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path)))
+               or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path))
+               or bool(re.fullmatch(r"/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path))
+               or bool(re.fullmatch(r"/api/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path)))
  protected=(path=="/bank" or bank_api or path=="/shop/open"
             or path=="/api/shop/orders" or checkout_api)
  if not protected:return None
