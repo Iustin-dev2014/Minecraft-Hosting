@@ -2585,6 +2585,11 @@ jobs:
         @app.post('/api/2fa/session-refresh')
         def owner_2fa_session_refresh():
             username = str(session.get('username') or '')
+            # The local Hosting login can be named 'owner'; Admin authorizes the
+            # canonical GitHub account registered for this runner instead.
+            # Keep the local session for password verification, but send the
+            # immutable workflow-provided owner identity to Admin's challenge.
+            finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
             users = read_json(USERS, {})
             if not username or users.get(username, {}).get('role') != 'Owner':
                 return jsonify(error='Owner session required'), 401
@@ -2633,8 +2638,10 @@ jobs:
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
                     session.pop('owner_finance_password_allowed_until', None)
+                    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', finance_owner_identity):
+                        raise RuntimeError('Identitatea GitHub Owner înregistrată pentru această instanță nu este disponibilă în Hosting.')
                     page = admin_owner_2fa_call('POST', 'finance-password', {
-                        'username': username, 'parent_origin': parent_origin,
+                        'username': finance_owner_identity, 'parent_origin': parent_origin,
                     })
                     login_url = str(page.get('url') or '')
                     if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/finance/password/[A-Za-z0-9_-]{40,80}', login_url):
