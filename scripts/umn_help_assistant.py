@@ -192,11 +192,11 @@ function inspectCard(action,result){
   const title=document.createElement('strong');title.textContent='🔎 Verificare efectuată · '+String(action.name||'UMN');box.appendChild(title);
   const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#081526;padding:12px;border-radius:9px;margin:10px 0 0;font:12px ui-monospace,monospace';
   let rendered='';try{rendered=JSON.stringify(result,null,2)}catch(e){rendered=String(result||'')}
-  pre.textContent=rendered.length>6500?rendered.slice(0,6500)+'\\n… rezultat trunchiat':rendered;
+  pre.textContent=rendered.length>6500?rendered.slice(0,6500)+'\n… rezultat trunchiat':rendered;
   box.appendChild(pre);chat.appendChild(box);keepChatPinned(pinned);
  }
  function oneTimeSecretCard(label,value){
- const box=document.createElement('div');box.className='action';box.style.borderColor='#1c9270';box.style.background='#102d2b';
+ const pinned=chatIsPinned();const box=document.createElement('div');box.className='action';box.style.borderColor='#1c9270';box.style.background='#102d2b';
  const title=document.createElement('strong');title.textContent='🔐 '+(label||'Secret afișat o singură dată');box.appendChild(title);
  const code=document.createElement('pre');code.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px ui-monospace,monospace;background:#081c1b;padding:12px;border-radius:8px;user-select:all';code.textContent=value;box.appendChild(code);
  const copy=document.createElement('button');copy.className='secondary';copy.textContent='Copiază';copy.onclick=async()=>{try{await navigator.clipboard.writeText(value);copy.textContent='Copiat ✓'}catch(e){copy.textContent='Selectează textul pentru copiere'}};box.appendChild(copy);
