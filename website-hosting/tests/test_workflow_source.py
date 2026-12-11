@@ -39,6 +39,9 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("checkout[.]api[.]umn[.]internal", workflow)
         self.assertIn("(?::(?:443|8443))?", workflow)
         self.assertIn("Finance reauthentication is not available on this host.", workflow)
+        self.assertIn("finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()", workflow)
+        self.assertIn("'username': finance_owner_identity, 'parent_origin': parent_origin", workflow)
+        self.assertIn("Identitatea GitHub Owner înregistrată pentru această instanță nu este disponibilă în Hosting.", workflow)
 
     def test_finance_reauth_origin_pattern_accepts_dashboard_and_checkout_only(self):
         root = Path(__file__).resolve().parents[2]
