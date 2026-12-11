@@ -813,7 +813,7 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False,error="Ștergerea căsuței necesită confirmarea exactă DELETE în popup."),400
         if action["name"]=="mail_alias_create":
             address=str(action["args"].get("address") or "").strip().lower()
-            if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,190}",address):
+            if not re.fullmatch(r"[^@\s]{1,64}@[^@\\s]{1,190}",address):
                 return jsonify(ok=False,error="Adresa aliasului UMN Mail este invalidă."),400
             action["args"]={"address":address}
         if action["name"]=="domain_update":
@@ -902,9 +902,15 @@ def register_help_assistant(app, context_provider):
                 return jsonify(ok=False,error="Parametru de rută invalid: "+key),400
             path=path.replace("{"+key+"}",quote(value,safe=""))
         data=dict(args)
+        one_time_secret=None
         if name=="account_user_create":
-            data={"username":str(args.get("username","")),"password":secrets.token_urlsafe(24),
+            one_time_secret=secrets.token_urlsafe(24)
+            data={"username":str(args.get("username","")),"password":one_time_secret,
                   "role":str(args.get("role","Moderator"))}
+        elif name=="mailbox_create":
+            one_time_secret=secrets.token_urlsafe(28)
+            data={"localpart":str(args.get("localpart","")),"password":one_time_secret,
+                  "newsletter_subscribed":args.get("newsletter_subscribed") is True}
         if name=="file_save":
             relative=Path(str(data.get("path","")))
             content=str(data.get("content",""))
@@ -937,7 +943,23 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False,error=(result or {}).get("error") or (result or {}).get("message") or "Operațiunea a fost refuzată de dashboard."),status
         message=(result or {}).get("message") or "Operațiunea a fost executată."
         if name=="account_user_create":
-            message="Utilizator creat: "+str(data.get("username"))+" · rol "+str(data.get("role"))+". Parola generată o singură dată: "+str(data.get("password"))
+            message="Utilizator creat: "+str(data.get("username"))+" · rol "+str(data.get("role"))+". Parola temporară este afișată o singură dată mai jos."
+        elif name=="mailbox_create":
+            message="Căsuța UMN Mail a fost creată. Parola generată este afișată o singură dată mai jos."
+        elif name=="mailbox_delete":
+            message="Căsuța UMN Mail a fost ștearsă. Verifică autentificarea 2FA și recreează căsuța înainte de reactivarea ei."
+        elif name=="mail_alias_create":
+            message="Aliasul UMN Mail a fost configurat: "+str(data.get("address") or "")
+        elif name=="mail_alias_delete":
+            message="Aliasul UMN Mail a fost șters."
+        elif name=="domain_update":
+            message="Domeniul UMN a fost actualizat: "+str((result or {}).get("domain",{}).get("fqdn") or data.get("label") or "")
+        elif name=="dashboard_url_update":
+            message="URL-ul privat Dashboard a fost actualizat. Reînnoirea certificatului HTTPS rulează în fundal."
+        elif name=="update_download":
+            message="Pachetul UMN "+str(data.get("version") or "")+" a fost descărcat și verificat."
+        elif name=="update_install":
+            message="Instalarea actualizării UMN a fost pornită. Urmărește progresul în fila Update."
         elif name=="backup_create":
             message="Backup creat: "+str((result or {}).get("name") or "gata")
         elif name=="mod_install":
@@ -946,5 +968,9 @@ def register_help_assistant(app, context_provider):
             message="Fișierul JAR "+str((result or {}).get("deleted") or args.get("filename") or "")+" a fost șters. Repornește serverul pentru a descărca add-on-ul din memorie."
         elif name=="account_user_delete":
             message="Utilizatorul "+str((result or {}).get("deleted") or args.get("username") or "")+" a fost șters."
-        return jsonify(ok=True,message=message)
+        response=jsonify(ok=True,message=message,one_time_secret=one_time_secret,
+                         secret_label=("Parolă Owner" if name=="account_user_create" else "Parolă UMN Mail" if name=="mailbox_create" else None))
+        response.headers["Cache-Control"]="no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"]="no-cache"
+        return response
     app.register_blueprint(bp)
