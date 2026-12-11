@@ -2684,6 +2684,35 @@ jobs:
                 app.logger.warning('UMN Finance 2FA reauthentication could not be started: %s', exc)
                 return jsonify(error='UMN Auth nu a putut pregăti confirmarea securizată: ' + str(exc)[:240]), 503
 
+        @app.post('/api/internal/finance/reauth/verify')
+        def verify_finance_reauth_password_internal():
+            # Only Admin's registered Tailscale address may ask Hosting to
+            # verify the Owner password for an Admin-hosted Shop checkout.
+            remote_ip = str(request.remote_addr or '').strip()
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP') or '').strip()
+            if not admin_ip or not secrets.compare_digest(remote_ip, admin_ip):
+                return jsonify(ok=False, reauthenticated=False, error='Admin private peer required.'), 403
+            data = request.get_json(silent=True) or {}
+            owner = str(data.get('owner') or '').strip()
+            password = str(data.get('password') or '')
+            registered_owner = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
+            if (not owner or not registered_owner
+                    or not secrets.compare_digest(owner.casefold(), registered_owner.casefold())):
+                return jsonify(ok=False, reauthenticated=False, error='Registered Owner identity mismatch.'), 403
+            if not password or len(password) > 256:
+                return jsonify(ok=False, reauthenticated=False, error='Owner password is invalid.'), 400
+            users = read_json(USERS, {})
+            owner_users = [
+                (name, user) for name, user in users.items()
+                if isinstance(user, dict) and user.get('role') == 'Owner'
+            ]
+            if len(owner_users) != 1:
+                return jsonify(ok=False, reauthenticated=False, error='Unique Hosting Owner account is unavailable.'), 503
+            _, user = owner_users[0]
+            if not verify_password(password, user.get('password', '')):
+                return jsonify(ok=False, reauthenticated=False, error='Parola Owner este incorectă.'), 401
+            return jsonify(ok=True, reauthenticated=True)
+
         @app.post('/api/finance/reauth/complete')
         @logged_in
         def finance_reauth_complete():
