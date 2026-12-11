@@ -50,6 +50,7 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn("approval_token", ASSISTANT)
 
     def test_tailscale_state_bridge_uses_rsa_wrapped_response_key_across_oidc_refresh(self):
+        self.assertIn('RESP_LABEL = b"UMN-STATE-GITHUB-BRIDGE-RESP-v1"', BRIDGE)
         self.assertIn('"response_mode": "rsa-wrapped-v3"', BRIDGE)
         self.assertIn('if "wrapped_key" in envelope:', BRIDGE)
         self.assertIn("private.decrypt(", BRIDGE)
