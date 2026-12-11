@@ -26,6 +26,47 @@ def _ai_http_request(method, url, *, json=None, params=None, headers=None, timeo
                                  verify=True, cert=None, proxies={})
 
 
+def _compact_ai_context(context, messages, max_knowledge_chars=1800):
+    """Keep live instance facts and retrieve only a small, query-relevant docs slice."""
+    if not isinstance(context, dict):
+        return {}
+    compact = dict(context)
+    knowledge = compact.get("knowledge")
+    if not isinstance(knowledge, str) or not knowledge.strip():
+        return compact
+    query = " ".join(
+        str(item.get("content") or "")
+        for item in (messages if isinstance(messages, list) else [])
+        if isinstance(item, dict) and item.get("role") == "user"
+    )[-4000:].lower()
+    terms = set(re.findall(r"[a-z0-9ăâîșț]{3,}", query))
+    chunks = [part.strip() for part in re.split(r"\n\s*\n", knowledge) if part.strip()]
+    ranked = []
+    for index, chunk in enumerate(chunks):
+        words = set(re.findall(r"[a-z0-9ăâîșț]{3,}", chunk.lower()))
+        score = len(terms & words)
+        ranked.append((score, index, chunk))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    selected = []
+    used = 0
+    for score, index, chunk in ranked:
+        if selected and score <= 0:
+            continue
+        remaining = max_knowledge_chars - used
+        if remaining <= 0:
+            break
+        piece = chunk[:remaining].strip()
+        if piece:
+            selected.append((index, piece))
+            used += len(piece) + 2
+        if used >= max_knowledge_chars:
+            break
+    if not selected and chunks:
+        selected = [(0, chunks[0][:max_knowledge_chars])]
+    compact["knowledge"] = "\n\n".join(piece for _, piece in sorted(selected))[:max_knowledge_chars]
+    return compact
+
+
 
 _PENDING_TTL = 180
 _PAGE = r"""<!doctype html>
@@ -404,6 +445,7 @@ def register_help_assistant(app, context_provider):
             if payload.get("include_context") is True:
                 context=context_provider() or {}
                 context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
+                context=_compact_ai_context(context, clean)
             mode = str(payload.get("mode") or "cloud")
             try:
                 provider_slot = int(payload.get("provider_slot") or 0)
@@ -481,6 +523,7 @@ def register_help_assistant(app, context_provider):
         try:
             context=context_provider() or {}
             context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
+            context=_compact_ai_context(context, clean)
             admin_address=ipaddress.ip_address(admin_ip)
             if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
                 return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
