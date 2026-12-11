@@ -33,6 +33,12 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn("Ea nu este adăugată în istoricul conversației.", ASSISTANT)
         self.assertNotIn("history.push({role:'assistant',content:d.one_time_secret", ASSISTANT)
 
+    def test_prompt_history_is_compacted_for_fast_cold_requests(self):
+        self.assertIn("def _compact_ai_messages(messages, max_user_chars=1600, max_assistant_chars=450)", ASSISTANT)
+        self.assertIn("for item in messages[-2:]", ASSISTANT)
+        self.assertIn("max_knowledge_chars=400", ASSISTANT)
+        self.assertIn("clean=_compact_ai_messages(clean)", ASSISTANT)
+
     def test_server_commands_are_owner_admin_only_and_require_explicit_approval(self):
         self.assertIn('"server_command"', ASSISTANT)
         role_block = ASSISTANT.split("def _role_allows_action", 1)[1].split("def register_help_assistant", 1)[0]
