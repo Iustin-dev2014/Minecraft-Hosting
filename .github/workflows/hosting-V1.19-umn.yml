@@ -2621,14 +2621,14 @@ jobs:
                 status = admin_owner_2fa_call('GET')
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
-                    session['owner_finance_password_allowed_until'] = int(time.time()) + 120
+                    session.pop('owner_finance_password_allowed_until', None)
                     parent_origin = 'https://' + str(request.host).split(':', 1)[0].lower()
                     if parent_origin not in {'https://checkout.api.umn.internal', 'https://shop.umn.internal'}:
-                        session.pop('owner_finance_password_allowed_until', None)
                         return jsonify(error='Finance reauthentication is not available on this host.'), 403
                     page = admin_owner_2fa_call('POST', 'finance-password', {
                         'username': username, 'parent_origin': parent_origin,
                     })
+                    session['owner_finance_password_allowed_until'] = int(time.time()) + 120
                     return jsonify(ok=True, requires_password=True, login_url=page.get('url'))
                 session.pop('owner_finance_password_allowed_until', None)
                 session.pop('owner_finance_reauth_until', None)
@@ -2659,13 +2659,24 @@ jobs:
                 return jsonify(error='CSRF validation failed.'), 403
             if int(session.get('owner_finance_password_allowed_until') or 0) < int(time.time()):
                 return jsonify(error='Cererea de reautentificare a expirat. Reia operația din UMN.'), 410
+            now = int(time.time())
+            attempt_window = int(session.get('owner_finance_password_attempt_window') or 0)
+            attempts = int(session.get('owner_finance_password_attempts') or 0)
+            if now - attempt_window >= 600:
+                attempt_window, attempts = now, 0
+            if attempts >= 5:
+                return jsonify(ok=False, reauthenticated=False, error='Prea multe încercări. Reia autentificarea peste câteva minute.'), 429
             data = request.get_json(silent=True) or {}
             password = str(data.get('password') or '')
             user = users.get(username, {})
             if not password or len(password) > 256 or not verify_password(password, user.get('password', '')):
+                session['owner_finance_password_attempt_window'] = attempt_window
+                session['owner_finance_password_attempts'] = attempts + 1
                 return jsonify(ok=False, reauthenticated=False, error='Parola Owner este incorectă.'), 401
             session.pop('owner_finance_password_allowed_until', None)
-            session['owner_finance_reauth_until'] = int(time.time()) + 300
+            session.pop('owner_finance_password_attempt_window', None)
+            session.pop('owner_finance_password_attempts', None)
+            session['owner_finance_reauth_until'] = now + 300
             return jsonify(ok=True, reauthenticated=True, expires_in=300)
 
         @app.post('/api/login')
