@@ -481,8 +481,6 @@ def register_help_assistant(app, context_provider):
         try:
             context=context_provider() or {}
             context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
-            ca=Path("runtime/umn-root-ca.crt")
-            verify=str(ca) if ca.is_file() else True
             admin_address=ipaddress.ip_address(admin_ip)
             if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
                 return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
@@ -491,10 +489,10 @@ def register_help_assistant(app, context_provider):
             except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
             token_data=_admin_api_request("POST","/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot},timeout=(5,15))
-            response=requests.post("http://api.umn.internal:8787/api/v1/ai/chat/"+instance_id,
+            response=_ai_http_request("POST","http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
                 json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot},
                 headers={"Accept":"application/json","Authorization":"Bearer "+str(token_data.get("token") or "")},
-                timeout=(8,185))
+                timeout=(2,185),stream=False)
             try:data=response.json()
             except Exception:raise RuntimeError("Admin AI gateway returned an invalid response (HTTP "+str(response.status_code)+").")
             if not response.ok or data.get("ok") is not True:
