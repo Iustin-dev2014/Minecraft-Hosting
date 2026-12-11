@@ -61,6 +61,10 @@ class UMNCheckoutRouteTests(unittest.TestCase):
         self.assertIn("popupNotice", page)
         self.assertIn("auth.api.umn.internal:8443", page)
         self.assertIn("15 secunde", page)
+        self.assertIn("/account/finance/password/", page)
+        self.assertIn("/api/finance/reauth/complete", page)
+        self.assertIn("umn-finance-password-submit", page)
+        self.assertNotIn("prompt(", page)
 
     def test_processing_page_renders_after_checkout_auth_handoff(self):
         response = self.client.get(
