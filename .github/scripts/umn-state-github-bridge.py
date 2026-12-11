@@ -208,15 +208,15 @@ def run(args):
         nonlocal response_key
         message = {"request_id": request_id, "instance_id": args.instance_id,
                    "action": args.action, "oidc_token": current_oidc,
-                   "response_public_key": public_pem, "response_mode": "symmetric-v2",
+                   "response_public_key": public_pem, "response_mode": "rsa-wrapped-v3",
                    "payload": payload}
         encrypted, current_response_key = encrypt_request(
             admin_public_pem, actual_key_id, request_id, args.instance_id, args.action, message)
         verb = "refresh" if refresh else "publish"
         put_file(request_path, encrypted,
                  f"UMN: {verb} encrypted Tailscale {args.action} request {request_id}")
-        # Keep the first AES key for legacy responses. Refreshing OIDC must
-        # never leave response_key undefined or replace the original key.
+        # Retain the first AES key only for legacy symmetric responses.
+        # New rsa-wrapped-v3 responses use a fresh AES key wrapped to public_pem.
         if response_key is None:
             response_key = current_response_key
 
@@ -266,8 +266,8 @@ def run(args):
             if get_file(response_path):
                 continue
             fresh_oidc = refresh_oidc_token()
-            # Keep the first response key: Admin wraps the response key to the
-            # per-request RSA public key, while legacy responses use this AES key.
+            # Admin wraps the response AES key to this stable per-request RSA key;
+            # response_key remains a fallback only for legacy symmetric responses.
             publish_request(fresh_oidc, refresh=True)
             next_oidc_refresh = time.monotonic() + 90
             print("[UMN] Refreshed short-lived GitHub OIDC authorization while awaiting Admin.", flush=True)
