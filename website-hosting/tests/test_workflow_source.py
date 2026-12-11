@@ -39,6 +39,39 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("(?::(?:443|8443))?", workflow)
         self.assertIn("Finance reauthentication is not available on this host.", workflow)
 
+    def test_finance_reauth_origin_pattern_accepts_dashboard_and_checkout_only(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        pattern_line = next((line for line in workflow.splitlines() if "r'https://(?:checkout[.]" in line), None)
+        self.assertIsNotNone(pattern_line, "Finance reauthentication origin allowlist is missing.")
+        pattern = pattern_line.split("r'", 1)[1].rsplit("'", 1)[0]
+        for origin in (
+            "https://checkout.api.umn.internal",
+            "https://checkout.api.umn.internal:8443",
+            "https://shop.umn.internal:8443",
+            "https://dashboard.umn.internal:8443",
+            "https://node.dashboard.umn.internal:8443",
+        ):
+            self.assertIsNotNone(re.fullmatch(pattern, origin), origin)
+        for origin in (
+            "https://evil.umn.internal",
+            "http://dashboard.umn.internal",
+            "https://node.dashboard.umn.internal:9443",
+        ):
+            self.assertIsNone(re.fullmatch(pattern, origin), origin)
+
+    def test_ai_credit_password_auth_popup_is_not_closed_before_navigation(self):
+        root = Path(__file__).resolve().parents[2]
+        finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
+        start = finance.index('AI_CREDIT_CHECKOUT=r"""')
+        end = finance.index('AI_CREDIT_PROCESSING=r"""', start)
+        checkout = finance[start:end]
+        password_branch = checkout.index("if(d.requires_password)")
+        close_popup = checkout.index("if(!popup.closed)popup.close()", password_branch)
+        navigate_auth = checkout.index("popup.location.href=u.href", password_branch)
+        self.assertLess(navigate_auth, close_popup)
+        self.assertNotIn("prompt(", checkout)
+
     def test_generated_flask_application_python_compiles(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
