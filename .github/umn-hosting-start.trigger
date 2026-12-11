@@ -1,1 +1,1 @@
-Restart UMN Hosting for Dashboard finance Auth-origin support.
+Restart UMN Hosting after final finance Auth origin and AI credits popup fix.
