@@ -707,6 +707,8 @@ def register_help_assistant(app, context_provider):
             for key in allowed_query:
                 if key in args and args[key] is not None:
                     query[key] = str(args[key])[:500]
+            if name == "catalog_list" and str(args.get("kind") or "") not in {"minecraft", "software"}:
+                return jsonify(ok=False, error="Tipul de catalog solicitat nu este permis."), 400
             if name == "files_list":
                 relative = Path(str(query.get("path") or ""))
                 blocked = {"runtime", "database", "backups", ".git", ".ssh", "secrets", "credentials"}
@@ -721,8 +723,12 @@ def register_help_assistant(app, context_provider):
                 log = str(result.get("log") or "")[-5000:]
                 log = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
                              r"\1\2[redacted]", log)
-                result = {"log": log, "diagnostics": result.get("diagnostics"),
-                          "crash_detected": bool(result.get("crash_detected"))}
+                result = {"log": log, "crash_detected": bool(result.get("crash_detected"))}
+            elif name == "files_list" and isinstance(result, dict) and result.get("type") == "directory":
+                blocked_names = {"runtime", "database", "backups", ".git", ".ssh", "secrets", "credentials"}
+                result["entries"] = [item for item in result.get("entries", [])
+                                     if isinstance(item, dict) and str(item.get("name") or "").lower() not in blocked_names
+                                     and not str(item.get("name") or "").startswith(".")]
             elif name == "files_list" and isinstance(result, dict) and result.get("type") == "file":
                 content = str(result.get("content") or "")[:5000]
                 content = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
@@ -792,12 +798,40 @@ def register_help_assistant(app, context_provider):
                     action["args"]["filename"]=filename
                 except Exception as exc:
                     return jsonify(ok=False,error=str(exc)[:400]),502
-            if not re.fullmatch(r"[A-Za-z0-9._+-]{1,180}\\.jar",filename) or Path(filename).name!=filename:
+            if not re.fullmatch(r"[A-Za-z0-9._+-]{1,180}\.jar",filename) or Path(filename).name!=filename:
                 return jsonify(ok=False,error="Numele fișierului JAR este invalid sau lipsește."),400
         if action["name"]=="account_user_delete":
             username=str(action["args"].get("username") or "")
             if not re.fullmatch(r"[A-Za-z0-9_-]{3,24}",username) or username==str(session.get("username") or ""):
                 return jsonify(ok=False,error="Utilizatorul nu poate fi șters sau numele este invalid."),400
+        if action["name"]=="mailbox_create":
+            localpart=str(action["args"].get("localpart") or "").strip().lower()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}",localpart):
+                return jsonify(ok=False,error="Numele căsuței UMN Mail este invalid."),400
+            action["args"]={"localpart":localpart,"newsletter_subscribed":action["args"].get("newsletter_subscribed") is True}
+        if action["name"]=="mailbox_delete" and str(action["args"].get("confirmation") or "")!="DELETE":
+            return jsonify(ok=False,error="Ștergerea căsuței necesită confirmarea exactă DELETE în popup."),400
+        if action["name"]=="mail_alias_create":
+            address=str(action["args"].get("address") or "").strip().lower()
+            if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,190}",address):
+                return jsonify(ok=False,error="Adresa aliasului UMN Mail este invalidă."),400
+            action["args"]={"address":address}
+        if action["name"]=="domain_update":
+            label=str(action["args"].get("label") or "").strip().lower()
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",label):
+                return jsonify(ok=False,error="Eticheta domeniului UMN este invalidă."),400
+            action["args"]={"label":label}
+        if action["name"]=="dashboard_url_update":
+            generic=action["args"].get("use_generic") is True
+            label=str(action["args"].get("label") or "").strip().lower()
+            if not generic and not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",label):
+                return jsonify(ok=False,error="Eticheta Dashboard este invalidă."),400
+            action["args"]={"label":label,"use_generic":generic}
+        if action["name"]=="update_download":
+            version=str(action["args"].get("version") or "").strip()
+            if not re.fullmatch(r"(?:(?:alpha|beta)_)?v[0-9]+[.][0-9]+(?:[.][0-9]+)?",version):
+                return jsonify(ok=False,error="Versiunea actualizării UMN este invalidă."),400
+            action["args"]={"version":version}
         token=secrets.token_urlsafe(32)
         session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
         return jsonify(ok=True,approval_token=token,action=action)
