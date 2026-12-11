@@ -73,7 +73,7 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         checkout = finance[start:end]
         self.assertIn("popupNotice(popup,'Nu s-a putut pregăti UMN Auth'", checkout)
         self.assertIn("credentials:'same-origin'", checkout)
-        self.assertIn("identity Owner înregistrată", checkout)
+        self.assertIn("identitatea Owner înregistrată", checkout)
         self.assertIn("popup.location.href=u.href", checkout)
         self.assertIn("HTTP '+r.status", checkout)
         self.assertNotIn("if(!popup.closed)popup.close()", checkout)
