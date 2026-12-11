@@ -1,1 +1,1 @@
-Restart UMN Hosting to load the checkout and bank Auth reauthentication changes.
+Restart UMN Hosting after final finance reauthentication hardening.
