@@ -6,6 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSISTANT = (ROOT / "scripts" / "umn_help_assistant.py").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
 DISPATCH_WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-dispatch.yml").read_text(encoding="utf-8")
+BRIDGE = (ROOT / ".github" / "scripts" / "umn-state-github-bridge.py").read_text(encoding="utf-8")
 
 
 class UMNAIActionsTests(unittest.TestCase):
@@ -47,6 +48,12 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn('if action["name"]=="server_command":', ASSISTANT)
         self.assertIn("maximum 512 caractere", ASSISTANT)
         self.assertIn("approval_token", ASSISTANT)
+
+    def test_tailscale_state_bridge_uses_rsa_wrapped_response_key_across_oidc_refresh(self):
+        self.assertIn('"response_mode": "rsa-wrapped-v3"', BRIDGE)
+        self.assertIn('if "wrapped_key" in envelope:', BRIDGE)
+        self.assertIn("private.decrypt(", BRIDGE)
+        self.assertIn("Admin wraps the response AES key to this stable per-request RSA key", BRIDGE)
 
     def test_hosting_restart_cancels_the_previous_long_lived_run_before_replacement(self):
         self.assertIn("group: minecraft-hosting-dispatch-${{ github.run_id }}", DISPATCH_WORKFLOW)
