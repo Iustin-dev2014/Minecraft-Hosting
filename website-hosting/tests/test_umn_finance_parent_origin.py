@@ -11,10 +11,21 @@ class UMNFinancePopupOriginTests(unittest.TestCase):
         block = WORKFLOW.split("@app.post('/api/finance/reauth/start')", 1)[1].split(
             "@app.post('/api/finance/reauth/complete')", 1
         )[0]
-        self.assertIn("parent_origin = str(request.host_url or '').rstrip('/').lower()", block)
+        self.assertIn("parent_origin = str(request.headers.get('Origin') or '').strip().rstrip('/').lower()", block)
+        self.assertNotIn("request.host_url", block)
+        self.assertIn("request.headers.get('Origin')", block)
         self.assertIn("if not allowed_parent_origin:", block)
         self.assertIn("'parent_origin': parent_origin", block)
         self.assertLess(block.index("if not allowed_parent_origin:"), block.index("admin_owner_2fa_call('POST', 'login'"))
+
+    def test_finance_reauth_uses_browser_origin_not_wsgi_internal_scheme(self):
+        block = WORKFLOW.split("@app.post('/api/finance/reauth/start')", 1)[1].split(
+            "@app.post('/api/finance/reauth/complete')", 1
+        )[0]
+        self.assertIn("request.headers.get('Origin')", block)
+        self.assertIn("parent_origin = str(request.headers.get('Origin')", block)
+        self.assertIn("if not allowed_parent_origin:", block)
+        self.assertNotIn("request.host_url", block)
 
     def test_checkout_and_bank_popup_origins_are_in_the_allowlist(self):
         self.assertIn("checkout[.]api[.]umn[.]internal", WORKFLOW)
