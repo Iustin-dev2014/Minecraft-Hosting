@@ -2622,8 +2622,16 @@ jobs:
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
                     session.pop('owner_finance_password_allowed_until', None)
-                    parent_origin = 'https://' + str(request.host).split(':', 1)[0].lower()
-                    if parent_origin not in {'https://checkout.api.umn.internal', 'https://shop.umn.internal'}:
+                    # Keep the exact browser origin (including :8443 when present)
+                    # so Auth postMessage targets the real opener origin. Banking is
+                    # hosted on the private Dashboard hostname, while Shop and the
+                    # separate payment checkout use their own Finance hostnames.
+                    parent_origin = str(request.host_url or '').rstrip('/').lower()
+                    allowed_parent_origin = bool(re.fullmatch(
+                        r'https://(?:checkout[.]api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
+                        parent_origin,
+                    ))
+                    if not allowed_parent_origin:
                         return jsonify(error='Finance reauthentication is not available on this host.'), 403
                     page = admin_owner_2fa_call('POST', 'finance-password', {
                         'username': username, 'parent_origin': parent_origin,
