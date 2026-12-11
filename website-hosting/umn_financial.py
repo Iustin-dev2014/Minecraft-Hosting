@@ -58,7 +58,7 @@ def financial_domain_session_router():
    if handoff_status>=400:return err(str(handoff_data.get("error") or "AI credit checkout handoff failed."),handoff_status)
    owner=str(handoff_data.get("owner") or "").strip()
    if not owner:return err("AI credit checkout Owner identity is missing.",403)
-   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
    checkout_handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
    return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+checkout_handoff,code=303)
   except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
@@ -69,7 +69,7 @@ def financial_domain_session_router():
   # This one-time handoff is issued only from an authenticated Owner route.
   # Preserve that already-verified Owner session; finance operations still
   # require their separate, short-lived finance reauthentication.
-  session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
+  session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
   return redirect(request.path,code=303)
  if host=="shop.umn.internal" and request.path=="/":return redirect("/shop",code=302)
  if not session.get("username"):
