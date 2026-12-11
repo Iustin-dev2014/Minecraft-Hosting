@@ -29,6 +29,16 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("normalized not in finance_service_names and not is_single_label_site", workflow)
         self.assertIn("Admin returned an invalid published website or approved Finance hostname.", workflow)
 
+    def test_finance_password_reauth_allows_exact_private_dashboard_origin(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        admin = (root / "server" / "umn_api.py").read_text(encoding="utf-8") if (root / "server" / "umn_api.py").exists() else ""
+        self.assertIn("request.host_url", workflow)
+        self.assertIn("dashboard[.]umn[.]internal", workflow)
+        self.assertIn("checkout[.]api[.]umn[.]internal", workflow)
+        self.assertIn("(?::(?:443|8443))?", workflow)
+        self.assertIn("Finance reauthentication is not available on this host.", workflow)
+
     def test_generated_flask_application_python_compiles(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
