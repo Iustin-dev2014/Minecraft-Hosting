@@ -26,7 +26,7 @@ def _ai_http_request(method, url, *, json=None, params=None, headers=None, timeo
                                  verify=True, cert=None, proxies={})
 
 
-def _compact_ai_context(context, messages, max_knowledge_chars=700):
+def _compact_ai_context(context, messages, max_knowledge_chars=400):
     """Keep live instance facts and retrieve only a small, query-relevant docs slice."""
     if not isinstance(context, dict):
         return {}
@@ -66,6 +66,22 @@ def _compact_ai_context(context, messages, max_knowledge_chars=700):
     if not selected and chunks:
         selected = [(0, chunks[0][:max_knowledge_chars])]
     compact["knowledge"] = "\n\n".join(piece for _, piece in sorted(selected))[:max_knowledge_chars]
+    return compact
+
+
+def _compact_ai_messages(messages, max_user_chars=1600, max_assistant_chars=450):
+    """Keep the current request and only the immediately relevant prior assistant turn."""
+    if not isinstance(messages, list):
+        return []
+    compact = []
+    for item in messages[-2:]:
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+            continue
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        limit = max_user_chars if item["role"] == "user" else max_assistant_chars
+        compact.append({"role": item["role"], "content": content[-limit:]})
     return compact
 
 
@@ -520,8 +536,8 @@ def register_help_assistant(app, context_provider):
         for item in messages:
             if not isinstance(item,dict) or item.get("role") not in {"user","assistant"} or not isinstance(item.get("content"),str) or not item["content"].strip() or len(item["content"])>8000:
                 return jsonify(ok=False,error="Mesaj invalid."),400
-            clean.append({"role":item["role"],"content":item["content"][-1800:]})
-        clean=clean[-6:]
+            clean.append({"role":item["role"],"content":item["content"]})
+        clean=_compact_ai_messages(clean)
         instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip(); admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
         if not instance_id or not admin_ip: return jsonify(ok=False,error="Identitatea privată a instanței UMN nu este disponibilă."),503
         try:
@@ -601,8 +617,8 @@ def register_help_assistant(app, context_provider):
             value=item.get("content")
             if not isinstance(value,str) or not value.strip() or len(value)>8000:
                 return jsonify(ok=False,error="Mesaj invalid sau prea lung."),400
-            clean.append({"role":item["role"],"content":value[-1800:]})
-        clean=clean[-6:]
+            clean.append({"role":item["role"],"content":value})
+        clean=_compact_ai_messages(clean)
         instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
         admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
         if not instance_id or not admin_ip:
