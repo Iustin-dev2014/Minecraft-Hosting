@@ -817,12 +817,14 @@ def register_help_assistant(app, context_provider):
             if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}",localpart):
                 return jsonify(ok=False,error="Numele căsuței UMN Mail este invalid."),400
             action["args"]={"localpart":localpart,"newsletter_subscribed":action["args"].get("newsletter_subscribed") is True}
-        if action["name"]=="mailbox_delete" and str(action["args"].get("confirmation") or "")!="DELETE":
-            return jsonify(ok=False,error="Ștergerea căsuței necesită confirmarea exactă DELETE în popup."),400
+        if action["name"]=="mailbox_delete" and not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,63}@mail[.]umn[.]internal",str(action["args"].get("confirmation") or "").strip().lower()):
+            return jsonify(ok=False,error="Ștergerea căsuței necesită adresa UMN Mail exactă în popup."),400
         if action["name"]=="mail_alias_create":
             address=str(action["args"].get("address") or "").strip().lower()
-            if not re.fullmatch(r"[^@\s]{1,64}@[^@\\s]{1,190}",address):
-                return jsonify(ok=False,error="Adresa aliasului UMN Mail este invalidă."),400
+            if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail[.]umn[.]internal",address)
+                    or ".." in address.split("@",1)[0] or ".-" in address or "-." in address
+                    or address.split("@",1)[0] in {"admin","postmaster","abuse","root","security","hostmaster","mailer-daemon"}):
+                return jsonify(ok=False,error="Aliasul trebuie să fie o adresă disponibilă @mail.umn.internal."),400
             action["args"]={"address":address}
         if action["name"]=="domain_update":
             label=str(action["args"].get("label") or "").strip().lower()
