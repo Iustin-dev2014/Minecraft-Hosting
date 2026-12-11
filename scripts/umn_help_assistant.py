@@ -617,16 +617,36 @@ def register_help_assistant(app, context_provider):
                     return jsonify(ok=True,reply="Am găsit „"+str(selected_project.get("title") or query)+"”, dar nu există o versiune compatibilă cu Minecraft "+str(details.get("minecraft_version") or "?")+" și loaderul "+str(details.get("loader") or "?")+". Nu am instalat nimic.",action=None)
                 release=compatible[0]
                 action={"name":"mod_install","args":{"type":kind,"version_id":str(release.get("id") or ""),"project_title":str(selected_project.get("title") or query)[:120],"version_number":str(release.get("version_number") or release.get("name") or "")[:80],"minecraft_version":str(details.get("minecraft_version") or "")[:40],"loader":str(details.get("loader") or "")[:40]}}
-            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
-                account_context=(context_provider() or {}).get("account",{})
-                if not _role_allows_action(account_context.get("role"),action.get("name")):
-                    result["reply"] += "\nRolul contului tău nu permite această operațiune; nu am pregătit nicio modificare."
-                    action=None
-            if isinstance(action,dict) and action.get("name") in {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}:
-                token=secrets.token_urlsafe(32)
-                session["umn_help_pending_action"]={"token":token,"action":action,"created":int(time.time()),"user":session.get("username")}
-                result["action"]=action
-                result["approval_token"]=token
+            if isinstance(action, dict):
+                action_name = str(action.get("name") or "")
+                action_args = action.get("args", {})
+                if not isinstance(action_args, dict):
+                    action = None
+                else:
+                    capability = _capability(action_name)
+                    account_context = (context_provider() or {}).get("account", {})
+                    role = str(account_context.get("role") or "")
+                    if not capability:
+                        result["reply"] += "\\nAceastă operațiune nu există în registrul de capabilități UMN."
+                        action = None
+                    elif role not in capability.get("roles", []):
+                        result["reply"] += "\\nRolul contului tău nu permite această operațiune."
+                        action = None
+                    elif capability.get("confirmation") is True:
+                        if not _role_allows_action(role, action_name):
+                            result["reply"] += "\\nOperațiunea nu este autorizată pentru rolul contului."
+                            action = None
+                        else:
+                            token = secrets.token_urlsafe(32)
+                            session["umn_help_pending_action"] = {
+                                "token": token, "action": action, "created": int(time.time()),
+                                "user": session.get("username"),
+                            }
+                            result["action"] = action
+                            result["approval_token"] = token
+                    elif capability.get("method") == "GET":
+                        result["action"] = action
+                        result["action_mode"] = "inspect"
             return jsonify(result)
         except requests.Timeout:
             return jsonify(ok=False,error="Admin AI gateway nu a răspuns la timp. Încearcă din nou."),504
