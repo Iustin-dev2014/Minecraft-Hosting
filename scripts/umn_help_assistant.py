@@ -813,7 +813,7 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False,error="Ștergerea căsuței necesită confirmarea exactă DELETE în popup."),400
         if action["name"]=="mail_alias_create":
             address=str(action["args"].get("address") or "").strip().lower()
-            if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s]{1,190}",address):
+            if not re.fullmatch(r"[^@\s]{1,64}@[^@\\s]{1,190}",address):
                 return jsonify(ok=False,error="Adresa aliasului UMN Mail este invalidă."),400
             action["args"]={"address":address}
         if action["name"]=="domain_update":
