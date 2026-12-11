@@ -59,15 +59,16 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         cvv = "123"
         expiry_month = 12
         expiry_year = MODULE.datetime.now(MODULE.timezone.utc).year + 2
-        conn = MODULE.db()
-        conn.execute(
-            "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (card_id, owner, "VISA", MODULE.mac(pan), pan[-4:], expiry_month, expiry_year,
-             MODULE.mac(card_id + ":" + cvv), "UMN Owner", "blue", "ACTIVE", int(time.time()), None),
-        )
-        conn.commit()
-        conn.close()
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (card_id, owner, "VISA", MODULE.mac(pan), pan[-4:], expiry_month, expiry_year,
+                 MODULE.mac(card_id + ":" + cvv), "UMN Owner", "blue", "ACTIVE", int(time.time()), None),
+            )
+            conn.commit()
+            conn.close()
         order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
                  "owner_login": owner, "credits_minor": 100, "charge_minor": 500,
                  "currency": "USD", "charge_currency": "RON", "expires": int(time.time()) + 600}
