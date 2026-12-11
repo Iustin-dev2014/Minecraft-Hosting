@@ -2506,7 +2506,17 @@ jobs:
 
         def owner_finance_session_valid(username):
             users = read_json(USERS, {})
-            return users.get(username, {}).get('role') == 'Owner' and owner_session_mfa_valid(username)
+            user = users.get(username, {})
+            if user.get('role') == 'Owner':
+                return owner_session_mfa_valid(username)
+            # Cross-host Shop/Checkout sessions are created only after the
+            # one-time Admin finance handoff has authenticated the instance Owner.
+            # Bind the trusted assertion to this exact username and a short expiry.
+            handoff_owner = str(session.get('umn_finance_owner_handoff_verified') or '')
+            handoff_expires = int(session.get('umn_finance_owner_handoff_expires') or 0)
+            return bool(handoff_owner and secrets.compare_digest(handoff_owner, str(username))
+                        and str(session.get('username') or '') == str(username)
+                        and handoff_expires >= int(time.time()))
 
         app.config['UMN_FINANCE_OWNER_SESSION_VALID'] = owner_finance_session_valid
 
