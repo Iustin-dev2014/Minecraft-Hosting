@@ -26,11 +26,13 @@ def _ai_http_request(method, url, *, json=None, params=None, headers=None, timeo
                                  verify=True, cert=None, proxies={})
 
 
-def _compact_ai_context(context, messages, max_knowledge_chars=1800):
+def _compact_ai_context(context, messages, max_knowledge_chars=700):
     """Keep live instance facts and retrieve only a small, query-relevant docs slice."""
     if not isinstance(context, dict):
         return {}
     compact = dict(context)
+    # The full action registry is served separately by Admin; do not duplicate it in the prompt.
+    compact.pop("available_approved_actions", None)
     knowledge = compact.get("knowledge")
     if not isinstance(knowledge, str) or not knowledge.strip():
         return compact
@@ -518,7 +520,8 @@ def register_help_assistant(app, context_provider):
         for item in messages:
             if not isinstance(item,dict) or item.get("role") not in {"user","assistant"} or not isinstance(item.get("content"),str) or not item["content"].strip() or len(item["content"])>8000:
                 return jsonify(ok=False,error="Mesaj invalid."),400
-            clean.append({"role":item["role"],"content":item["content"]})
+            clean.append({"role":item["role"],"content":item["content"][-1800:]})
+        clean=clean[-6:]
         instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip(); admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
         if not instance_id or not admin_ip: return jsonify(ok=False,error="Identitatea privată a instanței UMN nu este disponibilă."),503
         try:
@@ -598,7 +601,8 @@ def register_help_assistant(app, context_provider):
             value=item.get("content")
             if not isinstance(value,str) or not value.strip() or len(value)>8000:
                 return jsonify(ok=False,error="Mesaj invalid sau prea lung."),400
-            clean.append({"role":item["role"],"content":value})
+            clean.append({"role":item["role"],"content":value[-1800:]})
+        clean=clean[-6:]
         instance_id=str(os.environ.get("UMN_INSTANCE_ID","")).strip()
         admin_ip=str(os.environ.get("UMN_ADMIN_TAILSCALE_IP","")).strip()
         if not instance_id or not admin_ip:
