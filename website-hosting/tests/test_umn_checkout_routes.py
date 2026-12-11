@@ -66,6 +66,18 @@ class UMNCheckoutRouteTests(unittest.TestCase):
         self.assertIn("umn-finance-password-submit", page)
         self.assertNotIn("prompt(", page)
 
+    def test_bank_card_reveal_page_uses_auth_handoff_without_password_prompt(self):
+        with self.client.session_transaction(base_url="https://node.dashboard.umn.internal:8443") as state:
+            state["username"] = self.owner
+            state["csrf"] = "dashboard-bank-csrf"
+        response = self.client.get("/bank", base_url="https://node.dashboard.umn.internal:8443")
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        page = response.get_data(as_text=True)
+        self.assertIn("Afișează date", page)
+        self.assertIn("startFinanceReauth", page)
+        self.assertIn("umn-finance-password-submit", page)
+        self.assertNotIn("prompt(", page)
+
     def test_processing_page_renders_after_checkout_auth_handoff(self):
         response = self.client.get(
             "/checkout/payment/session/" + self.token + "?process=1",
