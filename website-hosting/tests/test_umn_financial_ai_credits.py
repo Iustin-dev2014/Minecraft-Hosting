@@ -68,6 +68,13 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
                  MODULE.mac(card_id + ":" + cvv), "UMN Owner", "blue", "ACTIVE", int(time.time()), None),
             )
             conn.commit()
+            row = conn.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?", (owner, MODULE.mac(pan))).fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row["status"], "ACTIVE")
+            self.assertEqual(row["exp_month"], expiry_month)
+            self.assertEqual(row["exp_year"], expiry_year)
+            self.assertEqual(row["cvv_digest"], MODULE.mac(card_id + ":" + cvv))
+            self.assertTrue(MODULE.luhn(pan))
             conn.close()
         order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
                  "owner_login": owner, "credits_minor": 100, "charge_minor": 500,
@@ -81,6 +88,8 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
                 return {"ok": True, "debited": True, "reference": "UMN-AI-CREDITS-" + order["order_id"]}, 200
             if action == "/ai-credits/purchase":
                 return {"ok": True, "status": "PAID", "purchased_balance_minor": 100}, 200
+            if action == "/ai-credits/declined":
+                return {"ok": True, "status": "DECLINED"}, 200
             raise AssertionError(action)
         with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
             state["username"] = owner
