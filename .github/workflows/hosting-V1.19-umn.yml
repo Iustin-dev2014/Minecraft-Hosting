@@ -3571,6 +3571,24 @@ jobs:
             write_json(USERS, users_data)
             return jsonify(ok=True)
 
+        @app.delete('/api/users/<username>')
+        @roles('Owner')
+        def delete_user(username):
+            if not re.fullmatch('[A-Za-z0-9_-]{3,24}', username):
+                return (jsonify(error='Invalid username'), 400)
+            current = str(session.get('username') or '')
+            if username == current:
+                return (jsonify(error='Nu poți șterge utilizatorul conectat. Folosește un alt Owner pentru această operațiune.'), 409)
+            users_data = read_json(USERS, {})
+            target = users_data.get(username)
+            if not isinstance(target, dict):
+                return (jsonify(error='User not found'), 404)
+            if target.get('role') == 'Owner':
+                return (jsonify(error='Owner account deletion is blocked from the Hosting assistant.'), 403)
+            users_data.pop(username, None)
+            write_json(USERS, users_data)
+            return jsonify(ok=True, deleted=username, message='Utilizatorul ' + username + ' a fost șters.')
+
         @app.post('/api/shutdown')
         @roles('Owner')
         def shutdown():
