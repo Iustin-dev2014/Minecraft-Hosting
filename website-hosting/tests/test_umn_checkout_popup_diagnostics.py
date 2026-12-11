@@ -19,7 +19,7 @@ class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
 
     def test_processing_page_reports_missing_session_data_without_silent_payment(self):
         source = (ROOT / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
-        processing = source.split('PROCESSING_CONTINUE=r"""', 1)[1].split('AI_CREDIT_CHECKOUT=r"""', 1)[0]
+        processing = source.split('PROCESSING_CONTINUE=r\"\"\"', 1)[1].split('\"\"\"', 1)[0]
         self.assertIn("sessionStorage.getItem('umn-checkout-'+token)", processing)
         self.assertIn("Datele de plată nu au putut fi recuperate.", processing)
         self.assertIn("Do not retry payment", processing)
