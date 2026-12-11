@@ -276,10 +276,15 @@ def block(cid):
  c.commit();c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
 @bp.get("/shop/open")
 def open_shop_domain():
- owner=str(session.get("username") or "").strip()
+ owner=who()
  if not owner:return redirect("/")
- token=issue_domain_handoff(owner,"shop.umn.internal")
- return redirect("https://shop.umn.internal/shop?handoff="+token,code=302)
+ try:
+  result,status=admin_finance_call("POST",owner,{"owner":owner},action="/shop/handoff")
+  if status>=400:return err(str(result.get("error") or "Admin nu a putut pregăti sesiunea Shop."),status)
+  token=str(result.get("token") or "")
+  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Admin nu a returnat un token Shop valid.",502)
+  return redirect("https://shop.umn.internal/shop?handoff="+token,code=302)
+ except Exception as exc:return err("Nu am putut deschide UMN Shop prin Admin: "+str(exc)[:240],502)
 
 @bp.get("/shop")
 def shop_page():
