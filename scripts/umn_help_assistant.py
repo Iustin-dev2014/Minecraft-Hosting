@@ -322,7 +322,7 @@ promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 
 def _role_allows_action(role, action_name):
     permissions = {
-        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","file_save","send_email"},
+        "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","file_save","send_email","domain_update","dashboard_url_update","mailbox_create","mailbox_delete","mail_alias_create","mail_alias_delete","update_download","update_install"},
         "Admin": {"server_start","server_stop","server_restart","server_install","backup_create","mod_install","addon_delete","player_action","file_save"},
         "Moderator": {"player_action"},
     }
@@ -858,7 +858,7 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False,error="Rolul contului nu permite această operațiune."),403
         method=str(capability.get("method") or "").upper()
         path=str(capability.get("path") or "")
-        if method not in {"POST","DELETE"} or not path.startswith("/api/") or ".." in path:
+        if method not in {"POST","PUT","DELETE"} or not path.startswith("/api/") or ".." in path:
             session.pop("umn_help_pending_action",None)
             return jsonify(ok=False,error="Ruta operațiunii nu este permisă."),403
         for key in re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}",path):
