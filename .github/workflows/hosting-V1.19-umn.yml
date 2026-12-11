@@ -2622,7 +2622,14 @@ jobs:
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
                     session['owner_finance_password_allowed_until'] = int(time.time()) + 120
-                    return jsonify(ok=True, requires_password=True)
+                    parent_origin = 'https://' + str(request.host).split(':', 1)[0].lower()
+                    if parent_origin not in {'https://checkout.api.umn.internal', 'https://shop.umn.internal'}:
+                        session.pop('owner_finance_password_allowed_until', None)
+                        return jsonify(error='Finance reauthentication is not available on this host.'), 403
+                    page = admin_owner_2fa_call('POST', 'finance-password', {
+                        'username': username, 'parent_origin': parent_origin,
+                    })
+                    return jsonify(ok=True, requires_password=True, login_url=page.get('url'))
                 session.pop('owner_finance_password_allowed_until', None)
                 session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
@@ -2640,6 +2647,26 @@ jobs:
             except Exception as exc:
                 app.logger.warning('UMN Finance 2FA reauthentication could not be started: %s', exc)
                 return jsonify(error='UMN Auth nu este disponibil momentan. Operația a fost oprită în siguranță.'), 503
+
+        @app.post('/api/finance/reauth/complete')
+        @logged_in
+        def finance_reauth_complete():
+            username = str(session.get('username') or '')
+            users = read_json(USERS, {})
+            if not username or users.get(username, {}).get('role') != 'Owner':
+                return jsonify(error='Owner session required.'), 401
+            if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
+                return jsonify(error='CSRF validation failed.'), 403
+            if int(session.get('owner_finance_password_allowed_until') or 0) < int(time.time()):
+                return jsonify(error='Cererea de reautentificare a expirat. Reia operația din UMN.'), 410
+            data = request.get_json(silent=True) or {}
+            password = str(data.get('password') or '')
+            user = users.get(username, {})
+            if not password or len(password) > 256 or not verify_password(password, user.get('password', '')):
+                return jsonify(ok=False, reauthenticated=False, error='Parola Owner este incorectă.'), 401
+            session.pop('owner_finance_password_allowed_until', None)
+            session['owner_finance_reauth_until'] = int(time.time()) + 300
+            return jsonify(ok=True, reauthenticated=True, expires_in=300)
 
         @app.post('/api/login')
         def login():
