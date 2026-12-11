@@ -41,11 +41,34 @@ permissions:
   id-token: write
 
 concurrency:
-  group: minecraft-hosting-dispatch
-  cancel-in-progress: true
+  # Each restart request must get a runner so it can cancel the previous long-lived session.
+  group: minecraft-hosting-dispatch-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
+  cancel_previous:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel older UMN Hosting sessions before starting the replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for status in in_progress queued pending; do
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/hosting-dispatch.yml/runs?status=${status}&per_page=100" --jq '.workflow_runs[].id' |
+              while read -r run_id; do
+                [ -n "${run_id}" ] || continue
+                [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
+                echo "[UMN Hosting] Cancelling previous run ${run_id} (status=${status})."
+                gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
+              done
+          done
+
   hosting:
+    needs: cancel_previous
     uses: Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@main
     with:
       session_minutes: ${{ github.event.inputs.session_minutes || '300' }}
