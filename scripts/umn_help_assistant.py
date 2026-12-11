@@ -55,7 +55,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
 <section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
-<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><button id="billingButton" type="button" class="secondary">Billing and usage ↗</button><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
 <div class="usage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
 <div><div class="sub">Mesaje</div><strong id="usageMessages">—</strong><div class="usagebar"><i id="usageMessagesBar"></i></div></div>
 <div><div class="sub">Tokenuri estimate</div><strong id="usageTokens">—</strong><div class="usagebar"><i id="usageTokensBar"></i></div></div>
@@ -114,6 +114,15 @@ async function loadAiUsage(){
  try{const r=await fetch('/api/help/ai/usage',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Consumul AI nu este disponibil');renderAiUsage(d.usage)}
  catch(e){document.getElementById('usageNotice').textContent='Nu am putut încărca consumul AI: '+e.message}
 }
+async function openAiBilling(){
+ const popup=window.open('about:blank','umn-ai-billing','popup,width=1180,height=900');
+ if(!popup){document.getElementById('usageNotice').textContent='Permite ferestrele pop-up pentru Billing and Usage.';return}
+ const button=document.getElementById('billingButton');button.disabled=true;
+ try{const r=await fetch('/api/help/ai/billing/open',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Billing and Usage nu este disponibil.');popup.location.replace(d.url)}
+ catch(e){popup.close();document.getElementById('usageNotice').textContent=e.message}
+ finally{button.disabled=false}
+}
+document.getElementById('billingButton').addEventListener('click',openAiBilling);
 function refreshAiMode(){
  const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
  if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: llama.cpp local pe Admin · fără chei cloud.':'llama.cpp local nu răspunde pe Admin. Verifică pornirea motorului local.';}
@@ -315,6 +324,23 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=True, providers=data.get("providers", []),
                            local_available=bool(data.get("local_available")),
                            local_model=str(data.get("local_model") or "llama.cpp"))
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:400]), 502
+
+    @bp.post("/api/help/ai/billing/open")
+    def help_ai_billing_open():
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        if not secrets.compare_digest(str(request.headers.get("X-CSRF-Token", "")),
+                                      str(session.get("csrf", ""))):
+            return jsonify(ok=False, error="CSRF validation failed"), 403
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not instance_id:
+            return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
+        try:
+            data = _admin_api_request("POST", "/api/v1/ai/billing/handoff/" + instance_id,
+                                      payload={}, timeout=(2, 15))
+            return jsonify(ok=True, url=data.get("url"))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
