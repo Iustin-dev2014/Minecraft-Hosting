@@ -2617,6 +2617,7 @@ jobs:
         @logged_in
         def finance_reauth_start():
             username = str(session.get('username') or '')
+            finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
             users = read_json(USERS, {})
             if not username or users.get(username, {}).get('role') != 'Owner':
                 return jsonify(error='Owner session required.'), 401
@@ -2644,7 +2645,7 @@ jobs:
                         'username': finance_owner_identity, 'parent_origin': parent_origin,
                     })
                     login_url = str(page.get('url') or '')
-                    if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/finance/password/[A-Za-z0-9_-]{40,80}', login_url):
+                    if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/password/login/[A-Za-z0-9_-]{40,80}', login_url):
                         raise RuntimeError('Admin Auth did not return a valid one-time finance password page.')
                     session['owner_finance_password_allowed_until'] = int(time.time()) + 120
                     return jsonify(ok=True, requires_password=True, login_url=login_url)
