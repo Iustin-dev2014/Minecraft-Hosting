@@ -18,6 +18,8 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root_patch = patch.object(MODULE, "ROOT", pathlib.Path(self.temp.name))
         self.root_patch.start()
+        self.env_patch = patch.dict(MODULE.os.environ, {"UMN_ACCOUNT_LOGIN": "owner"})
+        self.env_patch.start()
         self.app = Flask(__name__)
         self.app.secret_key = "test-umn-ai-credit-checkout"
         self.app.testing = True
@@ -25,6 +27,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self):
+        self.env_patch.stop()
         self.root_patch.stop()
         self.temp.cleanup()
 
