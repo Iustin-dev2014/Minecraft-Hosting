@@ -2617,31 +2617,38 @@ jobs:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
+            # Bind every Finance Auth popup to the exact opener origin. Without this,
+            # the Admin-created 2FA challenge targets the registered Dashboard origin
+            # instead of Shop/Checkout, so postMessage never reaches the waiting popup.
+            parent_origin = str(request.host_url or '').rstrip('/').lower()
+            allowed_parent_origin = bool(re.fullmatch(
+                r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
+                parent_origin,
+            ))
+            if not allowed_parent_origin:
+                return jsonify(error='Finance reauthentication is not available on this host.'), 403
             try:
                 status = admin_owner_2fa_call('GET')
                 if status.get('enabled') is not True:
                     session.pop('owner_finance_reauth_until', None)
                     session.pop('owner_finance_password_allowed_until', None)
-                    # Keep the exact browser origin (including :8443 when present)
-                    # so Auth postMessage targets the real opener origin. Banking is
-                    # hosted on the private Dashboard hostname, while Shop and the
-                    # separate payment checkout use their own Finance hostnames.
-                    parent_origin = str(request.host_url or '').rstrip('/').lower()
-                    allowed_parent_origin = bool(re.fullmatch(
-                        r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
-                        parent_origin,
-                    ))
-                    if not allowed_parent_origin:
-                        return jsonify(error='Finance reauthentication is not available on this host.'), 403
                     page = admin_owner_2fa_call('POST', 'finance-password', {
                         'username': username, 'parent_origin': parent_origin,
                     })
+                    login_url = str(page.get('url') or '')
+                    if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/finance/password/[A-Za-z0-9_-]{40,80}', login_url):
+                        raise RuntimeError('Admin Auth did not return a valid one-time finance password page.')
                     session['owner_finance_password_allowed_until'] = int(time.time()) + 120
-                    return jsonify(ok=True, requires_password=True, login_url=page.get('url'))
+                    return jsonify(ok=True, requires_password=True, login_url=login_url)
                 session.pop('owner_finance_password_allowed_until', None)
                 session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
-                challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
+                challenge = admin_owner_2fa_call('POST', 'login', {
+                    'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                })
+                login_url = str(challenge.get('url') or '')
+                if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/2fa/login/[A-Za-z0-9_-]{40,60}', login_url):
+                    raise RuntimeError('Admin Auth did not return a valid one-time 2FA login page.')
                 with PENDING_2FA_LOGINS_LOCK:
                     now = time.time()
                     for key in list(PENDING_2FA_LOGINS):
@@ -2651,10 +2658,10 @@ jobs:
                         'username': username, 'expires_at': now + 240,
                         'purpose': 'finance_reauth',
                     }
-                return jsonify(ok=True, requires_2fa=True, login_url=challenge.get('url'), nonce=nonce)
+                return jsonify(ok=True, requires_2fa=True, login_url=login_url, nonce=nonce)
             except Exception as exc:
                 app.logger.warning('UMN Finance 2FA reauthentication could not be started: %s', exc)
-                return jsonify(error='UMN Auth nu este disponibil momentan. Operația a fost oprită în siguranță.'), 503
+                return jsonify(error='UMN Auth nu a putut pregăti confirmarea securizată: ' + str(exc)[:240]), 503
 
         @app.post('/api/finance/reauth/complete')
         @logged_in
@@ -3569,6 +3576,24 @@ jobs:
             users_data[name] = {'password': hash_password(password), 'role': role}
             write_json(USERS, users_data)
             return jsonify(ok=True)
+
+        @app.delete('/api/users/<username>')
+        @roles('Owner')
+        def delete_user(username):
+            if not re.fullmatch('[A-Za-z0-9_-]{3,24}', username):
+                return (jsonify(error='Invalid username'), 400)
+            current = str(session.get('username') or '')
+            if username == current:
+                return (jsonify(error='Nu poți șterge utilizatorul conectat. Folosește un alt Owner pentru această operațiune.'), 409)
+            users_data = read_json(USERS, {})
+            target = users_data.get(username)
+            if not isinstance(target, dict):
+                return (jsonify(error='User not found'), 404)
+            if target.get('role') == 'Owner':
+                return (jsonify(error='Owner account deletion is blocked from the Hosting assistant.'), 403)
+            users_data.pop(username, None)
+            write_json(USERS, users_data)
+            return jsonify(ok=True, deleted=username, message='Utilizatorul ' + username + ' a fost șters.')
 
         @app.post('/api/shutdown')
         @roles('Owner')
