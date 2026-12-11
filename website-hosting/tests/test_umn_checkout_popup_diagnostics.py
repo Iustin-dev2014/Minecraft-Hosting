@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
     def test_secure_checkout_keeps_auth_errors_visible(self):
         source = (ROOT / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
-        checkout = source.split('CHECKOUT=r"""', 1)[1].split('PROCESSING_CONTINUE=r"""', 1)[0]
+        checkout = source.split('\nCHECKOUT=r"""', 1)[1].split('PROCESSING_CONTINUE=r"""', 1)[0]
         self.assertIn("new AbortController()", checkout)
         self.assertIn("controller.abort(),15000", checkout)
         self.assertIn("function popupNotice(popup,heading,detail)", checkout)
@@ -19,7 +19,7 @@ class UMNCheckoutPopupDiagnosticsTests(unittest.TestCase):
 
     def test_processing_page_reports_missing_session_data_without_silent_payment(self):
         source = (ROOT / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
-        processing = source.split('PROCESSING_CONTINUE=r"""', 1)[1].split('AI_CREDIT_CHECKOUT=r"""', 1)[0]
+        processing = source.split('PROCESSING_CONTINUE=r\"\"\"', 1)[1].split('\"\"\"', 1)[0]
         self.assertIn("sessionStorage.getItem('umn-checkout-'+token)", processing)
         self.assertIn("Datele de plată nu au putut fi recuperate.", processing)
         self.assertIn("Do not retry payment", processing)
