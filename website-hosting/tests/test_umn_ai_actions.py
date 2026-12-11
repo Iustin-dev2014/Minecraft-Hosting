@@ -1,0 +1,53 @@
+import pathlib
+import unittest
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ASSISTANT = (ROOT / "scripts" / "umn_help_assistant.py").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+
+
+class UMNAIActionsTests(unittest.TestCase):
+    def test_streaming_is_frame_batched_and_preserves_user_scroll(self):
+        self.assertIn("requestAnimationFrame", ASSISTANT)
+        self.assertIn("scheduleLiveRender", ASSISTANT)
+        self.assertIn("chatIsPinned", ASSISTANT)
+        self.assertIn("prefers-reduced-motion", ASSISTANT)
+
+    def test_admin_registry_is_authoritative_for_read_and_write_actions(self):
+        self.assertIn("/api/v1/ai/capabilities/", ASSISTANT)
+        self.assertIn("def _capability_manifest()", ASSISTANT)
+        self.assertIn("def help_inspect_action()", ASSISTANT)
+        self.assertIn('capability.get("confirmation") is True', ASSISTANT)
+        self.assertIn('capability.get("method") == "GET"', ASSISTANT)
+
+    def test_destructive_actions_require_one_time_approval_token(self):
+        self.assertIn("umn_help_pending_action", ASSISTANT)
+        self.assertIn("approval_token", ASSISTANT)
+        self.assertIn("addon_delete", ASSISTANT)
+        self.assertIn("account_user_delete", ASSISTANT)
+
+    def test_mailbox_secrets_are_generated_after_approval_and_not_saved_in_history(self):
+        self.assertIn("one_time_secret=secrets.token_urlsafe(28)", ASSISTANT)
+        self.assertIn("oneTimeSecretCard", ASSISTANT)
+        self.assertIn("Ea nu este adăugată în istoricul conversației.", ASSISTANT)
+        self.assertNotIn("history.push({role:'assistant',content:d.one_time_secret", ASSISTANT)
+
+    def test_owner_user_deletion_cannot_remove_owner_or_current_session(self):
+        block = WORKFLOW.split("@app.delete('/api/users/<username>')", 1)[1].split(
+            "@app.post('/api/shutdown')", 1
+        )[0]
+        self.assertIn("username == current", block)
+        self.assertIn("target.get('role') == 'Owner'", block)
+        self.assertIn("@roles('Owner')", block)
+
+    def test_finance_2fa_popup_uses_exact_checkout_opener_origin(self):
+        block = WORKFLOW.split("@app.post('/api/finance/reauth/start')", 1)[1].split(
+            "@app.post('/api/finance/reauth/complete')", 1
+        )[0]
+        self.assertIn("'parent_origin': parent_origin", block)
+        self.assertIn("auth[.]api[.]umn[.]internal:8443", block)
+
+
+if __name__ == "__main__":
+    unittest.main()
