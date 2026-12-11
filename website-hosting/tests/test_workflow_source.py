@@ -48,6 +48,7 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         for origin in (
             "https://checkout.api.umn.internal",
             "https://checkout.api.umn.internal:8443",
+            "https://api.umn.internal:8443",
             "https://shop.umn.internal:8443",
             "https://dashboard.umn.internal:8443",
             "https://node.dashboard.umn.internal:8443",
