@@ -2617,10 +2617,11 @@ jobs:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
-            # Bind every Finance Auth popup to the exact opener origin. Without this,
-            # the Admin-created 2FA challenge targets the registered Dashboard origin
-            # instead of Shop/Checkout, so postMessage never reaches the waiting popup.
-            parent_origin = str(request.host_url or '').rstrip('/').lower()
+            # Bind Finance Auth to the browser's actual opener origin. request.host_url
+            # reflects the WSGI-side scheme and may be HTTP behind TLS termination;
+            # the browser's Origin header preserves the public HTTPS origin for POST.
+            # The strict allowlist below rejects missing, HTTP, forged, or unknown origins.
+            parent_origin = str(request.headers.get('Origin') or '').strip().rstrip('/').lower()
             allowed_parent_origin = bool(re.fullmatch(
                 r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
                 parent_origin,
