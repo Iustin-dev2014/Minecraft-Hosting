@@ -408,7 +408,7 @@ def subscription_cancel():
   if row["plan"]=="annual":
    unused=max(0,int(row["period_end"])-now)
    unused_months=min(12,unused//(30*86400))
-   refund=unused_months*5992
+   refund=(int(row["amount_minor"])*unused_months)//12
    if refund:
     ref="UMN-SHOP-SUB-REFUND-"+str(row["subscription_id"])
     result,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":refund,"reason":"Refund UMN Premium anual pentru lunile neutilizate"},"/credit")
@@ -431,7 +431,7 @@ def subscription_pay_in_advance():
   c.execute("BEGIN IMMEDIATE")
   row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status='ACTIVE' ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
   if not row:c.rollback();return err("Nu există un abonament activ.",404)
-  now=int(time.time());amount=int(row["amount_minor"]);ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
+  now=int(time.time());amount=PREMIUM_MONTHLY_MINOR if row["plan"]=="monthly" else 86388;ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
   result,status=admin_finance_call("POST",u,{"owner":u,"card_id":row["card_id"],"reference":ref,"amount_minor":amount},"/cards/"+row["card_id"]+"/debit")
   if status>=400:c.rollback();return err(str(result.get("error") or "Plata în avans a eșuat."),status)
   period=30*86400 if row["plan"]=="monthly" else 365*86400
@@ -477,28 +477,38 @@ def _renew_premium_once():
  c=db();now=int(time.time())
  try:
   c.execute("BEGIN IMMEDIATE")
-  row=c.execute("SELECT * FROM subscriptions WHERE status='ACTIVE' AND next_charge_at<=? ORDER BY next_charge_at LIMIT 1",(now,)).fetchone()
+  row=c.execute("SELECT * FROM subscriptions WHERE status IN ('ACTIVE','PAST_DUE') AND next_charge_at<=? ORDER BY next_charge_at LIMIT 1",(now,)).fetchone()
   if not row:c.rollback();return False
-  c.execute("UPDATE subscriptions SET status='PROCESSING',updated_at=? WHERE subscription_id=? AND status='ACTIVE'",(now,row["subscription_id"]))
+  c.execute("UPDATE subscriptions SET status='PROCESSING',updated_at=? WHERE subscription_id=? AND status IN ('ACTIVE','PAST_DUE')",(now,row["subscription_id"]))
   if c.total_changes<1:c.rollback();return True
   c.commit()
   ref="UMN-SHOP-SUB-RENEW-"+str(row["subscription_id"])+"-"+str(int(row["next_charge_at"]))
+  renewal_amount=PREMIUM_MONTHLY_MINOR if row["plan"]=="monthly" else 86388
+  c_card=c.execute("SELECT status,exp_month,exp_year FROM cards WHERE card_id=? AND owner=?",(row["card_id"],row["owner"])).fetchone()
+  card_valid=bool(c_card and c_card["status"]=="ACTIVE" and (int(c_card["exp_year"]),int(c_card["exp_month"])) >= (datetime.now(timezone.utc).year,datetime.now(timezone.utc).month))
   try:
-   result,status=admin_finance_call("POST",row["owner"],{"owner":row["owner"],"card_id":row["card_id"],"reference":ref,"amount_minor":int(row["amount_minor"])},"/cards/"+row["card_id"]+"/debit")
+   if not card_valid:
+    result,status={"error":"Card UMN expirat sau blocat."},402
+   else:
+    result,status=admin_finance_call("POST",row["owner"],{"owner":row["owner"],"card_id":row["card_id"],"reference":ref,"amount_minor":renewal_amount},"/cards/"+row["card_id"]+"/debit")
   except Exception as exc:result={"error":str(exc)};status=503
   c.execute("BEGIN IMMEDIATE")
   if status>=400:
    c.execute("UPDATE subscriptions SET status='PAST_DUE',next_charge_at=?,updated_at=? WHERE subscription_id=?",(now+86400,now,row["subscription_id"]))
+   try:
+    notice_id="UMN-ORDER-"+secrets.token_hex(10).upper()
+    admin_finance_call("POST",row["owner"],{"owner":row["owner"],"order_id":notice_id,"invoice":row["subscription_id"],"plan":"UMN Premium","months":1,"features":["Premium renewal"],"amount_minor":renewal_amount,"reason":str(result.get("error") or "Reînnoirea UMN Premium a fost refuzată.")},"/notify")
+   except Exception:current_app.logger.exception("UMN Premium renewal failure notice could not be delivered.")
   else:
    period=30*86400 if row["plan"]=="monthly" else 365*86400
    carry_t=max(0,int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"]))
    carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
    carry_p=max(0,int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"]))
    next_at=max(now,int(row["next_charge_at"]))+period
-   c.execute("""UPDATE subscriptions SET status='ACTIVE',period_start=?,period_end=?,next_charge_at=?,
+   c.execute("""UPDATE subscriptions SET status='ACTIVE',amount_minor=?,period_start=?,period_end=?,next_charge_at=?,
     carry_tokens=?,carry_messages=?,carry_processing=?,used_tokens=0,used_messages=0,used_processing=0,
     last_charge_reference=?,updated_at=? WHERE subscription_id=?""",
-    (now,next_at,next_at,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
+    (renewal_amount,now,next_at,next_at,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
   c.commit()
   return True
  except Exception:
