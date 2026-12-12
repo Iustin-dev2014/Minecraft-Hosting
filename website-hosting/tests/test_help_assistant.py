@@ -203,6 +203,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn("name==='heartbeat'", html)
         self.assertIn("include_context:includeContext", html)
         self.assertIn("const fmt=n=>new Intl.NumberFormat('ro-RO')", html)
+        self.assertIn("stageEl.textContent='Răspuns finalizat'", html)
 
     def test_local_mode_hides_cloud_controls_and_requires_explicit_warning_acceptance(self):
         response = self.client.get("/help")
