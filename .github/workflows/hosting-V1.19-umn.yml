@@ -2773,8 +2773,17 @@ jobs:
                 try:
                     status = admin_owner_2fa_call('GET')
                     if status.get('enabled') is True:
+                        parent_origin = str(request.headers.get('Origin') or '').strip().rstrip('/').lower()
+                        allowed_parent_origin = bool(re.fullmatch(
+                            r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
+                            parent_origin,
+                        ))
+                        if not allowed_parent_origin:
+                            return jsonify(error='Autentificarea Owner nu este disponibilă de pe această origine.'), 403
                         nonce = secrets.token_urlsafe(32)
-                        challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
+                        challenge = admin_owner_2fa_call('POST', 'login', {
+                            'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                        })
                         with PENDING_2FA_LOGINS_LOCK:
                             now = time.time()
                             for key in list(PENDING_2FA_LOGINS):
