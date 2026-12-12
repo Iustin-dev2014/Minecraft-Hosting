@@ -41,6 +41,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         page = self.client.get("https://shop.umn.internal/shop")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"UMN Shop", page.data)
+        self.assertIn(b"Autentificare UMN", page.data)
         stale = self.client.get("https://shop.umn.internal/shop?handoff=expired-token&payment=success")
         self.assertEqual(stale.status_code, 303)
         self.assertEqual(stale.headers["Location"], "/shop?payment=success")
