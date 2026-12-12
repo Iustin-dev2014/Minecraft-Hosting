@@ -158,7 +158,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn("premiumPay.addEventListener('submit'", template)
         self.assertIn("parts[2]!=='2fa'", template)
         self.assertIn("parts[2]!=='password'", template)
-        self.assertIn("sessionStorage.setItem('umn-premium-payment-'+token", template)
+        self.assertIn("sessionStorage.setItem(storageKey,JSON.stringify(payment))", template)
         self.assertIn("card_last4:payment.number.slice(-4)", template)
         self.assertIn("UMN Bank le va verifica numai la confirmarea finală", template)
         self.assertIn("sessionStorage.removeItem(storageKey)", MODULE.PREMIUM_ACTIVATION)
