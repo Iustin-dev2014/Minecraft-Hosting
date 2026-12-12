@@ -169,7 +169,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             conn = MODULE.db()
             conn.execute(
                 "UPDATE cards SET pan_digest=?,cvv_digest=? WHERE card_id=?",
-                (MODULE.mac(pan), MODULE.mac("cvv:" + self.card_id), self.card_id),
+                (MODULE.mac(pan), MODULE.mac(self.card_id + ":" + cvv), self.card_id),
             )
             conn.execute(
                 "INSERT INTO subscription_checkouts(token_hash,owner,plan,amount_minor,expires,status,created_at) VALUES(?,?,?,?,?,'OPEN',?)",
