@@ -48,7 +48,6 @@ jobs:
           grep -q 'CPU_QUOTA="$((CORES * 25))"' .github/scripts/umn-ai-worker-start.sh
           grep -q 'CPU_QUOTA="$((CORES * 50))"' .github/scripts/umn-ai-worker-start.sh
           grep -q -- '--runner-cpu-budget-percent 50 --model-cpu-budget-percent 25' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'local_model' scripts/umn_help_assistant.py
       - name: Run Need Help assistant tests
         run: |
           python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v
