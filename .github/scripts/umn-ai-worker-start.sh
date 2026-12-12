@@ -136,6 +136,14 @@ if [[ ! -s "$GEMMA_FILE" ]]; then
     rm -f "$GEMMA_FILE"
   fi
 fi
+if [[ -s "$GEMMA_FILE" ]]; then
+  EXPECTED_GEMMA_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+  ACTUAL_GEMMA_SHA="$(sha256sum "$GEMMA_FILE" | awk '{print $1}')"
+  if [[ "$ACTUAL_GEMMA_SHA" != "$EXPECTED_GEMMA_SHA" ]]; then
+    echo "::warning::Gemma GGUF checksum mismatch; refusing to run the model."
+    rm -f "$GEMMA_FILE"
+  fi
+fi
 rm -f "$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
 
 CORES="$(nproc)"
@@ -262,12 +270,14 @@ export UMN_AI_GPU_BACKEND="$GPU_BACKEND" UMN_AI_GPU_NAME="$GPU_NAME"
 nohup .venv/bin/python scripts/umn_ai_worker.py \
   --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
   --token-file "$QWEN_TOKEN" --model qwen3:4b --port 11435 \
+  --runner-cpu-budget-percent 50 --model-cpu-budget-percent 25 \
   > logs/umn-ai-worker-agent.log 2>&1 </dev/null &
 echo $! > runtime/umn-ai-worker-agent.pid
 if [[ "$GEMMA_STARTED" == "true" ]]; then
   nohup .venv/bin/python scripts/umn_ai_worker.py \
     --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
     --token-file "$GEMMA_TOKEN" --model gemma4:e2b --port 11436 \
+    --runner-cpu-budget-percent 50 --model-cpu-budget-percent 25 \
     > logs/umn-ai-worker-gemma-agent.log 2>&1 </dev/null &
   echo $! > runtime/umn-ai-worker-gemma-agent.pid
 fi
