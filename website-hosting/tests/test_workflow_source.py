@@ -147,6 +147,8 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn('checkout_path="https://shop.umn.internal/checkout/payment/session/"+token', finance)
         self.assertNotIn('checkout.api.umn.internal/checkout/payment/session/', finance)
         self.assertIn("def card_share_authorized(c,card,spender):", finance)
+        self.assertIn("async function unshareCard(id,username)", finance)
+        self.assertIn("enabled:false", finance)
         self.assertIn("CREATE TABLE IF NOT EXISTS card_shares", finance)
         self.assertIn('@bp.post("/api/bank/cards/<cid>/share")', finance)
         self.assertIn('card_owner=str(card["owner"])', finance)
