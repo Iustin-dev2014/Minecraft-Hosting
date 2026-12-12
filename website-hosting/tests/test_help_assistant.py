@@ -116,8 +116,8 @@ class NeedHelpAssistantTests(unittest.TestCase):
                 return {"ok": True, "reply": "Răspuns complet", "action": None, "usage": {"used": {"messages": 1}}}
 
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
-                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \\
-             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}), \\
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
+             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}), \
              patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
             response = self.client.post("/api/help/chat", json={
                 "messages": [{"role": "user", "content": "Salut"}],
