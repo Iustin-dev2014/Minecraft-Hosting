@@ -194,11 +194,14 @@ class NeedHelpAssistantTests(unittest.TestCase):
         html = response.data.decode("utf-8")
         self.assertIn("typing-dots", html)
         self.assertIn("umn-dot-bounce", html)
-        self.assertIn("fetch('/api/help/chat'", html)
-        self.assertNotIn("fetch('/api/help/chat/stream'", html)
+        self.assertIn("fetch('/api/help/chat/stream'", html)
         self.assertIn("finalData=data", html)
-        self.assertIn("live.textContent=raw", html)
+        self.assertIn("answerEl.textContent=reply", html)
+        self.assertIn("liveStats.cache", html)
+        self.assertIn("generation_tokens_per_second_estimate", html)
+        self.assertIn("prompt_processing", html)
         self.assertIn("include_context:includeContext", html)
+        self.assertIn("const fmt=n=>new Intl.NumberFormat('ro-RO')", html)
 
     def test_local_mode_hides_cloud_controls_and_requires_explicit_warning_acceptance(self):
         response = self.client.get("/help")
