@@ -907,7 +907,7 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         sudo apt-get update
-        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils
+        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils build-essential cmake libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
         sudo setcap cap_net_bind_service=+ep "$(readlink -f .venv/bin/python)"
         getcap "$(readlink -f .venv/bin/python)" || true
         .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
@@ -1033,6 +1033,36 @@ jobs:
         echo "MINECRAFT_ADDRESS=$TAILSCALE_IP:25565" >> "$GITHUB_ENV"
         echo "[UMN] Minecraft Java endpoint: $TAILSCALE_IP:25565"
         echo "[UMN] Game traffic is private and routed directly over Tailscale. No public TCP game port is created."
+
+    - name: Restore cached UMN distributed AI model and llama.cpp worker
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          .umn-ai-models
+          .umn-llama.cpp
+        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
+        restore-keys: |
+          umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Start private UMN Distributed AI worker (GPU scan, 50% CPU fallback)
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      shell: bash
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        bash -n .github/scripts/umn-ai-worker-start.sh
+        .venv/bin/python -m py_compile scripts/umn_ai_worker.py
+        .github/scripts/umn-ai-worker-start.sh
+
+    - name: Save UMN distributed AI worker cache
+      if: always() && steps.umn-tailscale-config.outputs.configured == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          .umn-ai-models
+          .umn-llama.cpp
+        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
     - name: Restore directories
       shell: bash
       run: |
@@ -2514,6 +2544,22 @@ jobs:
             user = users.get(username, {})
             return user.get('role') == 'Owner' and verify_password(str(data.get('password') or ''), user.get('password', ''))
 
+        def finance_session_owner_username(username=None):
+            session_username = str(session.get('username') or username or '').strip()
+            users = read_json(USERS, {})
+            if users.get(session_username, {}).get('role') == 'Owner':
+                return session_username
+            handoff_owner = str(session.get('umn_finance_owner_handoff_verified') or '')
+            handoff_expires = int(session.get('umn_finance_owner_handoff_expires') or 0)
+            if (not session_username or not handoff_owner
+                    or not secrets.compare_digest(handoff_owner, session_username)
+                    or session.get('owner_2fa_verified') is not True
+                    or handoff_expires < int(time.time())):
+                return ''
+            owner_accounts = [name for name, user in users.items()
+                              if isinstance(user, dict) and user.get('role') == 'Owner']
+            return owner_accounts[0] if len(owner_accounts) == 1 else ''
+
         app.config['UMN_FINANCE_REAUTH'] = owner_2fa_reauthenticate
 
         def owner_finance_session_valid(username):
@@ -2629,9 +2675,9 @@ jobs:
         @logged_in
         def finance_reauth_start():
             username = str(session.get('username') or '')
+            finance_username = finance_session_owner_username(username)
             finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
-            users = read_json(USERS, {})
-            if not username or users.get(username, {}).get('role') != 'Owner':
+            if not username or not finance_username:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
@@ -2665,7 +2711,7 @@ jobs:
                 session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
                 challenge = admin_owner_2fa_call('POST', 'login', {
-                    'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                    'nonce': nonce, 'username': finance_username, 'parent_origin': parent_origin,
                 })
                 login_url = str(challenge.get('url') or '')
                 if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/2fa/login/[A-Za-z0-9_-]{40,60}', login_url):
@@ -2676,7 +2722,7 @@ jobs:
                         if PENDING_2FA_LOGINS[key].get('expires_at', 0) < now:
                             PENDING_2FA_LOGINS.pop(key, None)
                     PENDING_2FA_LOGINS[nonce] = {
-                        'username': username, 'expires_at': now + 240,
+                        'username': finance_username, 'expires_at': now + 240,
                         'purpose': 'finance_reauth',
                     }
                 return jsonify(ok=True, requires_2fa=True, login_url=login_url, nonce=nonce)
@@ -2684,12 +2730,42 @@ jobs:
                 app.logger.warning('UMN Finance 2FA reauthentication could not be started: %s', exc)
                 return jsonify(error='UMN Auth nu a putut pregăti confirmarea securizată: ' + str(exc)[:240]), 503
 
+        @app.post('/api/internal/finance/reauth/verify')
+        def verify_finance_reauth_password_internal():
+            # Only Admin's registered Tailscale address may ask Hosting to
+            # verify the Owner password for an Admin-hosted Shop checkout.
+            remote_ip = str(request.remote_addr or '').strip()
+            admin_ip = str(os.environ.get('UMN_ADMIN_TAILSCALE_IP') or '').strip()
+            if not admin_ip or not secrets.compare_digest(remote_ip, admin_ip):
+                return jsonify(ok=False, reauthenticated=False, error='Admin private peer required.'), 403
+            data = request.get_json(silent=True) or {}
+            owner = str(data.get('owner') or '').strip()
+            password = str(data.get('password') or '')
+            registered_owner = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
+            if (not owner or not registered_owner
+                    or not secrets.compare_digest(owner.casefold(), registered_owner.casefold())):
+                return jsonify(ok=False, reauthenticated=False, error='Registered Owner identity mismatch.'), 403
+            if not password or len(password) > 256:
+                return jsonify(ok=False, reauthenticated=False, error='Owner password is invalid.'), 400
+            users = read_json(USERS, {})
+            owner_users = [
+                (name, user) for name, user in users.items()
+                if isinstance(user, dict) and user.get('role') == 'Owner'
+            ]
+            if len(owner_users) != 1:
+                return jsonify(ok=False, reauthenticated=False, error='Unique Hosting Owner account is unavailable.'), 503
+            _, user = owner_users[0]
+            if not verify_password(password, user.get('password', '')):
+                return jsonify(ok=False, reauthenticated=False, error='Parola Owner este incorectă.'), 401
+            return jsonify(ok=True, reauthenticated=True)
+
         @app.post('/api/finance/reauth/complete')
         @logged_in
         def finance_reauth_complete():
             username = str(session.get('username') or '')
+            finance_username = finance_session_owner_username(username)
             users = read_json(USERS, {})
-            if not username or users.get(username, {}).get('role') != 'Owner':
+            if not username or not finance_username:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
@@ -2704,7 +2780,7 @@ jobs:
                 return jsonify(ok=False, reauthenticated=False, error='Prea multe încercări. Reia autentificarea peste câteva minute.'), 429
             data = request.get_json(silent=True) or {}
             password = str(data.get('password') or '')
-            user = users.get(username, {})
+            user = users.get(finance_username, {})
             if not password or len(password) > 256 or not verify_password(password, user.get('password', '')):
                 session['owner_finance_password_attempt_window'] = attempt_window
                 session['owner_finance_password_attempts'] = attempts + 1
@@ -2727,8 +2803,17 @@ jobs:
                 try:
                     status = admin_owner_2fa_call('GET')
                     if status.get('enabled') is True:
+                        parent_origin = str(request.headers.get('Origin') or '').strip().rstrip('/').lower()
+                        allowed_parent_origin = bool(re.fullmatch(
+                            r'https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?',
+                            parent_origin,
+                        ))
+                        if not allowed_parent_origin:
+                            return jsonify(error='Autentificarea Owner nu este disponibilă de pe această origine.'), 403
                         nonce = secrets.token_urlsafe(32)
-                        challenge = admin_owner_2fa_call('POST', 'login', {'nonce': nonce, 'username': username})
+                        challenge = admin_owner_2fa_call('POST', 'login', {
+                            'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                        })
                         with PENDING_2FA_LOGINS_LOCK:
                             now = time.time()
                             for key in list(PENDING_2FA_LOGINS):
@@ -2783,7 +2868,7 @@ jobs:
             if user.get('role') != 'Owner':
                 return jsonify(error='Contul nu mai are rolul Owner.'), 403
             if pending.get('purpose') == 'finance_reauth':
-                if session.get('username') != username:
+                if finance_session_owner_username(session.get('username')) != username:
                     return jsonify(error='Sesiunea UMN nu mai corespunde contului care a confirmat 2FA.'), 403
                 session['owner_finance_reauth_until'] = int(time.time()) + 300
                 return jsonify(ok=True, reauthenticated=True, csrf=session.get('csrf', ''))
@@ -5036,10 +5121,18 @@ jobs:
       if: always()
       shell: bash
       run: |
-        sudo systemctl stop umn-ai-worker-ollama.service >/dev/null 2>&1 || true
+        sudo systemctl stop umn-ai-worker.service umn-ai-worker-ollama.service >/dev/null 2>&1 || true
+        if [ -f runtime/umn-ai-worker-agent.pid ]; then
+          WORKER_AGENT_PID="$(cat runtime/umn-ai-worker-agent.pid 2>/dev/null || true)"
+          if [[ "$WORKER_AGENT_PID" =~ ^[0-9]+$ ]] && [ "$WORKER_AGENT_PID" -gt 1 ]; then
+            kill "$WORKER_AGENT_PID" 2>/dev/null || true
+          fi
+          rm -f runtime/umn-ai-worker-agent.pid
+        fi
         if [ -f runtime/umn-ai-worker-ollama.pid ]; then
           kill "$(cat runtime/umn-ai-worker-ollama.pid)" 2>/dev/null || true
         fi
+        rm -f runtime/umn-ai-worker-api-key.txt
     - name: Stop UMN live log relay
       if: always()
       shell: bash
