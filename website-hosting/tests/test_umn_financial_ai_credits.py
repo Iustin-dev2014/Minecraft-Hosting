@@ -46,7 +46,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.assertEqual(stale.status_code, 303)
         self.assertEqual(stale.headers["Location"], "/shop?payment=success")
 
-    def test_ai_credit_checkout_uses_same_origin_without_domain_handoff(self):
+    def test_ai_credit_checkout_moves_to_checkout_api_with_one_time_domain_handoff(self):
         token = "A" * 40
         order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
                  "owner_login": "owner", "credits_minor": 100, "charge_minor": 500,
@@ -61,7 +61,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             first = self.client.get("https://shop.umn.internal/ai-credits/open/" + token)
             self.assertEqual(first.status_code, 303)
             checkout_url = first.headers["Location"]
-            self.assertEqual(checkout_url, "https://shop.umn.internal/account/buy/ai-credits/" + token)
+            self.assertTrue(checkout_url.startswith("https://checkout.api.umn.internal/account/buy/ai-credits/" + token + "?handoff="))
             page = self.client.get(checkout_url)
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Adres", page.data)
@@ -84,9 +84,12 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             with patch.object(MODULE, "admin_finance_call", side_effect=admin_call):
                 response = self.client.get("https://shop.umn.internal/ai-credits/open/" + token)
                 self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
-                self.assertEqual(response.headers["Location"],
-                                 "https://shop.umn.internal/account/buy/ai-credits/" + token)
-                with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
+                self.assertTrue(response.headers["Location"].startswith(
+                    "https://checkout.api.umn.internal/account/buy/ai-credits/" + token + "?handoff="))
+                checkout_url = response.headers["Location"]
+                page = self.client.get(checkout_url)
+                self.assertEqual(page.status_code, 200, page.get_data(as_text=True))
+                with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
                     self.assertEqual(state["username"], "canonical-owner")
                     self.assertEqual(state["umn_finance_owner_handoff_verified"], "canonical-owner")
     def test_ai_credit_payment_validates_billing_address_and_debits_virtual_card(self):
