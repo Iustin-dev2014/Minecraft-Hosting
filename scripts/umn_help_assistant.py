@@ -334,7 +334,8 @@ async function sendMessage(){
    ?' · Cache local: neaplicabil în modul cloud'
    :finalData.cached
     ?' · Cache răspuns: HIT (~'+fmt(cm.full_response_cached_tokens||0)+' tokenuri reutilizate)'
-    :' · KV Q8/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate / '+fmt(cm.prompt_tokens||0)+' tokenuri prompt'
+    :' · Răspuns complet: MISS'
+     +' · KV Q8/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate / '+fmt(cm.prompt_tokens||0)+' tokenuri prompt'
      +' · Context: '+(cm.context_cache_hit?'HIT':'MISS')
      +' · Memorie persistentă: '+Number(cm.persistent_memory_records_used||0)+' înregistrări';
   if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+cacheInfo+perf+promptRate+genRate;
