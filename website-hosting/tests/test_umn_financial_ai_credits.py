@@ -67,6 +67,28 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.assertIn(b"Adres", page.data)
         self.assertIn(b"Cod po", page.data)
         self.assertIn(b"Pay Securely", page.data)
+    def test_ai_credit_handoff_normalizes_legacy_owner_alias(self):
+        token = "H" * 40
+        with patch.dict(MODULE.os.environ, {"UMN_ACCOUNT_LOGIN": "canonical-owner"}):
+            with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
+                state["username"] = "owner"
+                state["owner_2fa_verified"] = True
+            def admin_call(method, owner, payload=None, action=""):
+                if action == "/ai-credits/handoff/" + token:
+                    return {"ok": True, "owner": "canonical-owner"}, 200
+                if action == "/ai-credits/order/" + token:
+                    return {"ok": True, "order": {"order_id": "ORDER-1", "invoice": "INV-1",
+                             "owner_login": "canonical-owner", "credits_minor": 100,
+                             "charge_minor": 500, "expires": int(time.time()) + 600}}, 200
+                raise AssertionError(action)
+            with patch.object(MODULE, "admin_finance_call", side_effect=admin_call):
+                response = self.client.get("https://shop.umn.internal/ai-credits/open/" + token)
+                self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
+                self.assertEqual(response.headers["Location"],
+                                 "https://shop.umn.internal/account/buy/ai-credits/" + token)
+                with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
+                    self.assertEqual(state["username"], "canonical-owner")
+                    self.assertEqual(state["umn_finance_owner_handoff_verified"], "canonical-owner")
     def test_ai_credit_payment_validates_billing_address_and_debits_virtual_card(self):
         owner = "owner"
         card_owner = "friend"
