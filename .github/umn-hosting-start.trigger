@@ -6,3 +6,4 @@ Deploy corrected AI credits checkout Auth challenge and visible popup diagnostic
 Deploy tokenless UMN Shop, same-origin credit checkout, native Shop login, browser-Origin Owner 2FA, and shared/revocable card payments 2026-12-12T10:31Z
 Hosting restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
 Deploy UMN checkout.api dedicated-host checkout sessions, one-time cross-host Owner handoff, and new-tab Shop checkout 2026-12-12T10:50Z
+Deploy UMN AI Credits retry-safe Finance debit and api.umn.internal:8443 Billing and Usage return route 2026-12-12T11:02Z
