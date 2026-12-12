@@ -1,0 +1,150 @@
+import importlib.util
+import pathlib
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "umn_premium_subscription_test", ROOT / "website-hosting" / "umn_financial.py"
+)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class UMNPremiumSubscriptionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root_patch = patch.object(MODULE, "ROOT", pathlib.Path(self.temp.name))
+        self.root_patch.start()
+        self.env_patch = patch.dict(MODULE.os.environ, {"UMN_ACCOUNT_LOGIN": "premium-owner"})
+        self.env_patch.start()
+        self.app = Flask(__name__)
+        self.app.secret_key = "premium-subscription-test"
+        self.app.testing = True
+        self.app.register_blueprint(MODULE.bp)
+        self.client = self.app.test_client()
+        self.owner = "premium-owner"
+        self.card_id = "UMN-CARD-" + "A" * 18
+        now = int(time.time())
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                "INSERT INTO institutions VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (self.owner, "UMN-BANK-TEST", "Test Bank", "Test Bank SRL", "", "RO",
+                 "RON", "", "", now),
+            )
+            conn.execute(
+                "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (self.card_id, self.owner, "VISA", "digest", "4242", 12, 2035,
+                 "cvv-digest", "Premium Owner", "{}", "ACTIVE", now, None),
+            )
+            conn.commit()
+            conn.close()
+        with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
+            state["username"] = self.owner
+            state["csrf"] = "premium-csrf"
+            state["owner_finance_reauth_until"] = now + 600
+
+    def tearDown(self):
+        self.env_patch.stop()
+        self.root_patch.stop()
+        self.temp.cleanup()
+
+    def test_monthly_subscription_debits_um_n_card_and_sets_entitlements(self):
+        calls = []
+        def finance(method, owner, payload=None, action=""):
+            calls.append((method, owner, payload, action))
+            return {"ok": True, "debited": True, "balance_minor": 100000}, 200
+        with patch.object(MODULE, "admin_finance_call", side_effect=finance):
+            response = self.client.post(
+                "/api/subscriptions/subscribe",
+                json={"plan": "monthly", "card_id": self.card_id},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://shop.umn.internal",
+            )
+            self.assertEqual(response.status_code, 201, response.get_json())
+            data = response.get_json()
+            self.assertEqual(data["charged_minor"], 7199)
+            self.assertEqual(data["subscription"]["allowance_tokens"], 1000000)
+            self.assertEqual(data["subscription"]["allowance_messages"], 40000)
+            self.assertEqual(data["subscription"]["allowance_processing"], 40000)
+            self.assertEqual(calls[0][3], "/cards/" + self.card_id + "/debit")
+            self.assertEqual(calls[0][2]["amount_minor"], 7199)
+            status = self.client.get("/api/subscriptions", base_url="https://shop.umn.internal")
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(status.get_json()["subscription"]["status"], "ACTIVE")
+
+    def test_annual_cancel_credits_virtual_balance_once(self):
+        now = int(time.time())
+        sid = "UMN-PREMIUM-" + "B" * 20
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                """INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,
+                period_start,period_end,next_charge_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid, self.owner, "annual", self.card_id, "ACTIVE", 69110, now - 60 * 86400,
+                 now - 60 * 86400, now + 305 * 86400, now + 305 * 86400, now - 60 * 86400, now),
+            )
+            conn.commit()
+            conn.close()
+        calls = []
+        def finance(method, owner, payload=None, action=""):
+            calls.append((method, owner, payload, action))
+            return {"ok": True, "credited": True, "balance_minor": 57591}, 201
+        with patch.object(MODULE, "admin_finance_call", side_effect=finance):
+            response = self.client.post(
+                "/api/subscriptions/cancel", json={},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://shop.umn.internal",
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(calls[0][3], "/credit")
+        self.assertGreater(response.get_json()["virtual_refund_minor"], 0)
+        with self.app.app_context():
+            conn = MODULE.db()
+            row = conn.execute("SELECT status FROM subscriptions WHERE subscription_id=?", (sid,)).fetchone()
+            conn.close()
+        self.assertEqual(row["status"], "CANCELLED")
+
+    def test_monthly_renewal_carries_unused_quotas_forward(self):
+        now = int(time.time())
+        sid = "UMN-PREMIUM-" + "C" * 20
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                """INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,
+                period_start,period_end,next_charge_at,carry_tokens,carry_messages,carry_processing,
+                allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,
+                created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid, self.owner, "monthly", self.card_id, "ACTIVE", 7199, now - 30 * 86400,
+                 now - 30 * 86400, now - 1, now - 1, 100, 4, 8, 1000000, 40000, 40000,
+                 200, 3, 10, now - 30 * 86400, now - 30 * 86400),
+            )
+            conn.commit()
+            conn.close()
+        with self.app.app_context(), patch.object(
+            MODULE, "admin_finance_call", return_value=({"ok": True}, 200)
+        ):
+            self.assertTrue(MODULE._renew_premium_once())
+        with self.app.app_context():
+            conn = MODULE.db()
+            row = conn.execute("SELECT * FROM subscriptions WHERE subscription_id=?", (sid,)).fetchone()
+            conn.close()
+        self.assertEqual(row["status"], "ACTIVE")
+        self.assertEqual(row["carry_tokens"], 999900)
+        self.assertEqual(row["carry_messages"], 40001)
+        self.assertEqual(row["carry_processing"], 39998)
+        self.assertEqual(row["used_tokens"], 0)
+        self.assertEqual(row["used_messages"], 0)
+        self.assertEqual(row["used_processing"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
