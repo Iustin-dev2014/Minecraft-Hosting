@@ -1034,18 +1034,18 @@ jobs:
         echo "[UMN] Minecraft Java endpoint: $TAILSCALE_IP:25565"
         echo "[UMN] Game traffic is private and routed directly over Tailscale. No public TCP game port is created."
 
-    - name: Restore cached UMN distributed AI model and llama.cpp worker
+    - name: Restore cached UMN Qwen3 + Gemma models and llama.cpp worker
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       uses: actions/cache/restore@v4
       with:
         path: |
           .umn-ai-models
           .umn-llama.cpp
-        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
+        key: umn-hosting-ai-qwen-gemma4-worker-${{ runner.os }}-${{ runner.arch }}-v2
         restore-keys: |
           umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-
 
-    - name: Start private UMN Distributed AI worker (GPU scan, 50% CPU fallback)
+    - name: Start private UMN Distributed AI Qwen + Gemma workers (GPU scan, shared 50% CPU budget)
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       shell: bash
       continue-on-error: true
@@ -5121,19 +5121,21 @@ jobs:
       if: always()
       shell: bash
       run: |
-        if [ -f runtime/umn-ai-worker-agent.pid ]; then
-          WORKER_AGENT_PID="$(cat runtime/umn-ai-worker-agent.pid 2>/dev/null || true)"
-          if [[ "$WORKER_AGENT_PID" =~ ^[0-9]+$ ]] && [ "$WORKER_AGENT_PID" -gt 1 ]; then
-            kill -TERM "$WORKER_AGENT_PID" 2>/dev/null || true
-            sleep 2
+        for PID_FILE in runtime/umn-ai-worker-agent.pid runtime/umn-ai-worker-gemma-agent.pid; do
+          if [ -f "$PID_FILE" ]; then
+            WORKER_AGENT_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+            if [[ "$WORKER_AGENT_PID" =~ ^[0-9]+$ ]] && [ "$WORKER_AGENT_PID" -gt 1 ]; then
+              kill -TERM "$WORKER_AGENT_PID" 2>/dev/null || true
+              sleep 1
+            fi
+            rm -f "$PID_FILE"
           fi
-          rm -f runtime/umn-ai-worker-agent.pid
-        fi
-        sudo systemctl stop umn-ai-worker.service umn-ai-worker-ollama.service >/dev/null 2>&1 || true
+        done
+        sudo systemctl stop umn-ai-worker.service umn-ai-worker-gemma.service umn-ai-worker-ollama.service >/dev/null 2>&1 || true
         if [ -f runtime/umn-ai-worker-ollama.pid ]; then
           kill "$(cat runtime/umn-ai-worker-ollama.pid)" 2>/dev/null || true
         fi
-        rm -f runtime/umn-ai-worker-api-key.txt
+        rm -f runtime/umn-ai-worker-api-key.txt runtime/umn-ai-worker-qwen-api-key.txt runtime/umn-ai-worker-gemma-api-key.txt
     - name: Stop UMN live log relay
       if: always()
       shell: bash
