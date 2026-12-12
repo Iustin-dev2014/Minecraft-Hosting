@@ -108,6 +108,24 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.get_json()["usage"]["used"]["messages"], 200)
 
+    def test_complete_response_chat_route_returns_full_answer(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "reply": "Răspuns complet", "action": None, "usage": {"used": {"messages": 1}}}
+
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \\
+             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}), \\
+             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+            response = self.client.post("/api/help/chat", json={
+                "messages": [{"role": "user", "content": "Salut"}],
+                "include_context": False, "mode": "local", "provider_slot": 0
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["reply"], "Răspuns complet")
+
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
         self.assertEqual(response.status_code, 200)
