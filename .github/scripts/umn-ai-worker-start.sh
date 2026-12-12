@@ -158,11 +158,12 @@ if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on
 make_token() {
   local file="$1"
   python3 - "$file" <<'PY'
-import os,secrets,sys
+import os,re,secrets,sys
 from pathlib import Path
 p=Path(sys.argv[1])
-if not p.exists() or len(p.read_text(encoding="utf-8").strip()) < 40:
-    p.write_text(secrets.token_urlsafe(48)+"\\n",encoding="ascii")
+value=p.read_text(encoding="utf-8").strip() if p.exists() else ""
+if not re.fullmatch(r"[A-Za-z0-9_-]{40,160}", value):
+    p.write_text(secrets.token_urlsafe(48)+"\n",encoding="ascii")
 os.chmod(p,0o600)
 PY
   chmod 600 "$file"
