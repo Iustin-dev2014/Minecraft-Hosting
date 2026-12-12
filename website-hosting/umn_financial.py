@@ -414,6 +414,14 @@ def subscription_cancel():
     result,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":refund,"reason":"Refund UMN Premium anual pentru lunile neutilizate"},"/credit")
     if status>=400:c.rollback();return err(str(result.get("error") or "Rambursarea virtuală nu a putut fi efectuată."),status)
   c.execute("UPDATE subscriptions SET status='CANCELLED',cancel_requested_at=?,updated_at=? WHERE subscription_id=?",(now,now,row["subscription_id"]))
+  try:
+   revoked,revoke_status=admin_finance_call("POST",u,{"owner":u,"subscription_id":row["subscription_id"]},"/subscription/revoke-website")
+   if revoke_status>=400:
+    c.rollback()
+    return err(str(revoked.get("error") or "Website Hosting Full nu a putut fi dezactivat în Admin."),503)
+  except Exception as exc:
+   c.rollback()
+   return err("Website Hosting Full nu a putut fi dezactivat în Admin: "+str(exc),503)
   c.commit()
   return jsonify(ok=True,cancelled=True,virtual_refund_minor=refund,refund_currency="RON",website_hosting_full_disabled=True)
  except Exception:
