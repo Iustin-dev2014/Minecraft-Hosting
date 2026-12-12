@@ -643,6 +643,79 @@ def register_help_assistant(app, context_provider):
 
         def relay():
             first_line_at = None
+            event_lines = []
+
+            def emit_block(lines):
+                if not lines:
+                    return b"\n"
+                event_name = "message"
+                data_lines = []
+                for item in lines:
+                    if item.startswith("event:"):
+                        event_name = item[6:].strip()
+                    elif item.startswith("data:"):
+                        data_lines.append(item[5:].strip())
+                if event_name == "done" and data_lines:
+                    try:
+                        data = json.loads("\n".join(data_lines))
+                    except Exception:
+                        data = None
+                    if isinstance(data, dict) and data.get("ok") is True:
+                        action = data.get("action")
+                        if isinstance(action, dict) and action.get("name") == "mod_install" and isinstance(action.get("args"), dict) and action["args"].get("query"):
+                            kind = str(action["args"].get("type") or "mods")
+                            query = str(action["args"].get("query") or "")[:120]
+                            if kind in {"mods", "plugins"} and len(query) >= 2:
+                                search = _local_get("/api/addons/search", {"type": kind, "q": query})
+                                hits = search.get("results") or []
+                                if not hits:
+                                    data["reply"] = str(data.get("reply") or "") + "\nNu am găsit un rezultat Modrinth pentru „" + query + "”. Încearcă un nume mai exact."
+                                    action = None
+                                else:
+                                    selected = hits[0]
+                                    project_id = str(selected.get("project_id") or "")
+                                    if re.fullmatch(r"[A-Za-z0-9]{6,64}", project_id):
+                                        details = _local_get("/api/addons/project/" + project_id)
+                                        compatible = details.get("compatible_versions") or []
+                                        if compatible:
+                                            release = compatible[0]
+                                            action = {"name": "mod_install", "args": {
+                                                "type": kind, "version_id": str(release.get("id") or ""),
+                                                "project_title": str(selected.get("title") or query)[:120],
+                                                "version_number": str(release.get("version_number") or release.get("name") or "")[:80],
+                                                "minecraft_version": str(details.get("minecraft_version") or "")[:40],
+                                                "loader": str(details.get("loader") or "")[:40]}}
+                                        else:
+                                            data["reply"] = str(data.get("reply") or "") + "\nAm găsit „" + str(selected.get("title") or query) + "”, dar nu există o versiune compatibilă cu Minecraft " + str(details.get("minecraft_version") or "?") + " și loaderul " + str(details.get("loader") or "?") + ". Nu am instalat nimic."
+                                            action = None
+                        if isinstance(action, dict):
+                            action_name = str(action.get("name") or "")
+                            capability = _capability(action_name)
+                            account_context = (context_provider() or {}).get("account", {})
+                            role = str(account_context.get("role") or "")
+                            if not capability:
+                                data["reply"] = str(data.get("reply") or "") + "\nAceastă operațiune nu există în registrul de capabilități UMN."
+                                action = None
+                            elif role not in capability.get("roles", []):
+                                data["reply"] = str(data.get("reply") or "") + "\nRolul contului tău nu permite această operațiune."
+                                action = None
+                            elif capability.get("confirmation") is True:
+                                if not _role_allows_action(role, action_name):
+                                    data["reply"] = str(data.get("reply") or "") + "\nOperațiunea nu este autorizată pentru rolul contului."
+                                    action = None
+                                else:
+                                    token = secrets.token_urlsafe(32)
+                                    session["umn_help_pending_action"] = {
+                                        "token": token, "action": action, "created": int(time.time()),
+                                        "user": session.get("username"),
+                                    }
+                                    data["approval_token"] = token
+                            elif capability.get("method") == "GET":
+                                data["action_mode"] = "inspect"
+                        data["action"] = action
+                        lines = ["event: done", "data: " + json.dumps(data, ensure_ascii=True)]
+                return ("\n".join(lines) + "\n\n").encode("utf-8")
+
             try:
                 upstream.encoding="utf-8"
                 yield ("event: telemetry\ndata: "+json.dumps({
@@ -656,7 +729,14 @@ def register_help_assistant(app, context_provider):
                         yield ("event: telemetry\ndata: "+json.dumps({
                             "time_to_first_upstream_line_seconds": round(first_line_at-stream_started,4),
                         },ensure_ascii=True)+"\n\n").encode("utf-8")
-                    yield (line+"\n").encode("utf-8")
+                    if line == "":
+                        if event_lines:
+                            yield emit_block(event_lines)
+                            event_lines = []
+                    else:
+                        event_lines.append(line)
+                if event_lines:
+                    yield emit_block(event_lines)
             except requests.Timeout:
                 yield ("event: error\ndata: "+json.dumps({"error":"Fluxul AI a depășit limita de 10 minute."},ensure_ascii=False)+"\n\n").encode()
             except Exception as exc:
