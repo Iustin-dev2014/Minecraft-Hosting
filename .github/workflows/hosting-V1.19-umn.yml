@@ -2514,6 +2514,22 @@ jobs:
             user = users.get(username, {})
             return user.get('role') == 'Owner' and verify_password(str(data.get('password') or ''), user.get('password', ''))
 
+        def finance_session_owner_username(username=None):
+            session_username = str(session.get('username') or username or '').strip()
+            users = read_json(USERS, {})
+            if users.get(session_username, {}).get('role') == 'Owner':
+                return session_username
+            handoff_owner = str(session.get('umn_finance_owner_handoff_verified') or '')
+            handoff_expires = int(session.get('umn_finance_owner_handoff_expires') or 0)
+            if (not session_username or not handoff_owner
+                    or not secrets.compare_digest(handoff_owner, session_username)
+                    or session.get('owner_2fa_verified') is not True
+                    or handoff_expires < int(time.time())):
+                return ''
+            owner_accounts = [name for name, user in users.items()
+                              if isinstance(user, dict) and user.get('role') == 'Owner']
+            return owner_accounts[0] if len(owner_accounts) == 1 else ''
+
         app.config['UMN_FINANCE_REAUTH'] = owner_2fa_reauthenticate
 
         def owner_finance_session_valid(username):
@@ -2629,9 +2645,9 @@ jobs:
         @logged_in
         def finance_reauth_start():
             username = str(session.get('username') or '')
+            finance_username = finance_session_owner_username(username)
             finance_owner_identity = str(os.environ.get('UMN_ACCOUNT_LOGIN') or '').strip()
-            users = read_json(USERS, {})
-            if not username or users.get(username, {}).get('role') != 'Owner':
+            if not username or not finance_username:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
@@ -2665,7 +2681,7 @@ jobs:
                 session.pop('owner_finance_reauth_until', None)
                 nonce = secrets.token_urlsafe(32)
                 challenge = admin_owner_2fa_call('POST', 'login', {
-                    'nonce': nonce, 'username': username, 'parent_origin': parent_origin,
+                    'nonce': nonce, 'username': finance_username, 'parent_origin': parent_origin,
                 })
                 login_url = str(challenge.get('url') or '')
                 if not re.fullmatch(r'https://auth[.]api[.]umn[.]internal:8443/account/2fa/login/[A-Za-z0-9_-]{40,60}', login_url):
@@ -2676,7 +2692,7 @@ jobs:
                         if PENDING_2FA_LOGINS[key].get('expires_at', 0) < now:
                             PENDING_2FA_LOGINS.pop(key, None)
                     PENDING_2FA_LOGINS[nonce] = {
-                        'username': username, 'expires_at': now + 240,
+                        'username': finance_username, 'expires_at': now + 240,
                         'purpose': 'finance_reauth',
                     }
                 return jsonify(ok=True, requires_2fa=True, login_url=login_url, nonce=nonce)
@@ -2717,8 +2733,9 @@ jobs:
         @logged_in
         def finance_reauth_complete():
             username = str(session.get('username') or '')
+            finance_username = finance_session_owner_username(username)
             users = read_json(USERS, {})
-            if not username or users.get(username, {}).get('role') != 'Owner':
+            if not username or not finance_username:
                 return jsonify(error='Owner session required.'), 401
             if not secrets.compare_digest(str(request.headers.get('X-CSRF-Token') or ''), str(session.get('csrf') or '')):
                 return jsonify(error='CSRF validation failed.'), 403
@@ -2733,7 +2750,7 @@ jobs:
                 return jsonify(ok=False, reauthenticated=False, error='Prea multe încercări. Reia autentificarea peste câteva minute.'), 429
             data = request.get_json(silent=True) or {}
             password = str(data.get('password') or '')
-            user = users.get(username, {})
+            user = users.get(finance_username, {})
             if not password or len(password) > 256 or not verify_password(password, user.get('password', '')):
                 session['owner_finance_password_attempt_window'] = attempt_window
                 session['owner_finance_password_attempts'] = attempts + 1
@@ -2812,7 +2829,7 @@ jobs:
             if user.get('role') != 'Owner':
                 return jsonify(error='Contul nu mai are rolul Owner.'), 403
             if pending.get('purpose') == 'finance_reauth':
-                if session.get('username') != username:
+                if finance_session_owner_username(session.get('username')) != username:
                     return jsonify(error='Sesiunea UMN nu mai corespunde contului care a confirmat 2FA.'), 403
                 session['owner_finance_reauth_until'] = int(time.time()) + 300
                 return jsonify(ok=True, reauthenticated=True, csrf=session.get('csrf', ''))
