@@ -155,8 +155,8 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
     def test_checkout_verification_does_not_debit_until_explicit_activation(self):
         token = "z" * 48
         now = int(time.time())
-        pan = MODULE.newpan("VISA")
         with self.app.app_context():
+            pan = MODULE.newpan("VISA")
             conn = MODULE.db()
             conn.execute(
                 "UPDATE cards SET pan_digest=?,cvv_digest=? WHERE card_id=?",
