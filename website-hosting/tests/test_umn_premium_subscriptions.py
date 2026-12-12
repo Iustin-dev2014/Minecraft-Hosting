@@ -182,6 +182,10 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             "name": "Premium Owner", "street": "Strada Test 1", "city": "Piatra Neamț",
             "region": "Neamț", "postal_code": "610000", "country": "România",
         }
+        with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
+            state["username"] = self.owner
+            state["csrf"] = "premium-csrf"
+            state["owner_finance_reauth_until"] = now + 600
         with patch.object(MODULE, "admin_finance_call", side_effect=finance):
             response = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/pay",
