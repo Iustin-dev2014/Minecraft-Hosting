@@ -907,7 +907,7 @@ jobs:
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         sudo apt-get update
-        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils
+        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils build-essential cmake libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
         sudo setcap cap_net_bind_service=+ep "$(readlink -f .venv/bin/python)"
         getcap "$(readlink -f .venv/bin/python)" || true
         .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
@@ -1033,6 +1033,36 @@ jobs:
         echo "MINECRAFT_ADDRESS=$TAILSCALE_IP:25565" >> "$GITHUB_ENV"
         echo "[UMN] Minecraft Java endpoint: $TAILSCALE_IP:25565"
         echo "[UMN] Game traffic is private and routed directly over Tailscale. No public TCP game port is created."
+
+    - name: Restore cached UMN distributed AI model and llama.cpp worker
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          .umn-ai-models
+          .umn-llama.cpp
+        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
+        restore-keys: |
+          umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Start private UMN Distributed AI worker (GPU scan, 50% CPU fallback)
+      if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
+      shell: bash
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        bash -n .github/scripts/umn-ai-worker-start.sh
+        .venv/bin/python -m py_compile scripts/umn_ai_worker.py
+        .github/scripts/umn-ai-worker-start.sh
+
+    - name: Save UMN distributed AI worker cache
+      if: always() && steps.umn-tailscale-config.outputs.configured == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          .umn-ai-models
+          .umn-llama.cpp
+        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
     - name: Restore directories
       shell: bash
       run: |
