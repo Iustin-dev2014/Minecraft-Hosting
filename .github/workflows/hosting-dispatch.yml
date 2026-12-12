@@ -57,15 +57,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for status in in_progress queued pending; do
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/hosting-dispatch.yml/runs?status=${status}&per_page=100" --jq '.workflow_runs[].id' |
-              while read -r run_id; do
-                [ -n "${run_id}" ] || continue
-                [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
-                echo "[UMN Hosting] Cancelling previous run ${run_id} (status=${status})."
-                gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
-              done
-          done
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/hosting-dispatch.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "pending") | .id' |
+            while read -r run_id; do
+              [ -n "${run_id}" ] || continue
+              [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
+              echo "[UMN Hosting] Cancelling previous run ${run_id}."
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
+            done
 
   hosting:
     needs: cancel_previous
