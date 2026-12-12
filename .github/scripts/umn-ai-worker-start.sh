@@ -135,13 +135,24 @@ start_worker_server() {
 }
 
 echo "[UMN AI Worker] Starting Qwen3 worker with CPU quota=$CPU_QUOTA% ($THREADS threads); GPU=$GPU_BACKEND."
-if [[ "${#SPEC_ARGS[@]}" -gt 0 ]]; then
-  if ! start_worker_server "${FLASH_ARGS[@]}" "${SPEC_ARGS[@]}"; then
-    echo "[UMN AI Worker] Speculative mode failed; retrying without draft model."
-    start_worker_server "${FLASH_ARGS[@]}" || start_worker_server
-  fi
+if [[ "${#SPEC_ARGS[@]}" -gt 0 ]] && start_worker_server "${FLASH_ARGS[@]}" "${SPEC_ARGS[@]}"; then
+  echo "[UMN AI Worker] Speculative decoding enabled."
+elif start_worker_server "${FLASH_ARGS[@]}"; then
+  echo "[UMN AI Worker] Started without speculative decoding."
+elif [[ "$GPU_BACKEND" != "none" ]]; then
+  echo "::warning::GPU runtime failed; retrying the worker on CPU with the same 50% CPU quota."
+  GPU_BACKEND="none"
+  GPU_NAME=""
+  GPU_LAYERS=0
+  for index in "${!BASE_ARGS[@]}"; do
+    if [[ "${BASE_ARGS[$index]}" == "--n-gpu-layers" ]]; then
+      BASE_ARGS[$((index + 1))]="0"
+      break
+    fi
+  done
+  start_worker_server || start_worker_server
 else
-  start_worker_server "${FLASH_ARGS[@]}" || start_worker_server
+  start_worker_server
 fi
 
 {
