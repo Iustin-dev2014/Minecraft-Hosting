@@ -137,6 +137,44 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.assertEqual(calls[-1][3]["billing_address"]["postal_code"], "610000")
 
 
+    def test_card_owner_can_share_and_revoke_a_card(self):
+        card_id = "UMN-CARD-SHARE-TEST"
+        pan = "4242424242424242"
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (card_id, "owner", "VISA", MODULE.mac(pan), pan[-4:], 12, 2030,
+                 MODULE.mac(card_id + ":123"), "Owner", "blue", "ACTIVE", int(time.time()), None),
+            )
+            conn.commit()
+            conn.close()
+        with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
+            state["username"] = "owner"
+            state["csrf"] = "csrf-test"
+        with self.app.app_context():
+            pass
+        grant = self.client.post(
+            "/api/bank/cards/" + card_id + "/share", json={"username": "friend", "enabled": True},
+            headers={"X-CSRF-Token": "csrf-test"}, base_url="https://shop.umn.internal",
+        )
+        self.assertEqual(grant.status_code, 200, grant.get_json())
+        with self.app.app_context():
+            conn = MODULE.db()
+            card = conn.execute("SELECT * FROM cards WHERE card_id=?", (card_id,)).fetchone()
+            self.assertTrue(MODULE.card_share_authorized(conn, card, "friend"))
+            conn.close()
+        revoke = self.client.post(
+            "/api/bank/cards/" + card_id + "/share", json={"username": "friend", "enabled": False},
+            headers={"X-CSRF-Token": "csrf-test"}, base_url="https://shop.umn.internal",
+        )
+        self.assertEqual(revoke.status_code, 200, revoke.get_json())
+        with self.app.app_context():
+            conn = MODULE.db()
+            card = conn.execute("SELECT * FROM cards WHERE card_id=?", (card_id,)).fetchone()
+            self.assertFalse(MODULE.card_share_authorized(conn, card, "friend"))
+            conn.close()
     def test_processing_page_keeps_result_visible_and_never_silently_closes_popup(self):
         page = MODULE.AI_CREDIT_PROCESSING
         self.assertIn("aria-live", page)
