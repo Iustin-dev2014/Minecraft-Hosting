@@ -78,12 +78,12 @@ def financial_domain_session_router():
   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
   return redirect(request.path,code=303)
  if host=="shop.umn.internal" and request.path=="/":return redirect("/shop",code=302)
-owner=str(session.get("username") or "").strip()
-if (owner and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",owner) and session.get("owner_2fa_verified") is True):
- session["umn_finance_owner_handoff_verified"]=owner
- session["umn_finance_owner_handoff_expires"]=int(time.time())+900
- if not session.get("csrf"):session["csrf"]=secrets.token_urlsafe(32)
- session.permanent=True
+ owner=str(session.get("username") or "").strip()
+ if (owner and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",owner) and session.get("owner_2fa_verified") is True):
+  session["umn_finance_owner_handoff_verified"]=owner
+  session["umn_finance_owner_handoff_expires"]=int(time.time())+900
+  if not session.get("csrf"):session["csrf"]=secrets.token_urlsafe(32)
+  session.permanent=True
  if not session.get("username"):
   # API/fetch callers must always receive JSON, never a redirected HTML page.
   # The old Shop redirect made fetch(...).json() fail with "Unexpected token <".
