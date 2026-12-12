@@ -158,14 +158,20 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn("premiumPay.addEventListener('submit'", template)
         self.assertIn("parts[2]!=='2fa'", template)
         self.assertIn("parts[2]!=='password'", template)
+        self.assertIn("sessionStorage.setItem('umn-premium-payment-'+token", template)
+        self.assertIn("card_last4:payment.number.slice(-4)", template)
+        self.assertIn("UMN Bank le va verifica numai la confirmarea finală", template)
+        self.assertIn("sessionStorage.removeItem(storageKey)", MODULE.PREMIUM_ACTIVATION)
+        self.assertIn("body:JSON.stringify(payment)", MODULE.PREMIUM_ACTIVATION)
         self.assertNotIn("^\\\\\\\\/account", template)
 
-    def test_checkout_verification_does_not_debit_until_explicit_activation(self):
+    def test_checkout_defers_card_verification_until_final_activation_and_never_debits_early(self):
         token = "z" * 48
         now = int(time.time())
         with self.app.app_context():
             pan = MODULE.newpan("VISA")
             cvv = MODULE.cvv_for(self.card_id)
+            wrong_cvv = "000" if cvv != "000" else "111"
             conn = MODULE.db()
             conn.execute(
                 "UPDATE cards SET pan_digest=?,cvv_digest=? WHERE card_id=?",
@@ -185,20 +191,22 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             "name": "Premium Owner", "street": "Strada Test 1", "city": "Piatra Neamț",
             "region": "Neamț", "postal_code": "610000", "country": "România",
         }
+        payment = {"card_holder": "Premium Owner", "number": pan, "month": 12,
+                   "year": 2035, "cvv": cvv}
         with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
             state["username"] = self.owner
             state["csrf"] = "premium-csrf"
             state["owner_finance_reauth_until"] = now + 600
         with patch.object(MODULE, "admin_finance_call", side_effect=finance):
-            verified = self.client.post(
+            prepared = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/pay",
-                json={"card_holder": "Premium Owner", "number": pan, "month": 12, "year": 2035,
-                      "cvv": cvv, "billing_address": billing},
+                json={"card_holder": "Premium Owner", "card_last4": "9999",
+                      "billing_address": billing},
                 headers={"X-CSRF-Token": "premium-csrf"},
                 base_url="https://checkout.api.umn.internal",
             )
-            self.assertEqual(verified.status_code, 200, verified.get_json())
-            self.assertEqual(verified.get_json()["status"], "AUTHORIZED")
+            self.assertEqual(prepared.status_code, 200, prepared.get_json())
+            self.assertEqual(prepared.get_json()["status"], "AUTHORIZED")
             self.assertEqual(calls, [])
             with self.app.app_context():
                 conn = MODULE.db()
@@ -212,9 +220,23 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             self.assertEqual(count, 0)
             self.assertNotIn(pan, checkout["billing_json"])
             self.assertNotIn(cvv, checkout["billing_json"])
+
+            # The wrong CVV is deliberately accepted in step 2 and rejected only
+            # after the final activation button invokes UMN Bank validation.
+            rejected = self.client.post(
+                "/api/subscriptions/checkout/" + token + "/activate",
+                json={**payment, "cvv": wrong_cvv},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://checkout.api.umn.internal",
+            )
+            self.assertEqual(rejected.status_code, 402, rejected.get_json())
+            self.assertIn("CVV-ul", rejected.get_json()["error"])
+            self.assertEqual(calls, [])
+
             activated = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/activate",
-                json={}, headers={"X-CSRF-Token": "premium-csrf"},
+                json=payment,
+                headers={"X-CSRF-Token": "premium-csrf"},
                 base_url="https://checkout.api.umn.internal",
             )
         self.assertEqual(activated.status_code, 201, activated.get_json())
