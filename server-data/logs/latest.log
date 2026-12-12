@@ -46,3 +46,7 @@
 [12Dec2026 19:21:11.868] [Server thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 5310 ms
 [12Dec2026 19:21:11.868] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (8.877s)! For help, type "help"
 [12Dec2026 19:21:11.905] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[12Dec2026 19:23:17.670] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:overworld (minecraft:overworld): Mean tick time: 0.648 ms. Mean TPS: 20.000
+[12Dec2026 19:23:17.670] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.008 ms. Mean TPS: 20.000
+[12Dec2026 19:23:17.670] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.004 ms. Mean TPS: 20.000
+[12Dec2026 19:23:17.671] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.680 ms. Mean TPS: 20.000
