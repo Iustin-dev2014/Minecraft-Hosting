@@ -152,6 +152,14 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn(b"cardNumber", page.data)
         self.assertIn(b"Pay Securely", page.data)
 
+    def test_checkout_form_script_binds_controls_and_validates_auth_paths_without_regex_slash_escapes(self):
+        template = MODULE.PREMIUM_CHECKOUT
+        self.assertIn("const premiumPay=document.getElementById('premiumPay')", template)
+        self.assertIn("premiumPay.addEventListener('submit'", template)
+        self.assertIn("parts[2]!=='2fa'", template)
+        self.assertIn("parts[2]!=='password'", template)
+        self.assertNotIn("^\\\\\\\\/account", template)
+
     def test_checkout_verification_does_not_debit_until_explicit_activation(self):
         token = "z" * 48
         now = int(time.time())
