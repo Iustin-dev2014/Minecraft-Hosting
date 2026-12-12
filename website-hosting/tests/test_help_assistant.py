@@ -199,7 +199,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn("answerEl.textContent=reply", html)
         self.assertIn("liveStats.cache", html)
         self.assertIn("generation_tokens_per_second_estimate", html)
-        self.assertIn("prompt_processing", html)
+        self.assertIn("name==='progress'", html)
         self.assertIn("name==='heartbeat'", html)
         self.assertIn("include_context:includeContext", html)
         self.assertIn("const fmt=n=>new Intl.NumberFormat('ro-RO')", html)
