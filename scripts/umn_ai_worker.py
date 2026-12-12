@@ -110,7 +110,8 @@ def main() -> int:
                 time.sleep(1)
     finally:
         try:
-            session.post(admin_url, json={"state": "offline", "worker_token": token},
+            session.post(admin_url, json={"state": "offline", "worker_token": token,
+                                         "model": args.model, "port": args.port},
                          timeout=(2, 4))
         except Exception:
             pass
