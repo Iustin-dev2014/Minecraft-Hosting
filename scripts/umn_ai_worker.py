@@ -56,6 +56,8 @@ def main() -> int:
     parser.add_argument("--model", default="qwen3:4b")
     parser.add_argument("--port", type=int, default=11435)
     parser.add_argument("--interval", type=int, default=15)
+    parser.add_argument("--runner-cpu-budget-percent", type=int, default=50)
+    parser.add_argument("--model-cpu-budget-percent", type=int, default=25)
     args = parser.parse_args()
 
     token_path = Path(args.token_file)
@@ -73,7 +75,7 @@ def main() -> int:
     session.trust_env = False
     gpu_backend, gpu_name = gpu_details()
     cpu_cores = psutil.cpu_count(logical=True) or os.cpu_count() or 1
-    print("[UMN AI Worker] Heartbeat agent started; CPU budget=50%; GPU backend=" + gpu_backend, flush=True)
+    print("[UMN AI Worker] Heartbeat started; runner AI budget=" + str(args.runner_cpu_budget_percent) + "% total; this model budget=" + str(args.model_cpu_budget_percent) + "%; model=" + args.model + "; GPU backend=" + gpu_backend, flush=True)
 
     try:
         while not STOP:
