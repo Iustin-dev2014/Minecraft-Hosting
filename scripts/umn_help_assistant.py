@@ -649,7 +649,7 @@ def register_help_assistant(app, context_provider):
             token_data=_admin_api_request("POST","/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,"local_model":local_model},timeout=(5,15))
             response=_ai_http_request("POST","http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
-                json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot,"local_model":local_model},
+                json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),"mode":mode,"provider_slot":provider_slot,"local_model":local_model},
                 headers={"Accept":"application/json","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,185),stream=False)
             try:data=response.json()
