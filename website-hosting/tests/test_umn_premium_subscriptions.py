@@ -163,6 +163,42 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn(b"Card UMN", page.data)
         self.assertIn(b"Pay Securely", page.data)
 
+    def test_annual_pay_in_advance_refunds_unused_prepaid_period(self):
+        now = int(time.time())
+        sid = "UMN-PREMIUM-" + "E" * 20
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                """INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,
+                period_start,period_end,next_charge_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid, self.owner, "annual", self.card_id, "ACTIVE", 69110, now - 300 * 86400,
+                 now - 300 * 86400, now + 65 * 86400, now + 65 * 86400, now - 300 * 86400, now),
+            )
+            conn.commit()
+            conn.close()
+        calls = []
+        def finance(method, owner, payload=None, action=""):
+            calls.append((method, owner, payload, action))
+            return {"ok": True, "credited": True, "balance_minor": 100000}, 201
+        with patch.object(MODULE, "admin_finance_call", side_effect=finance):
+            advance = self.client.post(
+                "/api/subscriptions/pay-in-advance", json={},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://shop.umn.internal",
+            )
+            self.assertEqual(advance.status_code, 200, advance.get_json())
+            self.assertEqual(advance.get_json()["paid_minor"], 86388)
+            cancel = self.client.post(
+                "/api/subscriptions/cancel", json={},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://shop.umn.internal",
+            )
+        self.assertEqual(cancel.status_code, 200, cancel.get_json())
+        self.assertEqual(calls[0][2]["amount_minor"], 86388)
+        self.assertEqual(calls[1][3], "/credit")
+        self.assertGreater(cancel.get_json()["virtual_refund_minor"], 86388)
+
     def test_annual_subscription_rolls_unused_allowance_monthly(self):
         now = int(time.time())
         sid = "UMN-PREMIUM-" + "D" * 20
