@@ -234,7 +234,7 @@ def _sync_premium_website_license(owner):
  c=_db();now=int(time.time())
  if entitlement.get("active") is True and entitlement.get("license_id"):
   c.execute("""INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient)
-   VALUES(?,?, 'full', ?,1,?,?,?,?,?)""",
+   VALUES(?,?, 'full', ?,1,?,?,?,?)""",
    (digest,owner,int(entitlement["expires"]),now,entitlement["license_id"],json.dumps(entitlement.get("features",[])),""))
   active=True
  else:
