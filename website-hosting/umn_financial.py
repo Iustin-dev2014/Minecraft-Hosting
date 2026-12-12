@@ -2,6 +2,7 @@
 import hashlib,hmac,json,os,re,secrets,sqlite3,time
 from pathlib import Path
 from datetime import datetime,timezone
+from urllib.parse import urlencode
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
 import requests
 from requests.adapters import HTTPAdapter
@@ -22,7 +23,8 @@ def db():
  CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,months INTEGER NOT NULL,features TEXT NOT NULL,amount_minor INTEGER NOT NULL,status TEXT NOT NULL,invoice TEXT UNIQUE NOT NULL,created INTEGER NOT NULL,paid_at INTEGER);
  CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS domain_handoffs(token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,target_host TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
- CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
+ CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS card_shares(card_id TEXT NOT NULL,owner TEXT NOT NULL,grantee TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created INTEGER NOT NULL,PRIMARY KEY(card_id,grantee));""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  c.commit();return c
 def issue_domain_handoff(owner,target_host):
@@ -58,11 +60,15 @@ def financial_domain_session_router():
    if handoff_status>=400:return err(str(handoff_data.get("error") or "AI credit checkout handoff failed."),handoff_status)
    owner=str(handoff_data.get("owner") or "").strip()
    if not owner:return err("AI credit checkout Owner identity is missing.",403)
+   current_owner=str(session.get("username") or "").strip()
+   if current_owner and current_owner!=owner:return err("Comanda de credite aparține altui cont UMN.",403)
    session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
-   checkout_handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
-   return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+checkout_handoff,code=303)
+   return redirect("https://shop.umn.internal/account/buy/ai-credits/"+token,code=303)
   except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
  token=request.args.get("handoff","")
+ if token and host=="shop.umn.internal" and request.path=="/shop":
+  clean_args={k:v for k,v in request.args.items() if k!="handoff"}
+  return redirect("/shop"+("?"+urlencode(clean_args) if clean_args else ""),code=303)
  if token:
   owner=consume_domain_handoff(token,host)
   if not owner:return err("Linkul securizat UMN a expirat sau a fost deja folosit. Deschide din nou serviciul din Dashboard.",403)
@@ -72,6 +78,12 @@ def financial_domain_session_router():
   session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
   return redirect(request.path,code=303)
  if host=="shop.umn.internal" and request.path=="/":return redirect("/shop",code=302)
+ owner=str(session.get("username") or "").strip()
+ if (owner and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",owner) and session.get("owner_2fa_verified") is True):
+  session["umn_finance_owner_handoff_verified"]=owner
+  session["umn_finance_owner_handoff_expires"]=int(time.time())+900
+  if not session.get("csrf"):session["csrf"]=secrets.token_urlsafe(32)
+  session.permanent=True
  if not session.get("username"):
   # API/fetch callers must always receive JSON, never a redirected HTML page.
   # The old Shop redirect made fetch(...).json() fail with "Unexpected token <".
@@ -94,7 +106,8 @@ def finance_owner_session_guard():
                or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path))
                or bool(re.fullmatch(r"/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path))
                or bool(re.fullmatch(r"/api/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path)))
- protected=(path=="/bank" or bank_api or path=="/shop/open"
+ card_share_api=bool(re.fullmatch(r"/api/bank/cards/[^/]+/share",path))
+ protected=(path=="/bank" or bank_api or card_share_api or path=="/shop/open"
             or path=="/api/shop/orders" or checkout_api)
  if not protected:return None
  owner=str(session.get("username") or "").strip()
@@ -152,6 +165,9 @@ def admin_finance_call(method,owner,payload=None,action=""):
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
  return data,response.status_code
 def err(s,n=400):return jsonify(ok=False,error=s),n
+def card_share_authorized(c,card,spender):
+ if str(card["owner"])==str(spender):return True
+ return bool(c.execute("SELECT 1 FROM card_shares WHERE card_id=? AND owner=? AND grantee=? AND status='ACTIVE'",(card["card_id"],card["owner"],spender)).fetchone())
 def account(c,u):
  r=c.execute("SELECT * FROM accounts WHERE owner=?",(u,)).fetchone()
  if r:return r
@@ -272,24 +288,31 @@ def block(cid):
  if not u:return err("Login required",401)
  if not csrf():return err("CSRF validation failed",403)
  c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
- if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
+ if r.rowcount:
+  c.execute("UPDATE card_shares SET status='REVOKED' WHERE card_id=? AND owner=?",(cid,u))
+  c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
  c.commit();c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
+@bp.post("/api/bank/cards/<cid>/share")
+def share_card(cid):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};grantee=str(d.get("username") or "").strip();enabled=d.get("enabled",True)
+ if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,128}",grantee) or grantee==u or not isinstance(enabled,bool):return err("Introdu un utilizator UMN valid, diferit de titular.")
+ c=db();card=c.execute("SELECT card_id FROM cards WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u)).fetchone()
+ if not card:c.close();return err("Card inexistent sau blocat.",404)
+ if enabled:c.execute("INSERT INTO card_shares(card_id,owner,grantee,status,created) VALUES(?,?,?,'ACTIVE',?) ON CONFLICT(card_id,grantee) DO UPDATE SET status='ACTIVE',created=excluded.created",(cid,u,grantee,int(time.time())))
+ else:c.execute("UPDATE card_shares SET status='REVOKED' WHERE card_id=? AND owner=? AND grantee=?",(cid,u,grantee))
+ c.commit();c.close();return jsonify(ok=True,card_id=cid,grantee=grantee,shared=enabled)
+
 @bp.get("/shop/open")
 def open_shop_domain():
- owner=who()
- if not owner:return redirect("/")
- try:
-  result,status=admin_finance_call("POST",owner,{"owner":owner},action="/shop/handoff")
-  if status>=400:return err(str(result.get("error") or "Admin nu a putut pregăti sesiunea Shop."),status)
-  token=str(result.get("token") or "")
-  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Admin nu a returnat un token Shop valid.",502)
-  return redirect("https://shop.umn.internal/shop?handoff="+token,code=302)
- except Exception as exc:return err("Nu am putut deschide UMN Shop prin Admin: "+str(exc)[:240],502)
+ return redirect("https://shop.umn.internal/shop",code=302)
 
 @bp.get("/shop")
 def shop_page():
  # Product discovery is public; creating an order still requires an Owner session.
- return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()))
+ return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()),username=str(session.get("username") or ""))
 @bp.post("/api/shop/orders")
 def order():
  u=who()
@@ -302,8 +325,7 @@ def order():
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
- handoff=issue_domain_handoff(str(session.get("username") or ""), "checkout.api.umn.internal")
- checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
+ checkout_path="https://shop.umn.internal/checkout/payment/session/"+token
  return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
 @bp.get("/checkout/payment/session/<token>")
 def checkout(token):
@@ -341,14 +363,16 @@ def pay(token):
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
    return err("Datele cardului sunt incorecte.",402)
-  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
+  if not card_share_authorized(c,card,u):c.rollback();return err("Cardul aparține altui utilizator. Titularul trebuie să îl partajeze cu contul tău UMN înainte de plată.",403)
+  card_owner=str(card["owner"])
   ref="UMN-SHOP-"+s["order_id"]
-  central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
+  central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
   if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
@@ -358,10 +382,9 @@ def pay(token):
   fulfillment,fstatus=admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"])},"/fulfill")
   if fstatus>=400:c.rollback();return err("payment_recorded_license_delivery_pending",503)
   lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
-  c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
+  c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),card_owner));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
   c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
-  shop_handoff=issue_domain_handoff(str(session.get("username") or ""), "shop.umn.internal")
-  shop_return_url="https://shop.umn.internal/shop?payment=success&handoff="+shop_handoff
+  shop_return_url="https://shop.umn.internal/shop?payment=success"
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref,shop_return_url=shop_return_url)
  except Exception:c.rollback();raise
  finally:c.close()
@@ -451,9 +474,11 @@ def ai_credit_checkout_pay(token):
   notify_decline("Datele cardului sunt incorecte.");return err("Datele cardului sunt incorecte.",402)
  c=db()
  try:
-  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone()
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone()
   if not card:
    notify_decline("Cardul nu a fost găsit în contul Owner.");return err("Cardul nu a fost găsit în contul Owner.",402)
+  if not card_share_authorized(c,card,u):
+   notify_decline("Titularul nu a partajat cardul cu acest cont UMN.");return err("Titularul trebuie să partajeze cardul cu acest cont UMN înainte de plată.",403)
   if card["status"]!="ACTIVE":
    notify_decline("Cardul virtual este blocat sau inactiv.");return err("Cardul virtual este blocat sau inactiv.",402)
   if card["exp_month"]!=m or card["exp_year"]!=y:
@@ -464,7 +489,8 @@ def ai_credit_checkout_pay(token):
    notify_decline("Cardul virtual a expirat.");return err("Cardul virtual a expirat.",402)
  finally:c.close()
  debit_reference="UMN-AI-CREDITS-"+order_id
- central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
+ card_owner=str(card["owner"])
+ central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
  if status==402:
   notify_decline("Sold insuficient pe cardul virtual UMN.");return err("Sold insuficient pe cardul virtual UMN.",402)
  if status>=400:return err("UMN Finance nu a putut confirma debitarea. Plata nu a fost finalizată.",503)
