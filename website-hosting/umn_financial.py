@@ -492,9 +492,11 @@ def subscription_checkout_activate(token):
   existing=c.execute("SELECT subscription_id FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE')",(u,)).fetchone()
   if existing:c.rollback();return err("Există deja un abonament activ.",409)
   billing=json.loads(checkout["billing_json"] or "{}")
-  card=c.execute("SELECT * FROM cards WHERE pan_digest=? AND owner=?",(mac(pan),u)).fetchone()
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone()
   if not card:
    c.rollback();return err("Cardul introdus nu a fost găsit în UMN Banking. Verifică numărul cardului. Nicio debitare nu a fost efectuată.",402)
+  if not card_share_authorized(c,card,u):
+   c.rollback();return err("Cardul aparține altui cont UMN și nu a fost partajat cu acest cont.",403)
   if card["status"]!="ACTIVE":
    c.rollback();return err("Cardul UMN este blocat sau inactiv. Nicio debitare nu a fost efectuată.",402)
   if int(card["exp_month"])!=month or int(card["exp_year"])!=year or (year,month)<(time.gmtime().tm_year,time.gmtime().tm_mon):
@@ -506,7 +508,8 @@ def subscription_checkout_activate(token):
   c.execute("UPDATE subscription_checkouts SET billing_json=? WHERE token_hash=?",(json.dumps(billing,ensure_ascii=False),mac(token)))
   c.execute("UPDATE subscription_checkouts SET status='PROCESSING' WHERE token_hash=?",(mac(token),));c.commit()
   amount=int(checkout["amount_minor"]);ref="UMN-SHOP-SUB-"+hashlib.sha256(token.encode()).hexdigest()[:32].upper()
-  debit,status=admin_finance_call("POST",u,{"owner":u,"card_id":card_id,"reference":ref,"amount_minor":amount},"/cards/"+card_id+"/debit")
+  card_owner=str(card["owner"])
+  debit,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card_id,"reference":ref,"amount_minor":amount},"/cards/"+card_id+"/debit")
   if status==402:
    c.execute("UPDATE subscription_checkouts SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
    try:
