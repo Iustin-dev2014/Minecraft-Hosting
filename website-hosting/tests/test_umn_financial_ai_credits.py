@@ -134,6 +134,9 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             if action.startswith("/ai-credits/order/"):
                 return {"ok": True, "order": order}, 200
             if action.endswith("/debit"):
+                debit_calls = [x for x in calls if x[2].endswith("/debit")]
+                if len(debit_calls) == 1:
+                    return {"ok": False, "error": "temporary_persistence_unavailable"}, 503
                 return {"ok": True, "debited": True, "reference": "UMN-AI-CREDITS-" + order["order_id"]}, 200
             if action == "/ai-credits/purchase":
                 return {"ok": True, "status": "PAID", "purchased_balance_minor": 100}, 200
@@ -158,9 +161,14 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual(response.get_json()["status"], "PAID")
+        self.assertIn("https://api.umn.internal:8443/account/ai/billing-and-usage",
+                      response.get_json()["billing_return_url"])
         self.assertEqual([x[2] for x in calls], [
-            "/ai-credits/order/" + "D" * 40, "/cards/" + card_id + "/debit", "/ai-credits/purchase"
+            "/ai-credits/order/" + "D" * 40, "/cards/" + card_id + "/debit",
+            "/cards/" + card_id + "/debit", "/ai-credits/purchase"
         ])
+        self.assertEqual(calls[1][3]["reference"], calls[2][3]["reference"],
+                         "A retry must reuse the same idempotency reference to prevent double debit.")
         self.assertEqual(calls[1][1], card_owner, "The friend's card must be debited from the cardholder account.")
         self.assertEqual(calls[-1][1], owner, "The purchased AI credits must still belong to the buyer.")
         self.assertEqual(calls[-1][3]["billing_address"]["postal_code"], "610000")
@@ -212,6 +220,8 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.assertIn("HTTP ", page)
         self.assertIn("reauth_required", page)
         self.assertIn("Billing and Usage", page)
+        self.assertIn("https://api.umn.internal:8443/account/ai/billing-and-usage", page)
+        self.assertNotIn("https://api.umn.internal/account/ai/billing-and-usage", page)
         self.assertNotIn("window.close()", page)
         self.assertNotIn("window.opener.location.assign", page)
 
