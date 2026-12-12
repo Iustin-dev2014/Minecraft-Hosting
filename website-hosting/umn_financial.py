@@ -614,7 +614,7 @@ def _roll_premium_quota_once():
  c=db();now=int(time.time())
  try:
   c.execute("BEGIN IMMEDIATE")
-  row=c.execute("SELECT * FROM subscriptions WHERE status='ACTIVE' AND plan='annual' AND quota_reset_at<=? AND next_charge_at>? ORDER BY quota_reset_at LIMIT 1",(now,now)).fetchone()
+  row=c.execute("SELECT * FROM subscriptions WHERE status='ACTIVE' AND quota_reset_at<=? AND next_charge_at>? ORDER BY quota_reset_at LIMIT 1",(now,now)).fetchone()
   if not row:c.rollback();return False
   carry_t=max(0,int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"]))
   carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
