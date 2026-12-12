@@ -144,8 +144,11 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
         self.assertIn('return redirect("https://shop.umn.internal/shop",code=302)', finance)
-        self.assertIn('checkout_path="https://shop.umn.internal/checkout/payment/session/"+token', finance)
-        self.assertNotIn('checkout.api.umn.internal/checkout/payment/session/', finance)
+        self.assertIn('checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff', finance)
+        self.assertIn('issue_domain_handoff(u,"checkout.api.umn.internal")', finance)
+        self.assertIn("window.open('about:blank','_blank')", finance)
+        self.assertIn("checkoutTab.location.replace(d.checkout_path)", finance)
+        self.assertNotIn("location.href=d.checkout_path", finance)
         self.assertIn("def card_share_authorized(c,card,spender):", finance)
         self.assertIn("async function unshareCard(id,username)", finance)
         self.assertIn("enabled:false", finance)
