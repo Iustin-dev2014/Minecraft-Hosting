@@ -144,7 +144,7 @@ const csrf={{ csrf|tojson }};
 let history=[];let chatId='';let chatTitle='Conversație nouă';let turns=0;let contextRefreshPending=true;
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
 const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
-let localAiAvailable=false,providerSlots=[];
+let localAiAvailable=false,providerSlots=[],distributedStatus='';
 async function loadAiOptions(){
  try{
   const r=await fetch('/api/help/ai/options');const d=await r.json();
@@ -159,8 +159,9 @@ async function loadAiOptions(){
   const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
   const workerCount=Number(d.distributed_worker_count||0),workerGpuCount=Number(d.distributed_worker_gpu_count||0);
   const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||50)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
+  distributedStatus=workerStatus;
   aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'llama.cpp disponibil pe Admin':'llama.cpp indisponibil')+workerStatus;
-  if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.';}
+  if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.'+distributedStatus;}
   refreshAiMode();
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
 }
@@ -193,8 +194,8 @@ async function openAiBilling(){
 document.getElementById('billingButton').addEventListener('click',openAiBilling);
 function refreshAiMode(){
  const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
- if(local){aiAvailability.textContent=localAiAvailable?'Motor activ: llama.cpp local pe Admin · fără chei cloud.':'llama.cpp local nu răspunde pe Admin. Verifică pornirea motorului local.';}
- else{aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'disponibil':'indisponibil');}
+ if(local){aiAvailability.textContent=(localAiAvailable?'Motor local activ pe Admin.':'llama.cpp local nu răspunde pe Admin.')+distributedStatus;}
+ else{aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'disponibil':'indisponibil')+distributedStatus;}
 }
 aiMode.addEventListener('change',()=>{
  if(aiMode.value==='local'){
