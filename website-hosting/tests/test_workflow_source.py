@@ -158,6 +158,13 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("finance_username = finance_session_owner_username(username)", workflow)
         self.assertIn("finance_session_owner_username(session.get('username')) != username", workflow)
         self.assertIn("owner_accounts = [name for name, user in users.items()", workflow)
+    def test_public_shop_has_native_login_and_allows_login_api_before_session(self):
+        root = Path(__file__).resolve().parents[2]
+        finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
+        self.assertIn('request.path in {"/api/login","/api/login/2fa/complete"}', finance)
+        self.assertIn("function shopLogin()", finance)
+        self.assertIn('id="shopLoginUsername"', finance)
+        self.assertIn("window.addEventListener('message',onMessage)", finance)
     def test_finance_key_errors_preserve_admin_diagnostic_reason(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
