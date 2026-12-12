@@ -187,7 +187,6 @@ start_worker_model() {
   )
   sudo systemctl stop "$UNIT.service" >/dev/null 2>&1 || true
   sudo systemd-run --unit="$UNIT" --property="CPUQuota=$CPU_QUOTA%" \
-    --property=Nice=0 --property=CPUWeight=1000 \
     --property="StandardOutput=append:$ROOT/$LOG_FILE" \
     --property="StandardError=append:$ROOT/$LOG_FILE" \
     --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
