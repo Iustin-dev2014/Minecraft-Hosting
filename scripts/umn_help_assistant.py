@@ -363,6 +363,8 @@ async function sendMessage(){
   if(Number(tim.predicted_per_second)>0)liveStats.generationRate=Number(tim.predicted_per_second);
   if(diag.first_token_seconds!==undefined)liveStats.ttft=Number(diag.first_token_seconds);
   answerEl.textContent=reply;live.classList.remove('live');
+  const typing=live.querySelector('.typing-dots');if(typing)typing.remove();
+  stageEl.textContent='Răspuns finalizat';percentEl.textContent='100%';barEl.style.width='100%';
   const cacheInfo=finalData.cached
    ?'Cache răspuns HIT · aproximativ '+fmt(cm.full_response_cached_tokens||0)+' tokenuri recuperate'
    :'Cache răspuns MISS · KV/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate din '+fmt(cm.prompt_tokens||0)
@@ -391,7 +393,8 @@ async function sendMessage(){
   if(!saved.ok)statusEl.textContent+=' · Istoricul nu s-a putut salva';
   else await loadChats();
  }catch(e){
-  live.classList.remove('live');answerEl.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
+  live.classList.remove('live');const typing=live.querySelector('.typing-dots');if(typing)typing.remove();
+  answerEl.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
   stageEl.textContent='Procesarea a eșuat';statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
   await loadAiUsage();
  }finally{send.disabled=false;promptEl.focus();}
