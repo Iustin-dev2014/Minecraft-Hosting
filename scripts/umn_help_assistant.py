@@ -297,6 +297,10 @@ async function sendMessage(){
    const ms=Number(data.time_ms||0);if(ms>0&&liveStats.processed>0)liveStats.promptRate=liveStats.processed/(ms/1000);
    stageEl.textContent='Procesez promptul · KV cache / prefix';paintProgress();return;
   }
+  if(name==='heartbeat'){
+   if(!liveStats.total)stageEl.textContent='Motorul procesează promptul… '+Number(data.elapsed_seconds||0).toFixed(0)+' sec';
+   return;
+  }
   if(name==='metrics'){
    const t=data.llama_timings||{};
    if(Number(t.prompt_per_second)>0)liveStats.promptRate=Number(t.prompt_per_second);
