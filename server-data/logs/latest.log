@@ -42,3 +42,19 @@
 [12Dec2026 13:20:00.999] [Server thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 3371 ms
 [12Dec2026 13:20:00.999] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (5.786s)! For help, type "help"
 [12Dec2026 13:20:01.026] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[12Dec2026 13:30:10.800] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:overworld (minecraft:overworld): Mean tick time: 0.681 ms. Mean TPS: 20.000
+[12Dec2026 13:30:10.800] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.005 ms. Mean TPS: 20.000
+[12Dec2026 13:30:10.801] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.003 ms. Mean TPS: 20.000
+[12Dec2026 13:30:10.801] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.699 ms. Mean TPS: 20.000
+[12Dec2026 13:30:23.177] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:overworld (minecraft:overworld): Mean tick time: 0.655 ms. Mean TPS: 20.000
+[12Dec2026 13:30:23.177] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.005 ms. Mean TPS: 20.000
+[12Dec2026 13:30:23.178] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.003 ms. Mean TPS: 20.000
+[12Dec2026 13:30:23.178] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.676 ms. Mean TPS: 20.000
+[12Dec2026 13:30:35.677] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:overworld (minecraft:overworld): Mean tick time: 0.678 ms. Mean TPS: 20.000
+[12Dec2026 13:30:35.677] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.005 ms. Mean TPS: 20.000
+[12Dec2026 13:30:35.678] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.003 ms. Mean TPS: 20.000
+[12Dec2026 13:30:35.678] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.699 ms. Mean TPS: 20.000
+[12Dec2026 13:30:46.377] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:overworld (minecraft:overworld): Mean tick time: 0.678 ms. Mean TPS: 20.000
+[12Dec2026 13:30:46.378] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.005 ms. Mean TPS: 20.000
+[12Dec2026 13:30:46.378] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.003 ms. Mean TPS: 20.000
+[12Dec2026 13:30:46.378] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.695 ms. Mean TPS: 20.000
