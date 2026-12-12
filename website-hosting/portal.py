@@ -236,9 +236,12 @@ def _sync_premium_website_license(owner):
   c.execute("""INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient)
    VALUES(?,?, 'full', ?,1,?,?,?,?)""",
    (digest,owner,int(entitlement["expires"]),now,entitlement["license_id"],json.dumps(entitlement.get("features",[])),""))
+  c.execute("UPDATE sites SET license_hash=?,expires=?,updated=? WHERE owner=? AND status!='deleted'",
+   (digest,int(entitlement["expires"]),now,owner))
   active=True
  else:
   c.execute("UPDATE licenses SET expires=? WHERE hash=? AND owner=? AND kind='full'",(now,digest,owner))
+  c.execute("UPDATE sites SET expires=?,updated=? WHERE owner=? AND license_hash=?",(now,now,owner,digest))
   active=False
  c.commit();c.close()
  return active
