@@ -4249,3 +4249,5 @@ java.lang.IllegalAccessException: class io.netty.util.internal.PlatformDependent
 [12Dec2026 13:33:10.778] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_end (minecraft:the_end): Mean tick time: 0.005 ms. Mean TPS: 20.000
 [12Dec2026 13:33:10.778] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.003 ms. Mean TPS: 20.000
 [12Dec2026 13:33:10.778] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Overall: Mean tick time: 0.668 ms. Mean TPS: 20.000
+[12Dec2026 13:35:00.986] [Server thread/DEBUG] [net.minecraftforge.common.ForgeHooks/WP]: Gathering id map for writing to world save world
+[12Dec2026 13:35:00.994] [Server thread/DEBUG] [net.minecraftforge.common.ForgeHooks/WP]: ID Map collection complete world
