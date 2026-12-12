@@ -21,35 +21,59 @@ fi
 
 GPU_BACKEND="none"
 GPU_NAME=""
+GPU_DETECTED=false
+GPU_ACTIVE=false
+GPU_DETAIL="No supported GPU device is visible to this Hosting runner."
 GGML_CUDA=OFF
 GGML_HIP=OFF
 GGML_SYCL=OFF
 GGML_VULKAN=OFF
 GPU_LAYERS=0
-if command -v nvidia-smi >/dev/null 2>&1 && command -v nvcc >/dev/null 2>&1; then
-  GPU_BACKEND="cuda"
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+  GPU_DETECTED=true
   GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || true)"
-  GGML_CUDA=ON
-  GPU_LAYERS=99
-elif command -v rocminfo >/dev/null 2>&1 && command -v hipcc >/dev/null 2>&1; then
-  GPU_BACKEND="rocm"
+  if command -v nvcc >/dev/null 2>&1; then
+    GPU_BACKEND="cuda"; GGML_CUDA=ON; GPU_LAYERS=99
+    GPU_DETAIL="NVIDIA GPU detected; CUDA build backend is available."
+  else
+    GPU_DETAIL="NVIDIA GPU detected ($GPU_NAME), but nvcc is unavailable; CPU fallback selected."
+  fi
+elif command -v rocminfo >/dev/null 2>&1 && rocminfo 2>/dev/null | grep -q 'gfx'; then
+  GPU_DETECTED=true
   GPU_NAME="$(rocminfo 2>/dev/null | awk -F: '/Name:.*gfx/{gsub(/^[[:space:]]+/, "", $2); print $2; exit}')"
-  GGML_HIP=ON
-  GPU_LAYERS=99
-elif command -v sycl-ls >/dev/null 2>&1 && command -v icx >/dev/null 2>&1; then
-  GPU_BACKEND="sycl"
-  GPU_NAME="$(sycl-ls 2>/dev/null | head -n 1)"
-  GGML_SYCL=ON
-  GPU_LAYERS=99
-elif command -v vulkaninfo >/dev/null 2>&1 && command -v glslc >/dev/null 2>&1; then
-  if vulkaninfo --summary 2>/dev/null | grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU'; then
-    GPU_BACKEND="vulkan"
-    GPU_NAME="$(vulkaninfo --summary 2>/dev/null | awk -F= '/deviceName/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
-    GGML_VULKAN=ON
-    GPU_LAYERS=99
+  if command -v hipcc >/dev/null 2>&1; then
+    GPU_BACKEND="rocm"; GGML_HIP=ON; GPU_LAYERS=99
+    GPU_DETAIL="AMD GPU detected; ROCm build backend is available."
+  else
+    GPU_DETAIL="AMD GPU detected ($GPU_NAME), but hipcc is unavailable; CPU fallback selected."
+  fi
+elif command -v sycl-ls >/dev/null 2>&1 && sycl-ls 2>/dev/null | grep -qi 'gpu'; then
+  GPU_DETECTED=true
+  GPU_NAME="$(sycl-ls 2>/dev/null | grep -i 'gpu' | head -n 1)"
+  if command -v icx >/dev/null 2>&1; then
+    GPU_BACKEND="sycl"; GGML_SYCL=ON; GPU_LAYERS=99
+    GPU_DETAIL="SYCL GPU detected; oneAPI build backend is available."
+  else
+    GPU_DETAIL="SYCL GPU detected ($GPU_NAME), but icx is unavailable; CPU fallback selected."
+  fi
+elif command -v vulkaninfo >/dev/null 2>&1; then
+  VULKAN_SUMMARY="$(vulkaninfo --summary 2>/dev/null || true)"
+  if grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU' <<< "$VULKAN_SUMMARY"; then
+    GPU_DETECTED=true
+    GPU_NAME="$(awk -F= '/deviceName/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' <<< "$VULKAN_SUMMARY")"
+    if command -v glslc >/dev/null 2>&1; then
+      GPU_BACKEND="vulkan"; GGML_VULKAN=ON; GPU_LAYERS=99
+      GPU_DETAIL="Vulkan GPU detected; Vulkan build backend is available."
+    else
+      GPU_DETAIL="Vulkan GPU detected ($GPU_NAME), but glslc is unavailable; CPU fallback selected."
+    fi
   fi
 fi
-echo "[UMN AI Worker] GPU scan: backend=$GPU_BACKEND name=${GPU_NAME:-none}; CPU fallback remains enabled."
+if [[ "$GPU_DETECTED" == "true" ]]; then
+  echo "[UMN AI Worker GPU] DETECTED: device=${GPU_NAME:-unknown}; backend=$GPU_BACKEND; $GPU_DETAIL"
+else
+  echo "[UMN AI Worker GPU] NOT DETECTED: no supported GPU hardware is visible; CPU mode selected."
+fi
 
 BUILD_MARKER=".umn-llama.cpp/build/umn-gpu-backend.txt"
 if [[ ! -x .umn-llama.cpp/build/bin/llama-server ]] || [[ ! -f "$BUILD_MARKER" ]] || [[ "$(cat "$BUILD_MARKER" 2>/dev/null || true)" != "$GPU_BACKEND" ]]; then
@@ -102,19 +126,8 @@ if [[ ! -s "$MODEL_FILE" ]]; then
 fi
 test -s "$MODEL_FILE"
 
-DRAFT_MODEL_FILE="$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
-if [[ ! -s "$DRAFT_MODEL_FILE" ]]; then
-  echo "[UMN AI Worker] Downloading the small speculative decoding draft model (optional)."
-  if curl -fL --retry 3 --retry-all-errors --connect-timeout 15 \
-    "https://huggingface.co/SandLogicTechnologies/Qwen3-GGUF/resolve/18f7940/Qwen_Qwen3-0.6B-Q4_K_M.gguf" \
-    -o "$DRAFT_MODEL_FILE"; then
-    if ! echo "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14  $DRAFT_MODEL_FILE" | sha256sum -c -; then
-      rm -f "$DRAFT_MODEL_FILE"
-    fi
-  else
-    rm -f "$DRAFT_MODEL_FILE"
-  fi
-fi
+# Remove any draft artifact restored from an older runner cache; only Qwen3-4B is used.
+rm -f "$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
 
 CORES="$(nproc)"
 THREADS="$(( (CORES * 50 + 99) / 100 ))"
@@ -144,11 +157,6 @@ BASE_ARGS=(
 LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
 FLASH_ARGS=()
 if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
-SPEC_ARGS=()
-if [[ -s "$DRAFT_MODEL_FILE" ]] && grep -q -- '--spec-draft-model' <<< "$LLAMA_HELP" && grep -q -- '--spec-type' <<< "$LLAMA_HELP"; then
-  SPEC_ARGS=(--spec-type draft-simple --spec-draft-model "$DRAFT_MODEL_FILE" --spec-draft-n-max 4 --spec-draft-threads 1)
-fi
-
 start_worker_server() {
   sudo systemctl stop umn-ai-worker.service >/dev/null 2>&1 || true
   sudo systemd-run --unit=umn-ai-worker --property="CPUQuota=$CPU_QUOTA%" \
@@ -168,30 +176,60 @@ start_worker_server() {
   return 1
 }
 
-echo "[UMN AI Worker] Starting Qwen3 worker with CPU quota=$CPU_QUOTA% ($THREADS threads); GPU=$GPU_BACKEND."
-if [[ "${#SPEC_ARGS[@]}" -gt 0 ]] && start_worker_server "${FLASH_ARGS[@]}" "${SPEC_ARGS[@]}"; then
-  echo "[UMN AI Worker] Speculative decoding enabled."
-elif start_worker_server "${FLASH_ARGS[@]}"; then
-  echo "[UMN AI Worker] Started without speculative decoding."
-elif [[ "$GPU_BACKEND" != "none" ]]; then
-  echo "::warning::GPU runtime failed; retrying the worker on CPU with the same 50% CPU quota."
-  GPU_BACKEND="none"
-  GPU_NAME=""
-  GPU_LAYERS=0
-  for index in "${!BASE_ARGS[@]}"; do
-    if [[ "${BASE_ARGS[$index]}" == "--n-gpu-layers" ]]; then
-      BASE_ARGS[$((index + 1))]="0"
-      break
+echo "[UMN AI Worker] Starting single-model Qwen3-4B worker with CPU quota=$CPU_QUOTA% ($THREADS threads); draft model/speculative decoding disabled."
+if ! start_worker_server "${FLASH_ARGS[@]}"; then
+  echo "::warning::Optimized Qwen3-4B worker startup failed; retrying without Flash Attention."
+  if ! start_worker_server; then
+    if [[ "$GPU_BACKEND" != "none" ]]; then
+      echo "::warning::GPU runtime failed; retrying Qwen3-4B on CPU with the same 50% CPU quota."
+      GPU_BACKEND="none"
+      GPU_LAYERS=0
+      GPU_DETAIL="GPU detected ($GPU_NAME), but llama.cpp GPU startup failed; CPU fallback is active."
+      for index in "${!BASE_ARGS[@]}"; do
+        if [[ "${BASE_ARGS[$index]}" == "--n-gpu-layers" ]]; then
+          BASE_ARGS[$((index + 1))]="0"
+          break
+        fi
+      done
+      if ! start_worker_server; then
+        echo "::error::Qwen3-4B worker could not start on GPU or CPU."
+        exit 1
+      fi
+    else
+      echo "::error::Qwen3-4B worker could not start."
+      exit 1
     fi
-  done
-  start_worker_server || start_worker_server
+  fi
+fi
+
+GPU_OFFLOAD_LINE="$(grep -Eio 'offloaded [1-9][0-9]*/[0-9]+ layers to GPU' logs/umn-ai-worker.log 2>/dev/null | tail -n 1 || true)"
+if [[ "$GPU_BACKEND" != "none" && "$GPU_LAYERS" -gt 0 && -n "$GPU_OFFLOAD_LINE" ]]; then
+  GPU_ACTIVE=true
+  GPU_DETAIL="GPU detected and llama.cpp confirmed offload: $GPU_OFFLOAD_LINE."
 else
-  start_worker_server
+  GPU_ACTIVE=false
+  GPU_LAYERS=0
+  if [[ "$GPU_DETECTED" == "true" ]]; then
+    GPU_DETAIL="GPU detected ($GPU_NAME), but no successful llama.cpp GPU layer offload was confirmed; inference is running on CPU."
+    GPU_BACKEND="none"
+  else
+    GPU_DETAIL="No supported GPU device detected; inference is running on CPU."
+  fi
+fi
+if [[ "$GPU_ACTIVE" == "true" ]]; then
+  echo "[UMN AI Worker GPU] ACTIVE: device=$GPU_NAME; backend=$GPU_BACKEND; $GPU_OFFLOAD_LINE"
+elif [[ "$GPU_DETECTED" == "true" ]]; then
+  echo "[UMN AI Worker GPU] DETECTED BUT NOT USED: device=$GPU_NAME; CPU fallback active. $GPU_DETAIL"
+else
+  echo "[UMN AI Worker GPU] NOT DETECTED: CPU inference active."
 fi
 
 {
   echo "UMN_AI_GPU_BACKEND=$GPU_BACKEND"
   echo "UMN_AI_GPU_NAME=$GPU_NAME"
+  echo "UMN_AI_GPU_DETECTED=$GPU_DETECTED"
+  echo "UMN_AI_GPU_ACTIVE=$GPU_ACTIVE"
+  echo "UMN_AI_GPU_DETAIL=$GPU_DETAIL"
   echo "UMN_AI_DISTRIBUTED_WORKER=true"
 } >> "$GITHUB_ENV"
 export UMN_AI_GPU_BACKEND="$GPU_BACKEND" UMN_AI_GPU_NAME="$GPU_NAME"
