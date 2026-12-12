@@ -57,14 +57,36 @@ if [[ ! -x .umn-llama.cpp/build/bin/llama-server ]] || [[ ! -f "$BUILD_MARKER" ]
     rm -rf .umn-llama.cpp
     git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp
   fi
-  cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
-    -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DGGML_OPENMP=ON \
-    -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS \
-    -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" \
-    -DGGML_HIP=OFF -DGGML_SYCL=OFF -DGGML_METAL=OFF -DLLAMA_BUILD_SERVER=ON
   BUILD_JOBS="$(nproc)"
   [[ "$BUILD_JOBS" -le 4 ]] || BUILD_JOBS=4
-  cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server
+  configure_llama() {
+    cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+      -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DGGML_OPENMP=ON \
+      -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS \
+      -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" \
+      -DGGML_HIP="$GGML_HIP" -DGGML_SYCL="$GGML_SYCL" -DGGML_METAL=OFF -DLLAMA_BUILD_SERVER=ON
+  }
+  build_llama() {
+    cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server
+  }
+  if ! configure_llama || ! build_llama; then
+    if [[ "$GPU_BACKEND" != "none" ]]; then
+      echo "::warning::GPU llama.cpp build failed; rebuilding a CPU-only worker."
+      GPU_BACKEND="none"
+      GPU_NAME=""
+      GGML_CUDA=OFF
+      GGML_HIP=OFF
+      GGML_SYCL=OFF
+      GGML_VULKAN=OFF
+      GPU_LAYERS=0
+      rm -rf .umn-llama.cpp/build
+      configure_llama
+      build_llama
+    else
+      echo "::warning::CPU llama.cpp build failed; Admin remains the fallback."
+      exit 1
+    fi
+  fi
   printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
 else
   echo "[UMN AI Worker] Reusing cached llama.cpp build for $GPU_BACKEND."
