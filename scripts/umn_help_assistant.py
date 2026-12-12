@@ -463,7 +463,8 @@ def register_help_assistant(app, context_provider):
                                       params={"instance_id": instance_id}, timeout=(5, 10))
             return jsonify(ok=True, providers=data.get("providers", []),
                            local_available=bool(data.get("local_available")),
-                           local_model=str(data.get("local_model") or "llama.cpp"),
+                           local_model=str(data.get("local_model") or "qwen3:4b"),
+                           local_models=data.get("local_models", []),
                            distributed_worker_count=int(data.get("distributed_worker_count") or 0),
                            distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
                            distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 50))
@@ -553,14 +554,20 @@ def register_help_assistant(app, context_provider):
                 provider_slot = int(payload.get("provider_slot") or 0)
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+            if mode not in {"local", "cloud"}:
+                return jsonify(ok=False,error="Mod AI invalid."),400
+            if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b"}:
+                return jsonify(ok=False,error="Model AI local invalid."),400
             token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
-                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot}, timeout=(2, 15))
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,
+                 "local_model":local_model}, timeout=(2, 15))
             token_issue_seconds = time.monotonic() - token_started
             stream_started = time.monotonic()
             upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
-                      "mode":mode,"provider_slot":provider_slot},
+                      "mode":mode,"provider_slot":provider_slot,"local_model":local_model},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,610),stream=True)
             upstream_headers_seconds = time.monotonic() - stream_started
@@ -635,10 +642,14 @@ def register_help_assistant(app, context_provider):
             mode=str(payload.get("mode") or "cloud")
             try: provider_slot=int(payload.get("provider_slot") or 0)
             except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
+            local_model=str(payload.get("local_model") or "qwen3:4b") if mode=="local" else ""
+            if mode not in {"local","cloud"}: return jsonify(ok=False,error="Mod AI invalid."),400
+            if mode=="local" and local_model not in {"qwen3:4b","gemma4:e2b"}:
+                return jsonify(ok=False,error="Model AI local invalid."),400
             token_data=_admin_api_request("POST","/api/ai/llama/token",
-                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot},timeout=(5,15))
+                {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,"local_model":local_model},timeout=(5,15))
             response=_ai_http_request("POST","http://"+str(admin_address)+":8787/api/v1/ai/chat/"+instance_id,
-                json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot},
+                json={"messages":clean,"context":context,"mode":mode,"provider_slot":provider_slot,"local_model":local_model},
                 headers={"Accept":"application/json","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,185),stream=False)
             try:data=response.json()
