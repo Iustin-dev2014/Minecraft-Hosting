@@ -35,7 +35,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v4
       with:
-        fetch-depth: 0
+        fetch-depth: 1
     - name: Restore newest committed server data from the user repository
       shell: bash
       run: |
@@ -49,12 +49,18 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+    - name: Restore Python package download cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pip
+        key: umn-hosting-pip-${{ runner.os }}-py312-v1
+        restore-keys: |
+          umn-hosting-pip-${{ runner.os }}-py312-
     - name: Prepare encrypted state bridge runtime
       shell: bash
       run: |
         set -euo pipefail
         python -m venv .venv
-        .venv/bin/python -m pip install --upgrade pip
         .venv/bin/python -m pip install requests cryptography
         test -x .venv/bin/python
         .venv/bin/python -c 'import requests, cryptography; print("[UMN] Encrypted state bridge runtime ready.")'
@@ -906,8 +912,20 @@ jobs:
         set -euo pipefail
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
-        sudo apt-get update
-        sudo apt-get install -y curl wget jq unzip zip git gnupg libcap2-bin dnsutils build-essential cmake libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
+        REQUIRED_PACKAGES=(curl wget jq unzip zip git gnupg libcap2-bin dnsutils build-essential cmake libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools)
+        MISSING_PACKAGES=()
+        for package in "${REQUIRED_PACKAGES[@]}"; do
+          if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+            MISSING_PACKAGES+=("$package")
+          fi
+        done
+        if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+          echo "[UMN startup] Installing missing system packages only: ${MISSING_PACKAGES[*]}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${MISSING_PACKAGES[@]}"
+        else
+          echo "[UMN startup] All required system packages are already present; skipping apt update/install."
+        fi
         sudo setcap cap_net_bind_service=+ep "$(readlink -f .venv/bin/python)"
         getcap "$(readlink -f .venv/bin/python)" || true
         .venv/bin/python -m pip install flask psutil requests pyjwt cryptography
@@ -934,13 +952,8 @@ jobs:
         fi
         echo "[UMN AI] Hosting is a client of the Admin AI gateway; no local model is installed or started."
 
-    - name: Run UMN AI assistant tests
-      shell: bash
-      run: |
-        set -euo pipefail
-        .venv/bin/python -m py_compile scripts/umn_help_assistant.py
-        .venv/bin/python -m unittest discover -s website-hosting/tests -p 'test_*.py' -v
-
+    # Full Hosting assistant and website test suites run in dedicated CI workflows
+    # on every relevant code change; don't rerun them on every service restart.
     - name: Restore Owner credentials from private Admin
       shell: bash
       run: |
