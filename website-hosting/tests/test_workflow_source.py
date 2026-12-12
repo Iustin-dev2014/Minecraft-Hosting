@@ -160,6 +160,11 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("finance_username = finance_session_owner_username(username)", workflow)
         self.assertIn("finance_session_owner_username(session.get('username')) != username", workflow)
         self.assertIn("owner_accounts = [name for name, user in users.items()", workflow)
+        login_start = workflow.index("@app.post('/api/login')")
+        login_end = workflow.index("@app.post('/api/login/2fa/complete')", login_start)
+        owner_login = workflow[login_start:login_end]
+        self.assertIn("request.headers.get('Origin')", owner_login)
+        self.assertIn("'parent_origin': parent_origin", owner_login)
     def test_public_shop_has_native_login_and_allows_login_api_before_session(self):
         root = Path(__file__).resolve().parents[2]
         finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
