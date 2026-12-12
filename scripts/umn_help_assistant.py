@@ -298,7 +298,7 @@ async function sendMessage(){
   finalData=data;
   raw=String(data.reply||'');
   if(!raw)throw Error('Motorul AI a returnat un răspuns gol.');
-  statusEl.textContent='Răspunsul complet a fost primit. Pregătesc afișarea…';
+  statusEl.textContent=data.cached?'⚡ Răspuns recuperat instant din memoria persistentă UMN.':'Răspunsul complet a fost primit. Pregătesc afișarea…';
   live.classList.remove('live');
   live.textContent=raw;
   const reply=finalData.reply||'Am primit răspunsul.';
