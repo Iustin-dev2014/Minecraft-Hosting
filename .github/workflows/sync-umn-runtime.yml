@@ -6,6 +6,11 @@ on:
       - main
     paths:
       - "scripts/umn_help_assistant.py"
+      - "scripts/umn_ai_worker.py"
+      - ".github/scripts/umn-ai-worker-start.sh"
+      - ".github/workflows/hosting-V1.19-umn.yml"
+      - ".github/workflows/hosting-dispatch.yml"
+      - ".github/workflows/umn-ai-ci.yml"
       - "website-hosting/umn_financial.py"
       - "website-hosting/tests/test_help_assistant.py"
       - "website-hosting/tests/test_umn_financial_ai_credits.py"
@@ -33,9 +38,16 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             scripts/umn_help_assistant.py \
+            scripts/umn_ai_worker.py \
             website-hosting/umn_financial.py \
             website-hosting/tests/test_help_assistant.py \
             website-hosting/tests/test_umn_financial_ai_credits.py
+          bash -n .github/scripts/umn-ai-worker-start.sh
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "[UMN] YAML syntax valid: #{file}" }' \
+            .github/workflows/hosting-V1.19-umn.yml \
+            .github/workflows/hosting-dispatch.yml \
+            .github/workflows/umn-ai-ci.yml \
+            .github/workflows/sync-umn-runtime.yml
           git diff --check
 
       - name: Mirror approved UMN runtime files
@@ -46,14 +58,25 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --no-tags origin umn-runtime
           git switch -C umn-runtime --track origin/umn-runtime
-          for file in scripts/umn_help_assistant.py website-hosting/umn_financial.py website-hosting/tests/test_help_assistant.py website-hosting/tests/test_umn_financial_ai_credits.py; do
+          files=(
+            scripts/umn_help_assistant.py
+            scripts/umn_ai_worker.py
+            .github/scripts/umn-ai-worker-start.sh
+            .github/workflows/hosting-V1.19-umn.yml
+            .github/workflows/hosting-dispatch.yml
+            .github/workflows/umn-ai-ci.yml
+            website-hosting/umn_financial.py
+            website-hosting/tests/test_help_assistant.py
+            website-hosting/tests/test_umn_financial_ai_credits.py
+          )
+          for file in "${files[@]}"; do
             if git cat-file -e "$GITHUB_SHA:$file" 2>/dev/null; then
               git checkout "$GITHUB_SHA" -- "$file"
             else
               git rm -f --ignore-unmatch -- "$file"
             fi
           done
-          git add -A -- scripts/umn_help_assistant.py website-hosting/umn_financial.py website-hosting/tests/test_help_assistant.py website-hosting/tests/test_umn_financial_ai_credits.py
+          git add -A -- "${files[@]}"
           if git diff --cached --quiet; then
             echo "[UMN] umn-runtime already matches approved runtime files."
             exit 0
@@ -62,7 +85,7 @@ jobs:
           for attempt in 1 2 3 4 5; do
             if git push origin HEAD:refs/heads/umn-runtime; then
               git fetch --no-tags origin umn-runtime
-              git diff --exit-code FETCH_HEAD -- scripts/umn_help_assistant.py website-hosting/umn_financial.py website-hosting/tests/test_help_assistant.py website-hosting/tests/test_umn_financial_ai_credits.py
+              git diff --exit-code FETCH_HEAD -- "${files[@]}"
               echo "[UMN] Approved UMN runtime files verified on umn-runtime."
               exit 0
             fi
