@@ -31,7 +31,21 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         self.root_patch.stop()
         self.temp.cleanup()
 
-    def test_shop_handoff_opens_checkout_with_verified_owner_session(self):
+    def test_shop_opens_without_handoff_and_expired_shop_tokens_are_ignored(self):
+        with self.client.session_transaction(base_url="https://dashboard.umn.internal") as state:
+            state["username"] = "owner"
+            state["csrf"] = "csrf-test"
+        opened = self.client.get("https://dashboard.umn.internal/shop/open")
+        self.assertEqual(opened.status_code, 302)
+        self.assertEqual(opened.headers["Location"], "https://shop.umn.internal/shop")
+        page = self.client.get("https://shop.umn.internal/shop")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"UMN Shop", page.data)
+        stale = self.client.get("https://shop.umn.internal/shop?handoff=expired-token&payment=success")
+        self.assertEqual(stale.status_code, 303)
+        self.assertEqual(stale.headers["Location"], "/shop?payment=success")
+
+    def test_ai_credit_checkout_uses_same_origin_without_domain_handoff(self):
         token = "A" * 40
         order = {"order_id": "UMN-AICREDIT-" + "B" * 20, "invoice": "UMN-AIINV-" + "C" * 18,
                  "owner_login": "owner", "credits_minor": 100, "charge_minor": 500,
@@ -45,18 +59,16 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
         with patch.object(MODULE, "admin_finance_call", side_effect=admin_call):
             first = self.client.get("https://shop.umn.internal/ai-credits/open/" + token)
             self.assertEqual(first.status_code, 303)
-            self.assertIn("checkout.api.umn.internal/account/buy/ai-credits/" + token, first.headers["Location"])
             checkout_url = first.headers["Location"]
-            second = self.client.get(checkout_url)
-            self.assertEqual(second.status_code, 303)
-            page = self.client.get("https://checkout.api.umn.internal/account/buy/ai-credits/" + token)
+            self.assertEqual(checkout_url, "https://shop.umn.internal/account/buy/ai-credits/" + token)
+            page = self.client.get(checkout_url)
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Adres", page.data)
         self.assertIn(b"Cod po", page.data)
         self.assertIn(b"Pay Securely", page.data)
-
     def test_ai_credit_payment_validates_billing_address_and_debits_virtual_card(self):
         owner = "owner"
+        card_owner = "friend"
         card_id = "UMN-CARD-" + "A" * 18
         pan = "4242424242424242"
         cvv = "123"
@@ -67,11 +79,15 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO cards(card_id,owner,network,pan_digest,last4,exp_month,exp_year,cvv_digest,holder,design,status,created,pan_cipher) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (card_id, owner, "VISA", MODULE.mac(pan), pan[-4:], expiry_month, expiry_year,
-                 MODULE.mac(card_id + ":" + cvv), "UMN Owner", "blue", "ACTIVE", int(time.time()), None),
+                (card_id, card_owner, "VISA", MODULE.mac(pan), pan[-4:], expiry_month, expiry_year,
+                 MODULE.mac(card_id + ":" + cvv), "UMN Friend", "blue", "ACTIVE", int(time.time()), None),
+            )
+            conn.execute(
+                "INSERT INTO card_shares(card_id,owner,grantee,status,created) VALUES(?,?,?,'ACTIVE',?)",
+                (card_id, card_owner, owner, int(time.time())),
             )
             conn.commit()
-            row = conn.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?", (owner, MODULE.mac(pan))).fetchone()
+            row = conn.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?", (card_owner, MODULE.mac(pan))).fetchone()
             self.assertIsNotNone(row)
             self.assertEqual(row["status"], "ACTIVE")
             self.assertEqual(row["exp_month"], expiry_month)
@@ -94,7 +110,7 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             if action == "/ai-credits/declined":
                 return {"ok": True, "status": "DECLINED"}, 200
             raise AssertionError(action)
-        with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
+        with self.client.session_transaction(base_url="https://shop.umn.internal") as state:
             state["username"] = owner
             state["csrf"] = "csrf-test"
             state["owner_finance_reauth_until"] = int(time.time()) + 300
@@ -108,13 +124,15 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             response = self.client.post(
                 "/api/account/buy/ai-credits/" + "D" * 40,
                 json=payload, headers={"X-CSRF-Token": "csrf-test"},
-                base_url="https://checkout.api.umn.internal",
+                base_url="https://shop.umn.internal",
             )
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual(response.get_json()["status"], "PAID")
         self.assertEqual([x[2] for x in calls], [
             "/ai-credits/order/" + "D" * 40, "/cards/" + card_id + "/debit", "/ai-credits/purchase"
         ])
+        self.assertEqual(calls[1][1], card_owner, "The friend's card must be debited from the cardholder account.")
+        self.assertEqual(calls[-1][1], owner, "The purchased AI credits must still belong to the buyer.")
         self.assertEqual(calls[-1][3]["billing_address"]["postal_code"], "610000")
 
 
