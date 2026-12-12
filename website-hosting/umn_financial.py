@@ -525,6 +525,8 @@ def _renew_premium_once():
 
 def _subscription_worker(app):
  import time as _time
+ while app.config.get("UMN_FINANCE_DB_READY") is not True:
+  _time.sleep(10)
  while True:
   try:
    with app.app_context():
@@ -536,7 +538,7 @@ def _subscription_worker(app):
 @bp.record_once
 def _start_subscription_worker(state):
  app=state.app
- if app.testing:return
+ if app.testing or "UMN_FINANCE_DB_READY" not in app.config:return
  key=id(app)
  with _SUBSCRIPTION_WORKERS_LOCK:
   if key in _SUBSCRIPTION_WORKERS:return
