@@ -34,7 +34,7 @@ def db():
  allowance_messages INTEGER NOT NULL DEFAULT 40000,allowance_processing INTEGER NOT NULL DEFAULT 40000,
  used_tokens INTEGER NOT NULL DEFAULT 0,used_messages INTEGER NOT NULL DEFAULT 0,
  used_processing INTEGER NOT NULL DEFAULT 0,last_charge_reference TEXT,
- cancel_requested_at INTEGER,billing_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
+ cancel_requested_at INTEGER,billing_json TEXT NOT NULL DEFAULT '{}',quota_reset_at INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
 );
  CREATE TABLE IF NOT EXISTS subscription_checkouts(
   token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,amount_minor INTEGER NOT NULL,
@@ -43,6 +43,7 @@ def db():
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
  if "billing_json" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
+ if "quota_reset_at" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN quota_reset_at INTEGER NOT NULL DEFAULT 0")
  checkout_cols={r[1] for r in c.execute("PRAGMA table_info(subscription_checkouts)").fetchall()}
  if "billing_json" not in checkout_cols:c.execute("ALTER TABLE subscription_checkouts ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  c.commit();return c
@@ -418,9 +419,9 @@ def subscription_checkout_pay(token):
   if status>=400:c.rollback();return err(str(debit.get("error") or "UMN Bank a refuzat plata."),status)
   plan=str(checkout["plan"]);period=30*86400 if plan=="monthly" else 365*86400
   c.execute("""INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
-   carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,billing_json,created_at,updated_at)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,json.dumps(billing),now,now))
+   carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,billing_json,quota_reset_at,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,json.dumps(billing),now+30*86400,now,now))
   c.execute("UPDATE subscription_checkouts SET status='PAID',billing_json=? WHERE token_hash=?",(json.dumps(billing),mac(token)))
   c.commit()
   website_entitlement=False
@@ -459,9 +460,9 @@ def subscription_subscribe():
   if status>=400:c.rollback();return err(str(debit.get("error") or "UMN Bank a refuzat plata."),status)
   period=30*86400 if plan=="monthly" else 365*86400
   c.execute("""INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
-   carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,created_at,updated_at)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,now,now))
+   carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,quota_reset_at,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,now+30*86400,now,now))
   c.commit()
   website_entitlement=False
   try:
