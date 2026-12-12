@@ -131,13 +131,57 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["reply"], "Răspuns complet")
 
+    def test_local_chat_forwards_selected_model_to_admin_token_and_inference(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "reply": "Gemma answer", "action": None}
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
+             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}) as issue_token, \
+             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()) as inference:
+            response = self.client.post("/api/help/chat", json={
+                "messages": [{"role": "user", "content": "Salut"}],
+                "include_context": False, "mode": "local", "provider_slot": 0,
+                "local_model": "gemma4:e2b"
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["reply"], "Gemma answer")
+        self.assertEqual(issue_token.call_args.args[2]["local_model"], "gemma4:e2b")
+        self.assertEqual(inference.call_args.kwargs["json"]["local_model"], "gemma4:e2b")
+
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="aiMode"', response.data)
         self.assertIn(b'id="providerSlot"', response.data)
+        self.assertIn(b'id="localModel"', response.data)
+        self.assertIn(b'Qwen3-4B', response.data)
+        self.assertIn(b'Gemma 4 E2B', response.data)
         self.assertIn(b'id="localAiWarning"', response.data)
         self.assertIn(b'/api/help/ai/options', response.data)
+
+    def test_local_model_options_are_forwarded_from_admin(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "providers": [],
+                        "local_available": True, "local_model": "qwen3:4b",
+                        "local_models": [
+                            {"id": "qwen3:4b", "label": "Qwen3-4B", "available": True},
+                            {"id": "gemma4:e2b", "label": "Gemma 4 E2B", "available": True},
+                        ],
+                        "distributed_worker_count": 1,
+                        "distributed_worker_gpu_count": 0,
+                        "distributed_worker_cpu_budget_percent": 50}
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123"}), \
+             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+            response = self.client.get("/api/help/ai/options")
+        self.assertEqual(response.status_code, 200)
+        models = response.get_json()["local_models"]
+        self.assertEqual([item["id"] for item in models], ["qwen3:4b", "gemma4:e2b"])
 
     def test_chat_uses_complete_response_and_animated_waiting_bubble(self):
         response = self.client.get("/help")
