@@ -24,7 +24,18 @@ def db():
  CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS domain_handoffs(token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,target_host TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS card_shares(card_id TEXT NOT NULL,owner TEXT NOT NULL,grantee TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created INTEGER NOT NULL,PRIMARY KEY(card_id,grantee));""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
+ CREATE TABLE IF NOT EXISTS card_shares(card_id TEXT NOT NULL,owner TEXT NOT NULL,grantee TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created INTEGER NOT NULL,PRIMARY KEY(card_id,grantee));
+ CREATE TABLE IF NOT EXISTS subscriptions(
+ subscription_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,card_id TEXT NOT NULL,
+ status TEXT NOT NULL,amount_minor INTEGER NOT NULL,started_at INTEGER NOT NULL,
+ period_start INTEGER NOT NULL,period_end INTEGER NOT NULL,next_charge_at INTEGER NOT NULL,
+ carry_tokens INTEGER NOT NULL DEFAULT 0,carry_messages INTEGER NOT NULL DEFAULT 0,
+ carry_processing INTEGER NOT NULL DEFAULT 0,allowance_tokens INTEGER NOT NULL DEFAULT 1000000,
+ allowance_messages INTEGER NOT NULL DEFAULT 40000,allowance_processing INTEGER NOT NULL DEFAULT 40000,
+ used_tokens INTEGER NOT NULL DEFAULT 0,used_messages INTEGER NOT NULL DEFAULT 0,
+ used_processing INTEGER NOT NULL DEFAULT 0,last_charge_reference TEXT,
+ cancel_requested_at INTEGER,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
+);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  c.commit();return c
 def issue_domain_handoff(owner,target_host):
@@ -310,6 +321,210 @@ def share_card(cid):
  if enabled:c.execute("INSERT INTO card_shares(card_id,owner,grantee,status,created) VALUES(?,?,?,'ACTIVE',?) ON CONFLICT(card_id,grantee) DO UPDATE SET status='ACTIVE',created=excluded.created",(cid,u,grantee,int(time.time())))
  else:c.execute("UPDATE card_shares SET status='REVOKED' WHERE card_id=? AND owner=? AND grantee=?",(cid,u,grantee))
  c.commit();c.close();return jsonify(ok=True,card_id=cid,grantee=grantee,shared=enabled)
+
+
+# UMN Premium subscriptions — all charges stay inside UMN Bank.
+_SUBSCRIPTION_WORKERS=set()
+_SUBSCRIPTION_WORKERS_LOCK=__import__("threading").RLock()
+PREMIUM_MONTHLY_MINOR=7199
+PREMIUM_ANNUAL_MINOR=69110
+PREMIUM_TOKENS=1000000
+PREMIUM_MESSAGES=40000
+PREMIUM_PROCESSING=40000
+
+def _subscription_public(row):
+ if not row:return None
+ d=dict(row)
+ for key in ("carry_tokens","carry_messages","carry_processing","allowance_tokens","allowance_messages","allowance_processing","used_tokens","used_messages","used_processing"):
+  d[key]=int(d.get(key) or 0)
+ d["remaining_tokens"]=max(0,d["allowance_tokens"]+d["carry_tokens"]-d["used_tokens"])
+ d["remaining_messages"]=max(0,d["allowance_messages"]+d["carry_messages"]-d["used_messages"])
+ d["remaining_processing"]=max(0,d["allowance_processing"]+d["carry_processing"]-d["used_processing"])
+ return d
+
+def _subscription_reauth_ok():
+ return int(session.get("owner_finance_reauth_until") or 0)>=int(time.time())
+
+@bp.get("/api/subscriptions")
+def subscription_status():
+ u=who()
+ if not u:return err("Owner session required.",401)
+ c=db()
+ row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE','CANCELLED') ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
+ cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,exp_month,exp_year,holder,status FROM cards WHERE owner=? ORDER BY created DESC",(u,)).fetchall()]
+ c.close()
+ return jsonify(ok=True,subscription=_subscription_public(row),cards=cards,monthly_price_minor=PREMIUM_MONTHLY_MINOR,annual_price_minor=PREMIUM_ANNUAL_MINOR,
+  benefits={"tokens":PREMIUM_TOKENS,"messages":PREMIUM_MESSAGES,"processing":PREMIUM_PROCESSING,"discount_percent":40,"website_hosting_full":True})
+
+@bp.post("/api/subscriptions/subscribe")
+def subscription_subscribe():
+ u=who()
+ if not u:return err("Owner session required.",401)
+ if not csrf():return err("CSRF validation failed.",403)
+ if not _subscription_reauth_ok():return err("reauth_required",401)
+ d=request.get_json(silent=True) or {};plan=str(d.get("plan") or "").lower();card_id=str(d.get("card_id") or "")
+ if plan not in {"monthly","annual"}:return err("Plan Premium invalid.")
+ amount=PREMIUM_MONTHLY_MINOR if plan=="monthly" else PREMIUM_ANNUAL_MINOR
+ c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  existing=c.execute("SELECT subscription_id FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE')",(u,)).fetchone()
+  card=c.execute("SELECT * FROM cards WHERE card_id=? AND owner=? AND status='ACTIVE'",(card_id,u)).fetchone()
+  if existing:c.rollback();return err("Există deja un abonament UMN Premium activ sau cu plată restantă.",409)
+  if not card:c.rollback();return err("Selectează un card UMN activ, emis de contul tău.",404)
+  now=int(time.time());sid="UMN-PREMIUM-"+secrets.token_hex(10).upper()
+  ref="UMN-SHOP-SUB-"+sid
+  try:
+   debit,status=admin_finance_call("POST",u,{"owner":u,"card_id":card_id,"reference":ref,"amount_minor":amount},"/cards/"+card_id+"/debit")
+  except Exception as exc:
+   c.rollback();return err("UMN Bank nu este disponibil: "+str(exc),503)
+  if status==402:c.rollback();return err("Sold insuficient pe cardul UMN selectat.",402)
+  if status>=400:c.rollback();return err(str(debit.get("error") or "UMN Bank a refuzat plata."),status)
+  period=30*86400 if plan=="monthly" else 365*86400
+  c.execute("""INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
+   carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,now,now))
+  c.commit()
+  row=c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(sid,)).fetchone()
+  return jsonify(ok=True,subscription=_subscription_public(row),charged_minor=amount,currency="RON"),201
+ except Exception:
+  c.rollback()
+  raise
+ finally:c.close()
+
+@bp.post("/api/subscriptions/cancel")
+def subscription_cancel():
+ u=who()
+ if not u:return err("Owner session required.",401)
+ if not csrf():return err("CSRF validation failed.",403)
+ if not _subscription_reauth_ok():return err("reauth_required",401)
+ c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE') ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
+  if not row:c.rollback();return err("Nu există un abonament activ.",404)
+  now=int(time.time());refund=0
+  if row["plan"]=="annual":
+   unused=max(0,int(row["period_end"])-now)
+   unused_months=min(12,unused//(30*86400))
+   refund=unused_months*5992
+   if refund:
+    ref="UMN-SHOP-SUB-REFUND-"+str(row["subscription_id"])
+    result,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":refund,"reason":"Refund UMN Premium anual pentru lunile neutilizate"},"/credit")
+    if status>=400:c.rollback();return err(str(result.get("error") or "Rambursarea virtuală nu a putut fi efectuată."),status)
+  c.execute("UPDATE subscriptions SET status='CANCELLED',cancel_requested_at=?,updated_at=? WHERE subscription_id=?",(now,now,row["subscription_id"]))
+  c.commit()
+  return jsonify(ok=True,cancelled=True,virtual_refund_minor=refund,refund_currency="RON",website_hosting_full_disabled=True)
+ except Exception:
+  c.rollback();raise
+ finally:c.close()
+
+@bp.post("/api/subscriptions/pay-in-advance")
+def subscription_pay_in_advance():
+ u=who()
+ if not u:return err("Owner session required.",401)
+ if not csrf():return err("CSRF validation failed.",403)
+ if not _subscription_reauth_ok():return err("reauth_required",401)
+ c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status='ACTIVE' ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
+  if not row:c.rollback();return err("Nu există un abonament activ.",404)
+  now=int(time.time());amount=int(row["amount_minor"]);ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
+  result,status=admin_finance_call("POST",u,{"owner":u,"card_id":row["card_id"],"reference":ref,"amount_minor":amount},"/cards/"+row["card_id"]+"/debit")
+  if status>=400:c.rollback();return err(str(result.get("error") or "Plata în avans a eșuat."),status)
+  period=30*86400 if row["plan"]=="monthly" else 365*86400
+  next_at=max(now,int(row["next_charge_at"]))+period
+  c.execute("UPDATE subscriptions SET next_charge_at=?,period_end=?,last_charge_reference=?,updated_at=? WHERE subscription_id=?",
+   (next_at,next_at,ref,now,row["subscription_id"]))
+  c.commit()
+  return jsonify(ok=True,paid_minor=amount,next_charge_at=next_at)
+ except Exception:
+  c.rollback();raise
+ finally:c.close()
+
+@bp.post("/api/subscriptions/consume")
+def subscription_consume():
+ u=who()
+ if not u:return err("Owner session required.",401)
+ d=request.get_json(silent=True) or {}
+ try:
+  tokens=max(0,min(100000000,int(d.get("tokens",0) or 0)))
+  messages=max(0,min(1000000,int(d.get("messages",0) or 0)))
+  processing=max(0,min(100000000,int(d.get("processing",0) or 0)))
+ except (TypeError,ValueError):return err("Contoare de consum invalide.")
+ c=db()
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status='ACTIVE'",(u,)).fetchone()
+  if not row:c.rollback();return jsonify(ok=True,covered=False)
+  if (int(row["used_tokens"])+tokens>int(row["allowance_tokens"])+int(row["carry_tokens"])
+      or int(row["used_messages"])+messages>int(row["allowance_messages"])+int(row["carry_messages"])
+      or int(row["used_processing"])+processing>int(row["allowance_processing"])+int(row["carry_processing"])):
+   c.rollback();return jsonify(ok=True,covered=False,exhausted=True)
+  c.execute("UPDATE subscriptions SET used_tokens=used_tokens+?,used_messages=used_messages+?,used_processing=used_processing+?,updated_at=? WHERE subscription_id=?",
+   (tokens,messages,processing,int(time.time()),row["subscription_id"]))
+  c.commit()
+  return jsonify(ok=True,covered=True,remaining_tokens=int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"])-tokens,
+   remaining_messages=int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"])-messages,
+   remaining_processing=int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"])-processing)
+ except Exception:
+  c.rollback();raise
+ finally:c.close()
+
+def _renew_premium_once():
+ c=db();now=int(time.time())
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT * FROM subscriptions WHERE status='ACTIVE' AND next_charge_at<=? ORDER BY next_charge_at LIMIT 1",(now,)).fetchone()
+  if not row:c.rollback();return False
+  c.execute("UPDATE subscriptions SET status='PROCESSING',updated_at=? WHERE subscription_id=? AND status='ACTIVE'",(now,row["subscription_id"]))
+  if c.total_changes<1:c.rollback();return True
+  c.commit()
+  ref="UMN-SHOP-SUB-RENEW-"+str(row["subscription_id"])+"-"+str(int(row["next_charge_at"]))
+  try:
+   result,status=admin_finance_call("POST",row["owner"],{"owner":row["owner"],"card_id":row["card_id"],"reference":ref,"amount_minor":int(row["amount_minor"])},"/cards/"+row["card_id"]+"/debit")
+  except Exception as exc:result={"error":str(exc)};status=503
+  c.execute("BEGIN IMMEDIATE")
+  if status>=400:
+   c.execute("UPDATE subscriptions SET status='PAST_DUE',next_charge_at=?,updated_at=? WHERE subscription_id=?",(now+86400,now,row["subscription_id"]))
+  else:
+   period=30*86400 if row["plan"]=="monthly" else 365*86400
+   carry_t=max(0,int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"]))
+   carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
+   carry_p=max(0,int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"]))
+   next_at=max(now,int(row["next_charge_at"]))+period
+   c.execute("""UPDATE subscriptions SET status='ACTIVE',period_start=?,period_end=?,next_charge_at=?,
+    carry_tokens=?,carry_messages=?,carry_processing=?,used_tokens=0,used_messages=0,used_processing=0,
+    last_charge_reference=?,updated_at=? WHERE subscription_id=?""",
+    (now,next_at,next_at,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
+  c.commit()
+  return True
+ except Exception:
+  c.rollback();raise
+ finally:c.close()
+
+def _subscription_worker(app):
+ import time as _time
+ while True:
+  try:
+   with app.app_context():
+    for _ in range(10):
+     if not _renew_premium_once():break
+  except Exception:app.logger.exception("UMN Premium recurring billing cycle failed.")
+  _time.sleep(60)
+
+@bp.record_once
+def _start_subscription_worker(state):
+ app=state.app
+ if app.testing:return
+ key=id(app)
+ with _SUBSCRIPTION_WORKERS_LOCK:
+  if key in _SUBSCRIPTION_WORKERS:return
+  _SUBSCRIPTION_WORKERS.add(key)
+  __import__("threading").Thread(target=_subscription_worker,args=(app,),daemon=True,name="umn-premium-renewals").start()
+
 
 @bp.get("/shop/open")
 def open_shop_domain():
