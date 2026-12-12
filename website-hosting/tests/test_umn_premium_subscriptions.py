@@ -182,7 +182,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         with patch.object(MODULE, "admin_finance_call", side_effect=finance):
             verified = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/pay",
-                json={"number": pan, "month": 12, "year": 2035,
+                json={"card_holder": "Premium Owner", "number": pan, "month": 12, "year": 2035,
                       "cvv": MODULE.cvv_for(self.card_id), "billing_address": billing},
                 headers={"X-CSRF-Token": "premium-csrf"},
                 base_url="https://checkout.api.umn.internal",
