@@ -109,7 +109,13 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.get_json()["usage"]["used"]["messages"], 200)
 
     def test_complete_response_chat_route_returns_full_answer(self):
-        class FakeResponse:
+        class FakeTokenResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "token": "one-use"}
+
+        class FakeChatResponse:
             ok = True
             status_code = 200
             def json(self):
@@ -117,8 +123,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
 
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
                                             "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
-             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}), \
-             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+             patch.object(MODULE, "_ai_http_request", side_effect=[FakeTokenResponse(), FakeChatResponse()]):
             response = self.client.post("/api/help/chat", json={
                 "messages": [{"role": "user", "content": "Salut"}],
                 "include_context": False, "mode": "local", "provider_slot": 0
