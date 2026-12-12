@@ -132,15 +132,20 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.get_json()["reply"], "Răspuns complet")
 
     def test_local_chat_forwards_selected_model_to_admin_token_and_inference(self):
-        class FakeResponse:
+        class FakeTokenResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "token": "one-use"}
+        class FakeChatResponse:
             ok = True
             status_code = 200
             def json(self):
                 return {"ok": True, "reply": "Gemma answer", "action": None}
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
                                             "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
-             patch.object(MODULE, "_admin_api_request", return_value={"token": "one-use"}) as issue_token, \
-             patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()) as inference:
+             patch.object(MODULE, "_ai_http_request",
+                           side_effect=[FakeTokenResponse(), FakeChatResponse()]) as admin_calls:
             response = self.client.post("/api/help/chat", json={
                 "messages": [{"role": "user", "content": "Salut"}],
                 "include_context": False, "mode": "local", "provider_slot": 0,
@@ -148,8 +153,9 @@ class NeedHelpAssistantTests(unittest.TestCase):
             })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["reply"], "Gemma answer")
-        self.assertEqual(issue_token.call_args.args[2]["local_model"], "gemma4:e2b")
-        self.assertEqual(inference.call_args.kwargs["json"]["local_model"], "gemma4:e2b")
+        self.assertEqual(admin_calls.call_count, 2)
+        self.assertEqual(admin_calls.call_args_list[0].kwargs["json"]["local_model"], "gemma4:e2b")
+        self.assertEqual(admin_calls.call_args_list[1].kwargs["json"]["local_model"], "gemma4:e2b")
 
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
