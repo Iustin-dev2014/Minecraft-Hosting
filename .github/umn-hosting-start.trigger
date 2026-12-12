@@ -8,3 +8,4 @@ Hosting restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
 Deploy UMN checkout.api dedicated-host checkout sessions, one-time cross-host Owner handoff, and new-tab Shop checkout 2026-12-12T10:50Z
 Deploy UMN AI Credits retry-safe Finance debit and api.umn.internal:8443 Billing and Usage return route 2026-12-12T11:02Z
 Deploy revised AI credit checkout economics and detailed Shop/AI payment failure notifications 2026-12-12T12:05Z
+Deploy dual-model UMN AI workers Qwen3-4B + Gemma 4 E2B, shared 50% runner CPU budget, model-specific registration and verified 48-char bearer tokens; CI green 2026-12-12T14:04Z
