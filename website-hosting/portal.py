@@ -225,11 +225,31 @@ def redeem():
            (digest,_owner(),claims["kind"],int(claims["expires"]),int(time.time()),claims["license_id"],json.dumps(claims.get("features",[])),claims.get("recipient","")))
  c.commit();c.close()
  return jsonify(ok=True,expires=claims["expires"],kind=claims["kind"],features=claims.get("features",[]),max_sites=claims.get("max_sites",1))
+def _sync_premium_website_license(owner):
+ try:
+  entitlement=_admin_request("premium",{})
+ except Exception:
+  return False
+ digest=hashlib.sha256(("UMN-PREMIUM-ENTITLEMENT:"+str(owner)).encode("utf-8")).hexdigest()
+ c=_db();now=int(time.time())
+ if entitlement.get("active") is True and entitlement.get("license_id"):
+  c.execute("""INSERT OR REPLACE INTO licenses(hash,owner,kind,expires,used,created,license_id,features,recipient)
+   VALUES(?,?, 'full', ?,1,?,?,?,?)""",
+   (digest,owner,int(entitlement["expires"]),now,entitlement["license_id"],json.dumps(entitlement.get("features",[])),""))
+  active=True
+ else:
+  c.execute("UPDATE licenses SET expires=? WHERE hash=? AND owner=? AND kind='full'",(now,digest,owner))
+  active=False
+ c.commit();c.close()
+ return active
+
+
 @bp.post("/api/website/sites")
 def create_site():
  if not _owner():return _json_error("Login required",401)
  d=request.get_json(silent=True) or {};label=_label(d.get("label"))
  if not label:return _json_error("Numele domeniului este invalid sau rezervat.")
+ _sync_premium_website_license(_owner())
  c=_db();lic=c.execute("SELECT * FROM licenses WHERE owner=? AND expires>? ORDER BY created DESC LIMIT 1",(_owner(),int(time.time()))).fetchone()
  if not lic:c.close();return _json_error("Activează o licență UMN Website Hosting.",402)
  if c.execute("SELECT COUNT(*) FROM sites WHERE owner=?",(_owner(),)).fetchone()[0]>= (1 if lic["kind"]=="trial" else 3):c.close();return _json_error("Ai atins limita de site-uri a licenței.",409)
@@ -258,6 +278,7 @@ def update_site(site):
  if clean is None:return _json_error("Pagina depășește limita de 400 KB.")
  title=str(d.get("title",""))[:120];cfg=d.get("config",{})
  if not isinstance(cfg,dict) or set(cfg)-set(SIMPLE)-set(ADVANCED):return _json_error("Configurație invalidă.")
+ _sync_premium_website_license(_owner())
  c=_db();site_row=c.execute("SELECT license_hash FROM sites WHERE id=? AND owner=?",(site,_owner())).fetchone()
  if not site_row:c.close();return _json_error("Site inexistent.",404)
  lic=c.execute("SELECT features,expires FROM licenses WHERE hash=? AND owner=?",(site_row["license_hash"],_owner())).fetchone()
