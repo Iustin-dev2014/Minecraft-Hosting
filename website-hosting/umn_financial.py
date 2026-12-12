@@ -477,7 +477,7 @@ def subscription_checkout_activate(token):
  try:
   month=int(d.get("month"));year=int(d.get("year"));year=year+2000 if year<100 else year
  except (TypeError,ValueError):month=0;year=0
- if not re.fullmatch(r"\d{12,19}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3,4}",cvv) or not 1<=month<=12 or not card_holder:
+ if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=month<=12:
   return err("Datele cardului introduse la confirmarea finală sunt invalide. Nicio debitare nu a fost efectuată.",402)
  c=db()
  try:
@@ -499,9 +499,7 @@ def subscription_checkout_activate(token):
    c.rollback();return err("Cardul UMN este blocat sau inactiv. Nicio debitare nu a fost efectuată.",402)
   if int(card["exp_month"])!=month or int(card["exp_year"])!=year or (year,month)<(time.gmtime().tm_year,time.gmtime().tm_mon):
    c.rollback();return err("Data expirării nu corespunde cardului UMN sau cardul a expirat. Nicio debitare nu a fost efectuată.",402)
-  if not hmac.compare_digest(card_holder.casefold(),str(card["holder"]).strip().casefold()):
-   c.rollback();return err("Numele titularului nu corespunde cardului UMN. Nicio debitare nu a fost efectuată.",402)
-  if not hmac.compare_digest(str(card["cvv_digest"]),mac(str(card["card_id"])+":"+cvv)) or not hmac.compare_digest(cvv,cvv_for(str(card["card_id"]))):
+  if not hmac.compare_digest(str(card["cvv_digest"]),mac(str(card["card_id"])+":"+cvv)):
    c.rollback();return err("CVV-ul nu corespunde cardului UMN. Nicio debitare nu a fost efectuată.",402)
   card_id=str(card["card_id"])
   billing.update({"card_id":card_id,"card_network":str(card["network"]),"card_last4":str(card["last4"]),"card_holder":str(card["holder"])})
