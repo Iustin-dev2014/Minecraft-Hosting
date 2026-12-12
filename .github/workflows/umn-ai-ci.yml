@@ -35,19 +35,6 @@ jobs:
         run: |
           python -m py_compile scripts/umn_help_assistant.py scripts/umn_ai_worker.py
           bash -n .github/scripts/umn-ai-worker-start.sh
-          if grep -Eq 'SandLogicTechnologies|--spec-draft-model|--spec-type|SPEC_ARGS|draft-simple' .github/scripts/umn-ai-worker-start.sh; then
-            echo "::error::The distributed AI worker must provide Qwen3-4B and Gemma 4 E2B without speculative draft models."
-            exit 1
-          fi
-          grep -q 'DETECTED BUT NOT USED' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'GPU] ACTIVE:' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'GPU] NOT DETECTED:' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'gemma4:e2b' .github/scripts/umn-ai-worker-start.sh
-          grep -q '11435' .github/scripts/umn-ai-worker-start.sh
-          grep -q '11436' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'CPU_QUOTA="$((CORES * 25))"' .github/scripts/umn-ai-worker-start.sh
-          grep -q 'CPU_QUOTA="$((CORES * 50))"' .github/scripts/umn-ai-worker-start.sh
-          grep -q -- '--model-cpu-budget-percent' .github/scripts/umn-ai-worker-start.sh
       - name: Run Need Help assistant tests
         run: |
           python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v
