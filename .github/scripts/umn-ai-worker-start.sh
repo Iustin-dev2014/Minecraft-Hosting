@@ -22,12 +22,24 @@ fi
 GPU_BACKEND="none"
 GPU_NAME=""
 GGML_CUDA=OFF
+GGML_HIP=OFF
+GGML_SYCL=OFF
 GGML_VULKAN=OFF
 GPU_LAYERS=0
 if command -v nvidia-smi >/dev/null 2>&1 && command -v nvcc >/dev/null 2>&1; then
   GPU_BACKEND="cuda"
   GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || true)"
   GGML_CUDA=ON
+  GPU_LAYERS=99
+elif command -v rocminfo >/dev/null 2>&1 && command -v hipcc >/dev/null 2>&1; then
+  GPU_BACKEND="rocm"
+  GPU_NAME="$(rocminfo 2>/dev/null | awk -F: '/Name:.*gfx/{gsub(/^[[:space:]]+/, "", $2); print $2; exit}')"
+  GGML_HIP=ON
+  GPU_LAYERS=99
+elif command -v sycl-ls >/dev/null 2>&1 && command -v icx >/dev/null 2>&1; then
+  GPU_BACKEND="sycl"
+  GPU_NAME="$(sycl-ls 2>/dev/null | head -n 1)"
+  GGML_SYCL=ON
   GPU_LAYERS=99
 elif command -v vulkaninfo >/dev/null 2>&1 && command -v glslc >/dev/null 2>&1; then
   if vulkaninfo --summary 2>/dev/null | grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU'; then
