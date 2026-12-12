@@ -235,6 +235,18 @@ else
   echo "::warning::Gemma 4 E2B model file is missing; Qwen3-4B remains available."
 fi
 
+if [[ "$GEMMA_STARTED" != "true" ]]; then
+  CORES="$(nproc)"
+  THREADS="$(( (CORES * 50 + 99) / 100 ))"
+  [[ "$THREADS" -ge 1 ]] || THREADS=1
+  CPU_QUOTA="$((CORES * 50))"
+  echo "[UMN AI Worker] Gemma is unavailable; reallocating the full 50% runner AI budget to Qwen3-4B."
+  if ! start_with_gpu_fallback umn-ai-worker "$QWEN_FILE" qwen3:4b 11435 "$QWEN_TOKEN" logs/umn-ai-worker.log; then
+    echo "::error::Qwen3-4B could not restart with the full 50% runner CPU budget."
+    exit 1
+  fi
+fi
+
 GPU_OFFLOAD_LINE="$(grep -Eio 'offloaded [1-9][0-9]*/[0-9]+ layers to GPU' logs/umn-ai-worker*.log 2>/dev/null | tail -n 1 || true)"
 if [[ "$GPU_BACKEND" != "none" && "$GPU_LAYERS" -gt 0 && -n "$GPU_OFFLOAD_LINE" ]]; then
   GPU_ACTIVE=true
