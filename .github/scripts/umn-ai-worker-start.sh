@@ -118,103 +118,127 @@ else
 fi
 sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
 
-MODEL_FILE="$ROOT/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
-if [[ ! -s "$MODEL_FILE" ]]; then
-  echo "[UMN AI Worker] Downloading Qwen3-4B Q4_K_M model into the runner cache."
+QWEN_FILE="$ROOT/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
+GEMMA_FILE="$ROOT/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+if [[ ! -s "$QWEN_FILE" ]]; then
+  echo "[UMN AI Worker] Downloading Qwen3-4B Q4_K_M."
   curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
     "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true" \
-    -o "$MODEL_FILE"
+    -o "$QWEN_FILE"
 fi
-test -s "$MODEL_FILE"
-
-# Remove any draft artifact restored from an older runner cache; only Qwen3-4B is used.
+test -s "$QWEN_FILE"
+if [[ ! -s "$GEMMA_FILE" ]]; then
+  echo "[UMN AI Worker] Downloading official Gemma 4 E2B instruction-tuned Q4_0 GGUF (2.84 GB)."
+  if ! curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+    "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
+    -o "$GEMMA_FILE"; then
+    echo "::warning::Gemma 4 E2B download failed; Qwen3-4B will remain available."
+    rm -f "$GEMMA_FILE"
+  fi
+fi
 rm -f "$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
 
 CORES="$(nproc)"
-THREADS="$(( (CORES * 50 + 99) / 100 ))"
+THREADS="$(( (CORES * 25 + 99) / 100 ))"
 [[ "$THREADS" -ge 1 ]] || THREADS=1
-CPU_QUOTA="$((CORES * 50))"
-TOKEN_FILE="$ROOT/runtime/umn-ai-worker-api-key.txt"
-python3 - "$TOKEN_FILE" <<'PY'
+CPU_QUOTA="$((CORES * 25))"
+echo "[UMN AI Worker] Runner AI budget: 50% total, split into 25% Qwen3-4B + 25% Gemma 4 E2B; each service quota=$CPU_QUOTA% ($THREADS threads)."
+LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
+FLASH_ARGS=()
+if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
+
+make_token() {
+  local file="$1"
+  python3 - "$file" <<'PY'
 import os,secrets,sys
 from pathlib import Path
 p=Path(sys.argv[1])
 if not p.exists() or len(p.read_text(encoding="utf-8").strip()) < 40:
-    p.write_text(secrets.token_urlsafe(48)+"\n",encoding="ascii")
+    p.write_text(secrets.token_urlsafe(48)+"\\n",encoding="ascii")
 os.chmod(p,0o600)
 PY
-chmod 600 "$TOKEN_FILE"
+  chmod 600 "$file"
+}
+QWEN_TOKEN="$ROOT/runtime/umn-ai-worker-qwen-api-key.txt"
+GEMMA_TOKEN="$ROOT/runtime/umn-ai-worker-gemma-api-key.txt"
+make_token "$QWEN_TOKEN"
+if [[ -s "$GEMMA_FILE" ]]; then make_token "$GEMMA_TOKEN"; fi
 
-BASE_ARGS=(
-  --model "$MODEL_FILE" --alias qwen3:4b
-  --host "$TAILSCALE_IP" --port 11435
-  --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS"
-  --batch-size 2048 --ubatch-size 1024 --parallel 1
-  --cache-prompt --cache-reuse 256 --sse-ping-interval 2 --perf
-  --n-gpu-layers "$GPU_LAYERS" --jinja --reasoning off
-  --cache-type-k q8_0 --cache-type-v q8_0 --metrics
-  --api-key-file "$TOKEN_FILE"
-)
-LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
-FLASH_ARGS=()
-if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
-start_worker_server() {
-  sudo systemctl stop umn-ai-worker.service >/dev/null 2>&1 || true
-  sudo systemd-run --unit=umn-ai-worker --property="CPUQuota=$CPU_QUOTA%" \
+start_worker_model() {
+  local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6" MODEL_GPU_LAYERS="$7"
+  local -a MODEL_ARGS=(
+    --model "$MODEL_FILE" --alias "$ALIAS"
+    --host "$TAILSCALE_IP" --port "$PORT"
+    --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS"
+    --batch-size 1024 --ubatch-size 512 --parallel 1
+    --cache-prompt --cache-reuse 128 --sse-ping-interval 2 --perf
+    --n-gpu-layers "$MODEL_GPU_LAYERS" --jinja --reasoning off
+    --cache-type-k q8_0 --cache-type-v q8_0 --metrics
+    --api-key-file "$TOKEN_FILE"
+  )
+  sudo systemctl stop "$UNIT.service" >/dev/null 2>&1 || true
+  sudo systemd-run --unit="$UNIT" --property="CPUQuota=$CPU_QUOTA%" \
     --property=Nice=0 --property=CPUWeight=1000 \
-    --property="StandardOutput=append:$ROOT/logs/umn-ai-worker.log" \
-    --property="StandardError=append:$ROOT/logs/umn-ai-worker.log" \
+    --property="StandardOutput=append:$ROOT/$LOG_FILE" \
+    --property="StandardError=append:$ROOT/$LOG_FILE" \
     --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
-    /usr/local/bin/llama-server "${BASE_ARGS[@]}" "$@"
+    /usr/local/bin/llama-server "${MODEL_ARGS[@]}" "${FLASH_ARGS[@]}"
   for attempt in $(seq 1 90); do
-    if curl -fsS "http://$TAILSCALE_IP:11435/health" >/dev/null 2>&1; then return 0; fi
-    if ! sudo systemctl is-active --quiet umn-ai-worker.service; then break; fi
+    if curl -fsS "http://$TAILSCALE_IP:$PORT/health" >/dev/null 2>&1; then
+      echo "[UMN AI Worker] $ALIAS is ready on private port $PORT."
+      return 0
+    fi
+    if ! sudo systemctl is-active --quiet "$UNIT.service"; then break; fi
     sleep 2
   done
-  sudo systemctl status umn-ai-worker.service --no-pager -l || true
-  tail -n 80 logs/umn-ai-worker.log || true
-  sudo systemctl stop umn-ai-worker.service >/dev/null 2>&1 || true
+  sudo systemctl status "$UNIT.service" --no-pager -l || true
+  tail -n 80 "$ROOT/$LOG_FILE" || true
+  sudo systemctl stop "$UNIT.service" >/dev/null 2>&1 || true
   return 1
 }
 
-echo "[UMN AI Worker] Starting single-model Qwen3-4B worker with CPU quota=$CPU_QUOTA% ($THREADS threads); draft model/speculative decoding disabled."
-if ! start_worker_server "${FLASH_ARGS[@]}"; then
-  echo "::warning::Optimized Qwen3-4B worker startup failed; retrying without Flash Attention."
-  if ! start_worker_server; then
-    if [[ "$GPU_BACKEND" != "none" ]]; then
-      echo "::warning::GPU runtime failed; retrying Qwen3-4B on CPU with the same 50% CPU quota."
-      GPU_BACKEND="none"
-      GPU_LAYERS=0
-      GPU_DETAIL="GPU detected ($GPU_NAME), but llama.cpp GPU startup failed; CPU fallback is active."
-      for index in "${!BASE_ARGS[@]}"; do
-        if [[ "${BASE_ARGS[$index]}" == "--n-gpu-layers" ]]; then
-          BASE_ARGS[$((index + 1))]="0"
-          break
-        fi
-      done
-      if ! start_worker_server; then
-        echo "::error::Qwen3-4B worker could not start on GPU or CPU."
-        exit 1
-      fi
-    else
-      echo "::error::Qwen3-4B worker could not start."
-      exit 1
-    fi
+start_with_gpu_fallback() {
+  local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6"
+  if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS"; then
+    return 0
   fi
+  if [[ "$GPU_LAYERS" -gt 0 ]]; then
+    echo "::warning::$ALIAS GPU startup failed; retrying with CPU while preserving the other model."
+    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0
+    return $?
+  fi
+  return 1
+}
+
+echo "[UMN AI Worker] Starting Qwen3-4B with a shared 50% runner CPU budget."
+if ! start_with_gpu_fallback umn-ai-worker "$QWEN_FILE" qwen3:4b 11435 "$QWEN_TOKEN" logs/umn-ai-worker.log; then
+  echo "::error::Qwen3-4B worker could not start on GPU or CPU."
+  exit 1
 fi
 
-GPU_OFFLOAD_LINE="$(grep -Eio 'offloaded [1-9][0-9]*/[0-9]+ layers to GPU' logs/umn-ai-worker.log 2>/dev/null | tail -n 1 || true)"
+GEMMA_STARTED=false
+if [[ -s "$GEMMA_FILE" ]]; then
+  if start_with_gpu_fallback umn-ai-worker-gemma "$GEMMA_FILE" gemma4:e2b 11436 "$GEMMA_TOKEN" logs/umn-ai-worker-gemma.log; then
+    GEMMA_STARTED=true
+  else
+    echo "::warning::Gemma 4 E2B worker could not start; Qwen3-4B remains available."
+  fi
+else
+  echo "::warning::Gemma 4 E2B model file is missing; Qwen3-4B remains available."
+fi
+
+GPU_OFFLOAD_LINE="$(grep -Eio 'offloaded [1-9][0-9]*/[0-9]+ layers to GPU' logs/umn-ai-worker*.log 2>/dev/null | tail -n 1 || true)"
 if [[ "$GPU_BACKEND" != "none" && "$GPU_LAYERS" -gt 0 && -n "$GPU_OFFLOAD_LINE" ]]; then
   GPU_ACTIVE=true
-  GPU_DETAIL="GPU detected and llama.cpp confirmed offload: $GPU_OFFLOAD_LINE."
+  GPU_DETAIL="At least one selected model confirmed GPU offload: $GPU_OFFLOAD_LINE."
 else
   GPU_ACTIVE=false
   GPU_LAYERS=0
   if [[ "$GPU_DETECTED" == "true" ]]; then
-    GPU_DETAIL="GPU detected ($GPU_NAME), but no successful llama.cpp GPU layer offload was confirmed; inference is running on CPU."
+    GPU_DETAIL="GPU detected ($GPU_NAME), but no successful llama.cpp GPU layer offload was confirmed; CPU inference is active."
     GPU_BACKEND="none"
   else
-    GPU_DETAIL="No supported GPU device detected; inference is running on CPU."
+    GPU_DETAIL="No supported GPU device detected; CPU inference is active."
   fi
 fi
 if [[ "$GPU_ACTIVE" == "true" ]]; then
@@ -224,7 +248,6 @@ elif [[ "$GPU_DETECTED" == "true" ]]; then
 else
   echo "[UMN AI Worker GPU] NOT DETECTED: CPU inference active."
 fi
-
 {
   echo "UMN_AI_GPU_BACKEND=$GPU_BACKEND"
   echo "UMN_AI_GPU_NAME=$GPU_NAME"
@@ -232,11 +255,20 @@ fi
   echo "UMN_AI_GPU_ACTIVE=$GPU_ACTIVE"
   echo "UMN_AI_GPU_DETAIL=$GPU_DETAIL"
   echo "UMN_AI_DISTRIBUTED_WORKER=true"
+  echo "UMN_AI_GEMMA4_WORKER=$GEMMA_STARTED"
 } >> "$GITHUB_ENV"
 export UMN_AI_GPU_BACKEND="$GPU_BACKEND" UMN_AI_GPU_NAME="$GPU_NAME"
+
 nohup .venv/bin/python scripts/umn_ai_worker.py \
   --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
-  --token-file "$TOKEN_FILE" --model qwen3:4b --port 11435 \
+  --token-file "$QWEN_TOKEN" --model qwen3:4b --port 11435 \
   > logs/umn-ai-worker-agent.log 2>&1 </dev/null &
 echo $! > runtime/umn-ai-worker-agent.pid
-echo "[UMN AI Worker] Private worker is healthy on $TAILSCALE_IP:11435; heartbeat agent PID=$!"
+if [[ "$GEMMA_STARTED" == "true" ]]; then
+  nohup .venv/bin/python scripts/umn_ai_worker.py \
+    --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
+    --token-file "$GEMMA_TOKEN" --model gemma4:e2b --port 11436 \
+    > logs/umn-ai-worker-gemma-agent.log 2>&1 </dev/null &
+  echo $! > runtime/umn-ai-worker-gemma-agent.pid
+fi
+echo "[UMN AI Worker] Qwen3-4B is registered on :11435; Gemma 4 E2B registration=$GEMMA_STARTED on :11436."
