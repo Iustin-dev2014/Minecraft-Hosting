@@ -68,7 +68,8 @@ def financial_domain_session_router():
    if current_owner=="owner":current_owner=str(os.environ.get("UMN_ACCOUNT_LOGIN") or current_owner).strip()
    if current_owner and not hmac.compare_digest(current_owner,owner):return err("Comanda de credite aparține altui cont UMN.",403)
    session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
-   return redirect("https://shop.umn.internal/account/buy/ai-credits/"+token,code=303)
+   handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
+   return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+handoff,code=303)
   except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
  token=request.args.get("handoff","")
  if token and host=="shop.umn.internal" and request.path=="/shop":
@@ -330,7 +331,8 @@ def order():
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
- checkout_path="https://shop.umn.internal/checkout/payment/session/"+token
+ handoff=issue_domain_handoff(u,"checkout.api.umn.internal")
+ checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
  return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
 @bp.get("/checkout/payment/session/<token>")
 def checkout(token):
@@ -565,7 +567,7 @@ async function shopLogin(){
 document.getElementById('fs').innerHTML=features.map(([k,v])=>'<label><input type="checkbox" value="'+k+'"> '+v+' <small>+5 RON/lună</small></label>').join('');
 function addToCart(plan){const months=Number(plan==='FULL'?fm.value:cm.value),items=plan==='CUSTOM'?[...document.querySelectorAll('#fs input:checked')].map(x=>x.value):[];if(plan==='CUSTOM'&&!items.length){out.textContent='Selectează cel puțin o funcție Custom.';return}cartItem={plan,months,features:items};const monthly=plan==='FULL'?30:10+5*items.length,total=monthly*months;cartSummary.textContent=plan+' · '+months+' luni · '+monthly.toFixed(2)+' RON/lună · Total '+total.toFixed(2)+' RON · '+(plan==='FULL'?'Pachet complet':items.join(', '));cartCount.textContent='1';continueCheckout.disabled=false;out.textContent='Produs adăugat în coș.'}
 function openCart(){cart.classList.remove('hidden');cart.scrollIntoView({behavior:'smooth',block:'center'})}function closeCart(){cart.classList.add('hidden')}
-async function checkout(){if(!cartItem)return;continueCheckout.disabled=true;out.textContent='Se pregătește checkout-ul securizat…';try{const r=await fetch('/api/shop/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(cartItem)}),d=await r.json();if(!r.ok)throw Error(d.error||'Comanda nu a putut fi creată.');location.href=d.checkout_path}catch(e){continueCheckout.disabled=false;out.textContent=e.message}}
+async function checkout(){if(!cartItem)return;const checkoutTab=window.open('about:blank','_blank');if(!checkoutTab){out.textContent='Permite ferestrele pop-up pentru UMN Shop ca să deschidem checkout-ul într-o filă nouă.';return}try{checkoutTab.opener=null}catch(e){}continueCheckout.disabled=true;out.textContent='Se pregătește checkout-ul securizat…';try{const r=await fetch('/api/shop/orders',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(cartItem)}),d=await r.json();if(!r.ok)throw Error(d.error||'Comanda nu a putut fi creată.');checkoutTab.location.replace(d.checkout_path);out.textContent='Checkout-ul securizat a fost deschis într-o filă nouă.'}catch(e){try{checkoutTab.close()}catch(ignored){}continueCheckout.disabled=false;out.textContent=e.message}}
 </script></main></html>"""
 CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Secure Checkout</title><style>body{background:#f4f6fa;color:#152033;font:15px Arial}.box{max-width:520px;margin:7vh auto;background:white;padding:28px;border-radius:18px}label{display:block;margin:14px 0}input{width:100%;padding:12px;box-sizing:border-box;border:1px solid #ccd4e0;border-radius:8px}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:8px}.hidden{display:none!important}</style><main class="box"><small>UMN · SECURE CHECKOUT</small><h1>Confirmă plata</h1><p>{{order.plan}} · {{order.months}} luni</p><h2>{{"%.2f"|format(order.amount_minor/100)}} RON</h2><form id="pay"><label>Titular<input id="holder" autocomplete="cc-name"></label><label>Număr card<input id="number" required autocomplete="cc-number" inputmode="numeric"></label><div style="display:flex;gap:8px"><label>MM<input id="month" required inputmode="numeric"></label><label>YYYY<input id="year" required inputmode="numeric"></label><label>CVV<input id="cvv" required maxlength="3" inputmode="numeric"></label></div><button id="payButton">Pay Securely</button></form><p id="status"></p></main><script>
 const csrf={{csrf|tojson}},token={{token|tojson}};let financePopup=null,afterAuth=null,paymentCredentials={};
