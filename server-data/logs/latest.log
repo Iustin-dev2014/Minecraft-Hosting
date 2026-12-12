@@ -42,3 +42,14 @@
 [12Dec2026 14:45:01.602] [Server thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 3353 ms
 [12Dec2026 14:45:01.603] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (5.874s)! For help, type "help"
 [12Dec2026 14:45:01.639] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[12Dec2026 14:47:03.742] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping the server
+[12Dec2026 14:47:03.790] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
+[12Dec2026 14:47:03.791] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
+[12Dec2026 14:47:03.792] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
+[12Dec2026 14:47:04.491] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
+[12Dec2026 14:47:05.036] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
+[12Dec2026 14:47:05.037] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
+[12Dec2026 14:47:05.058] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (world): All chunks are saved
+[12Dec2026 14:47:05.058] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[12Dec2026 14:47:05.058] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[12Dec2026 14:47:05.058] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved
