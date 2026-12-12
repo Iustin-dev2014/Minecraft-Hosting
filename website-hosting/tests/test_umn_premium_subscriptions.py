@@ -163,6 +163,47 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn(b"Card UMN", page.data)
         self.assertIn(b"Pay Securely", page.data)
 
+    def test_checkout_payment_creates_subscription_with_virtual_card_and_billing_record(self):
+        token = "z" * 48
+        now = int(time.time())
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                "INSERT INTO subscription_checkouts(token_hash,owner,plan,amount_minor,expires,status,created_at) VALUES(?,?,?,?,?,'OPEN',?)",
+                (MODULE.mac(token), self.owner, "annual", 69110, now + 900, now),
+            )
+            conn.commit()
+            conn.close()
+        calls = []
+        def finance(method, owner, payload=None, action=""):
+            calls.append((method, owner, payload, action))
+            return {"ok": True, "website_hosting_full": True}, 200
+        billing = {
+            "name": "Premium Owner", "street": "Strada Test 1", "city": "Piatra Neamț",
+            "region": "Neamț", "postal_code": "610000", "country": "România",
+        }
+        with patch.object(MODULE, "admin_finance_call", side_effect=finance):
+            response = self.client.post(
+                "/api/subscriptions/checkout/" + token + "/pay",
+                json={"card_id": self.card_id, "billing_address": billing},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://checkout.api.umn.internal",
+            )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["charged_minor"], 69110)
+        self.assertTrue(response.get_json()["website_hosting_full"])
+        self.assertEqual(calls[0][3], "/cards/" + self.card_id + "/debit")
+        self.assertEqual(calls[1][3], "/subscription/sync-website")
+        with self.app.app_context():
+            conn = MODULE.db()
+            row = conn.execute("SELECT * FROM subscriptions WHERE owner=?", (self.owner,)).fetchone()
+            checkout = conn.execute("SELECT status,billing_json FROM subscription_checkouts WHERE token_hash=?", (MODULE.mac(token),)).fetchone()
+            conn.close()
+        self.assertEqual(row["status"], "ACTIVE")
+        self.assertIn("Premium Owner", row["billing_json"])
+        self.assertEqual(checkout["status"], "PAID")
+        self.assertIn("Strada Test 1", checkout["billing_json"])
+
     def test_annual_pay_in_advance_refunds_unused_prepaid_period(self):
         now = int(time.time())
         sid = "UMN-PREMIUM-" + "E" * 20
