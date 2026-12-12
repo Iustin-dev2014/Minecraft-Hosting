@@ -455,7 +455,7 @@ def subscription_checkout_pay(token):
   if not checkout or int(checkout["expires"])<=int(time.time()):c.rollback();return err("Checkout expirat.",410)
   if checkout["status"] not in ("OPEN","AUTHORIZED"):c.rollback();return err("Checkout deja utilizat.",409)
   if existing:c.rollback();return err("Există deja un abonament UMN Premium activ sau cu plată restantă.",409)
-  if not card or int(card["exp_month"])!=month or int(card["exp_year"])!=year or (year,month)<(time.gmtime().tm_year,time.gmtime().tm_mon) or not hmac.compare_digest(card_holder.casefold(),str(card["holder"]).strip().casefold()) or not hmac.compare_digest(str(card["cvv_digest"]),mac("cvv:"+str(card["card_id"]))) or not hmac.compare_digest(cvv,cvv_for(str(card["card_id"]))):
+  if not card or int(card["exp_month"])!=month or int(card["exp_year"])!=year or (year,month)<(time.gmtime().tm_year,time.gmtime().tm_mon) or not hmac.compare_digest(card_holder.casefold(),str(card["holder"]).strip().casefold()) or not hmac.compare_digest(str(card["cvv_digest"]),mac(str(card["card_id"])+":"+cvv)) or not hmac.compare_digest(cvv,cvv_for(str(card["card_id"]))):
    c.rollback();return err("Datele cardului UMN nu corespund unui card activ.",402)
   billing.update({"card_id":str(card["card_id"]),"card_network":str(card["network"]),"card_last4":str(card["last4"]),"card_holder":str(card["holder"])})
   c.execute("UPDATE subscription_checkouts SET status='AUTHORIZED',billing_json=? WHERE token_hash=?",(json.dumps(billing,ensure_ascii=False),mac(token)))
