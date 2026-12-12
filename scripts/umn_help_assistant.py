@@ -250,8 +250,7 @@ async function sendMessage(){
  statusEl.textContent='Mesaj trimis. Conectez asistentul AI…';
  const live=bubble('Se conectează la asistentul AI…','assistant');
  live.classList.add('live');
- const bufferedLocal=aiMode.value==='local';
- if(bufferedLocal)live.innerHTML='<span class="typing-dots" role="status" aria-label="AI-ul pregătește răspunsul"><i></i><i></i><i></i></span>';
+ live.innerHTML='<span class="typing-dots" role="status" aria-label="AI-ul pregătește răspunsul"><i></i><i></i><i></i></span>';
  let raw='',finalData=null,renderFrame=0;
  const flushLiveRender=()=>{
   if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
@@ -260,57 +259,23 @@ async function sendMessage(){
   if(partial)live.textContent=partial;
   keepChatPinned(pinned);
  };
- const scheduleLiveRender=()=>{
-  if(renderFrame)return;
-  renderFrame=requestAnimationFrame(()=>{
-   renderFrame=0;
-   const pinned=chatIsPinned();
-   const partial=partialReply(raw);
-   if(partial)live.textContent=partial;
-   else if(!live.textContent)live.textContent='Pregătesc răspunsul…';
-   keepChatPinned(pinned);
-  });
- };
  try{
   const includeContext=(contextRefreshPending||turns===0||turns%30===0);
-  const r=await fetch('/api/help/chat/stream',{
+  const r=await fetch('/api/help/chat',{
    method:'POST',
    headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
    body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId,
     mode:aiMode.value,provider_slot:aiMode.value==='cloud'?Number(providerSlot.value||0):0})
   });
-  if(!r.ok){
-   let e={};try{e=await r.json()}catch(x){}
-   if(e.usage)renderAiUsage(e.usage);
-   throw Error(e.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')');
-  }
-  if(!r.body||!r.body.getReader)throw Error('Browserul nu permite streaming pentru acest răspuns.');
-  if(!bufferedLocal)live.textContent='';
-  statusEl.textContent=bufferedLocal?'AI-ul local pregătește răspunsul complet…':'Asistentul generează răspunsul în timp real…';
-  const reader=r.body.getReader(),decoder=new TextDecoder();
-  let buffer='';
-  const processBlock=(block)=>{
-   const ev=(block.match(/^event:\s*(.+)$/m)||[])[1]||'';
-   const line=(block.match(/^data:\s*(.+)$/m)||[])[1];
-   if(!line)return;
-   const data=JSON.parse(line);
-   if(ev==='telemetry'){const a=Number(data.token_issue_seconds||0),b=Number(data.upstream_headers_seconds||0),c=Number(data.time_to_first_upstream_line_seconds||0);statusEl.textContent='Conexiune Admin: token '+a.toFixed(3)+'s · stream headers '+b.toFixed(3)+'s'+(c?' · primul eveniment '+c.toFixed(3)+'s':'')}
-   else if(ev==='status'){statusEl.textContent=data.message||'Pregătesc motorul AI…'}
-   else if(ev==='progress'){const total=Number(data.total||0),processed=Number(data.processed||0),cached=Number(data.cache||0),pct=total?Math.min(100,processed/total*100):0;statusEl.textContent='Procesare prompt llama.cpp: '+processed+'/'+total+' ('+pct.toFixed(0)+'%) · cache reutilizat '+cached+' tokenuri'}
-   else if(ev==='delta'){raw+=data.text||'';if(!bufferedLocal)scheduleLiveRender()}
-   else if(ev==='done'){finalData=data;if(!bufferedLocal)flushLiveRender();live.classList.remove('live');live.textContent=data.reply||partialReply(raw)||'Am primit răspunsul.'}
-   else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
-  };
-  while(true){
-   const part=await reader.read();
-   if(part.done)break;
-   buffer+=decoder.decode(part.value,{stream:true});
-   const blocks=buffer.split('\n\n');buffer=blocks.pop();
-   for(const block of blocks)processBlock(block);
-  }
-  buffer+=decoder.decode();
-  if(buffer.trim())processBlock(buffer);
-  if(!finalData)throw Error('Fluxul AI s-a încheiat fără un răspuns final.');
+  let data={};try{data=await r.json()}catch(x){}
+  if(data.usage)renderAiUsage(data.usage);
+  if(!r.ok||data.ok!==true)throw Error(data.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')');
+  finalData=data;
+  raw=String(data.reply||'');
+  if(!raw)throw Error('Motorul AI a returnat un răspuns gol.');
+  statusEl.textContent='Răspunsul complet a fost primit. Pregătesc afișarea…';
+  live.classList.remove('live');
+  live.textContent=raw;
   const reply=finalData.reply||'Am primit răspunsul.';
   flushLiveRender();
   await loadAiUsage();
@@ -618,7 +583,7 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False, error="Login required"), 401
         payload = request.get_json(silent=True) or {}
         messages = payload.get("messages")
-        if not isinstance(messages, list) or not messages or len(messages) > 12:
+        if not isinstance(messages, list) or not messages or len(messages) > 16:
             return jsonify(ok=False, error="Conversație invalidă."), 400
         clean=[]
         for item in messages:
@@ -634,9 +599,11 @@ def register_help_assistant(app, context_provider):
         if not instance_id or not admin_ip:
             return jsonify(ok=False,error="Identitatea privată a instanței UMN nu este disponibilă."),503
         try:
-            context=context_provider() or {}
-            context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
-            context=_compact_ai_context(context, clean)
+            context={}
+            if payload.get("include_context") is True:
+                context=context_provider() or {}
+                context={k:v for k,v in context.items() if k not in {"password","token","secret","api_key","cookie"}}
+                context=_compact_ai_context(context, clean)
             admin_address=ipaddress.ip_address(admin_ip)
             if admin_address not in ipaddress.ip_network("100.64.0.0/10"):
                 return jsonify(ok=False,error="Adresa privată Admin nu este validă."),503
