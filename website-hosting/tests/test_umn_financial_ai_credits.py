@@ -63,6 +63,8 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
             checkout_url = first.headers["Location"]
             self.assertTrue(checkout_url.startswith("https://checkout.api.umn.internal/account/buy/ai-credits/" + token + "?handoff="))
             page = self.client.get(checkout_url)
+            self.assertEqual(page.status_code, 303)
+            page = self.client.get(page.headers["Location"], base_url="https://checkout.api.umn.internal")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Adres", page.data)
         self.assertIn(b"Cod po", page.data)
@@ -88,6 +90,8 @@ class UMNAICreditCheckoutTests(unittest.TestCase):
                     "https://checkout.api.umn.internal/account/buy/ai-credits/" + token + "?handoff="))
                 checkout_url = response.headers["Location"]
                 page = self.client.get(checkout_url)
+                self.assertEqual(page.status_code, 303)
+                page = self.client.get(page.headers["Location"], base_url="https://checkout.api.umn.internal")
                 self.assertEqual(page.status_code, 200, page.get_data(as_text=True))
                 with self.client.session_transaction(base_url="https://checkout.api.umn.internal") as state:
                     self.assertEqual(state["username"], "canonical-owner")
