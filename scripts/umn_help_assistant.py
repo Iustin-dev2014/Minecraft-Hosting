@@ -325,12 +325,17 @@ async function sendMessage(){
    }
   }
   const saved=await fetch('/api/help/chats/'+chatId,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({title:chatTitle,messages:history})});
-  const diag=finalData.diagnostics||{},tim=diag.llama_timings||{};
+  const diag=finalData.diagnostics||{},tim=diag.llama_timings||{},cm=finalData.cache_metrics||{};
   const perf=diag.first_token_seconds!==undefined?' · TTFT '+Number(diag.first_token_seconds).toFixed(2)+'s':'';
   const promptRate=tim.prompt_per_second?' · prompt '+Number(tim.prompt_per_second).toFixed(1)+' tok/s':'';
   const genRate=tim.predicted_per_second?' · generare '+Number(tim.predicted_per_second).toFixed(1)+' tok/s':'';
-  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+perf+promptRate+genRate;
-  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+perf+promptRate+genRate;}
+  const cacheInfo=finalData.cached
+   ?' · Cache răspuns: HIT ('+Number(cm.full_response_cached_tokens||0)+' tokenuri reutilizate)'
+   :' · Cache KV/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate / '+fmt(cm.prompt_tokens||0)+' tokenuri prompt'
+    +' · Context: '+(cm.context_cache_hit?'HIT':'MISS')
+    +' · Memorie persistentă: '+Number(cm.persistent_memory_records_used||0)+' înregistrări';
+  if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+cacheInfo+perf+promptRate+genRate;
+  else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+cacheInfo+perf+promptRate+genRate;}
  }catch(e){
   flushLiveRender();
   live.classList.remove('live');
@@ -658,7 +663,11 @@ def register_help_assistant(app, context_provider):
                 return jsonify(ok=False, error=str(data.get("error") or ("Admin AI gateway HTTP "+str(response.status_code))),
                                usage=data.get("usage")), response.status_code
             action=data.get("action")
-            result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None}
+            result={"ok":True,"reply":str(data.get("reply") or "")[:6000],"action":None,
+                    "cached":bool(data.get("cached")),"cache_type":data.get("cache_type"),
+                    "cache_metrics":data.get("cache_metrics") if isinstance(data.get("cache_metrics"),dict) else {},
+                    "diagnostics":data.get("diagnostics") if isinstance(data.get("diagnostics"),dict) else {},
+                    "provider":str(data.get("provider") or "")[:120]}
             if isinstance(action,dict) and action.get("name")=="mod_install" and isinstance(action.get("args"),dict) and action["args"].get("query"):
                 kind=str(action["args"].get("type") or "mods")
                 query=str(action["args"].get("query") or "")[:120]
