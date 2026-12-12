@@ -97,12 +97,13 @@ if [[ ! -x .umn-llama.cpp/build/bin/llama-server ]] || [[ ! -f "$BUILD_MARKER" ]
     if [[ "$GPU_BACKEND" != "none" ]]; then
       echo "::warning::GPU llama.cpp build failed; rebuilding a CPU-only worker."
       GPU_BACKEND="none"
-      GPU_NAME=""
       GGML_CUDA=OFF
       GGML_HIP=OFF
       GGML_SYCL=OFF
       GGML_VULKAN=OFF
       GPU_LAYERS=0
+      GPU_ACTIVE=false
+      GPU_DETAIL="GPU detected ($GPU_NAME), but the llama.cpp GPU build failed; CPU fallback is selected."
       rm -rf .umn-llama.cpp/build
       configure_llama
       build_llama
