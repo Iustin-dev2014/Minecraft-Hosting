@@ -790,8 +790,8 @@ let premiumPopup=null,premiumAfterAuth=null;
 async function premiumReauth(done){
  const popup=window.open('about:blank','umn-premium-auth','popup,width=520,height=760');if(!popup)throw Error('Permite ferestrele pop-up pentru UMN Auth.');premiumPopup=popup;premiumAfterAuth=done;
  const r=await fetch('/api/finance/reauth/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}',cache:'no-store'});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'UMN Auth indisponibil.');
- if(d.requires_2fa){const u=new URL(d.login_url||'');if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\\/account\\/2fa\\/login\\/[A-Za-z0-9_-]{40,60}$/.test(u.pathname))throw Error('Link UMN Auth invalid.');u.searchParams.set('parent_origin',location.origin);popup.location.href=u.href;return}
- if(d.requires_password){const u=new URL(d.login_url||'');if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\\/account\\/password\\/login\\/[A-Za-z0-9_-]{40,80}$/.test(u.pathname))throw Error('Pagina de parolă UMN Auth invalidă.');popup.location.href=u.href;return}
+ if(d.requires_2fa){const u=new URL(d.login_url||'');if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\/account\\/2fa\\/login\\/[A-Za-z0-9_-]{40,60}$/.test(u.pathname))throw Error('Link UMN Auth invalid.');u.searchParams.set('parent_origin',location.origin);popup.location.href=u.href;return}
+ if(d.requires_password){const u=new URL(d.login_url||'');if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\/account\\/password\\/login\\/[A-Za-z0-9_-]{40,80}$/.test(u.pathname))throw Error('Pagina de parolă UMN Auth invalidă.');popup.location.href=u.href;return}
  throw Error('Metoda UMN Auth nu este disponibilă.');
 }
 window.addEventListener('message',async event=>{
