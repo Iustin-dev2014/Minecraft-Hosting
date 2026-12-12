@@ -116,14 +116,16 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn(b'id="localAiWarning"', response.data)
         self.assertIn(b'/api/help/ai/options', response.data)
 
-    def test_local_mode_uses_bouncing_typing_dots_and_waits_for_complete_reply(self):
+    def test_chat_uses_complete_response_and_animated_waiting_bubble(self):
         response = self.client.get("/help")
         html = response.data.decode("utf-8")
         self.assertIn("typing-dots", html)
         self.assertIn("umn-dot-bounce", html)
-        self.assertIn("const bufferedLocal=aiMode.value==='local'", html)
-        self.assertIn("if(!bufferedLocal)scheduleLiveRender()", html)
-        self.assertIn("AI-ul local pregătește răspunsul complet", html)
+        self.assertIn("fetch('/api/help/chat'", html)
+        self.assertNotIn("fetch('/api/help/chat/stream'", html)
+        self.assertIn("finalData=data", html)
+        self.assertIn("live.textContent=raw", html)
+        self.assertIn("include_context:includeContext", html)
 
     def test_local_mode_hides_cloud_controls_and_requires_explicit_warning_acceptance(self):
         response = self.client.get("/help")
