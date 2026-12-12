@@ -118,6 +118,10 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 </select></label>
 <label id="providerWrap" style="display:grid;gap:6px;min-width:220px;flex:1">Cheie cloud
 <select id="providerSlot" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"></select></label>
+<label id="localModelWrap" hidden style="display:none;gap:6px;min-width:220px;flex:1">Model AI local
+<select id="localModel" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit">
+<option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option>
+</select></label>
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
 <section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
@@ -143,13 +147,25 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 const csrf={{ csrf|tojson }};
 let history=[];let chatId='';let chatTitle='Conversație nouă';let turns=0;let contextRefreshPending=true;
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
-const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
-let localAiAvailable=false,providerSlots=[],distributedStatus='';
+const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),localModel=document.getElementById('localModel'),localModelWrap=document.getElementById('localModelWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
+let localAiAvailable=false,providerSlots=[],localModels=[],distributedStatus='';
 async function loadAiOptions(){
  try{
   const r=await fetch('/api/help/ai/options');const d=await r.json();
   if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
-  providerSlots=d.providers||[];localAiAvailable=!!d.local_available;
+  providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
+  localModel.replaceChildren();
+  for(const item of localModels){
+   const label=(item.label||item.id)+(item.available?' · disponibil':' · indisponibil');
+   const option=new Option(label,String(item.id));option.disabled=!item.available;localModel.add(option);
+  }
+  if(!localModels.length){
+   localModel.add(new Option('Modelele locale nu au fost raportate de Admin','qwen3:4b'));
+   localModel.options[0].disabled=true;
+  }
+  const firstLocal=localModels.find(x=>x.available);
+  if(firstLocal)localModel.value=String(firstLocal.id);
+  localAiAvailable=!!d.local_available&&!!firstLocal;
   aiMode.querySelector('option[value="local"]').disabled=!localAiAvailable;
   providerSlot.replaceChildren();
   for(const slot of providerSlots){
@@ -160,7 +176,7 @@ async function loadAiOptions(){
   const workerCount=Number(d.distributed_worker_count||0),workerGpuCount=Number(d.distributed_worker_gpu_count||0);
   const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||50)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
   distributedStatus=workerStatus;
-  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'llama.cpp disponibil pe Admin':'llama.cpp indisponibil')+workerStatus;
+  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Qwen3-4B / Gemma 4 E2B disponibile':'modelele locale indisponibile')+workerStatus;
   if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.'+distributedStatus;}
   refreshAiMode();
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
@@ -193,10 +209,18 @@ async function openAiBilling(){
 }
 document.getElementById('billingButton').addEventListener('click',openAiBilling);
 function refreshAiMode(){
- const local=aiMode.value==='local';providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
- if(local){aiAvailability.textContent=(localAiAvailable?'Motor local activ pe Admin.':'llama.cpp local nu răspunde pe Admin.')+distributedStatus;}
- else{aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'disponibil':'indisponibil')+distributedStatus;}
+ const local=aiMode.value==='local';
+ providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
+ localModelWrap.hidden=!local;localModelWrap.style.display=local?'grid':'none';
+ if(local){
+  const selected=localModels.find(x=>String(x.id)===localModel.value);
+  const label=selected?.label||localModel.value;
+  aiAvailability.textContent=(selected?.available?label+' disponibil pentru inferență.':label+' indisponibil; selectează un model activ.')+distributedStatus;
+ }else{
+  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Qwen3-4B / Gemma 4 E2B disponibile':'indisponibil')+distributedStatus;
+ }
 }
+localModel.addEventListener('change',refreshAiMode);
 aiMode.addEventListener('change',()=>{
  if(aiMode.value==='local'){
   aiMode.value='cloud';localWarning.hidden=false;localWarning.style.display='flex';
@@ -265,7 +289,8 @@ async function sendMessage(){
    method:'POST',
    headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
    body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId,
-    mode:aiMode.value,provider_slot:aiMode.value==='cloud'?Number(providerSlot.value||0):0})
+    mode:aiMode.value,provider_slot:aiMode.value==='cloud'?Number(providerSlot.value||0):0,
+    local_model:aiMode.value==='local'?localModel.value:''})
   });
   let data={};try{data=await r.json()}catch(x){}
   if(data.usage)renderAiUsage(data.usage);
