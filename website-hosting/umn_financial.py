@@ -489,9 +489,9 @@ def subscription_cancel():
   if not row:c.rollback();return err("Nu există un abonament activ.",404)
   now=int(time.time());refund=0
   if row["plan"]=="annual":
-   unused=max(0,int(row["period_end"])-now)
-   unused_months=min(12,unused//(30*86400))
-   refund=(int(row["amount_minor"])*unused_months)//12
+   annual_period=365*86400
+   unused=min(annual_period,max(0,int(row["period_end"])-now))
+   refund=(int(row["amount_minor"])*unused)//annual_period
    if refund:
     ref="UMN-SHOP-SUB-REFUND-"+str(row["subscription_id"])
     result,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":refund,"reason":"Refund UMN Premium anual pentru lunile neutilizate"},"/credit")
