@@ -11,12 +11,13 @@ BRIDGE = (ROOT / ".github" / "scripts" / "umn-state-github-bridge.py").read_text
 
 class UMNAIActionsTests(unittest.TestCase):
     def test_chat_waits_for_complete_response_and_preserves_user_scroll(self):
-        self.assertIn("fetch('/api/help/chat'", ASSISTANT)
-        self.assertNotIn("fetch('/api/help/chat/stream'", ASSISTANT)
+        self.assertIn("fetch('/api/help/chat/stream'", ASSISTANT)
         self.assertIn("typing-dots", ASSISTANT)
         self.assertIn("chatIsPinned", ASSISTANT)
         self.assertIn("prefers-reduced-motion", ASSISTANT)
-        self.assertIn("live.textContent=raw", ASSISTANT)
+        self.assertIn("liveStats.cache", ASSISTANT)
+        self.assertIn("generation_tokens_per_second_estimate", ASSISTANT)
+        self.assertIn("name==='heartbeat'", ASSISTANT)
 
     def test_admin_registry_is_authoritative_for_read_and_write_actions(self):
         self.assertIn("/api/v1/ai/capabilities/", ASSISTANT)
