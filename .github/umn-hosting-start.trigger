@@ -3,3 +3,4 @@ Finance Auth canonical Owner identity fix deployment 2026-12-11T18:12:00Z
 Deploy verified UMN finance reauthentication identity and canonical Auth password login route 2026-12-11T18:18:00Z
 Deploy visible AI credit payment result and diagnostic handling 2026-12-11T18:38:00Z
 Deploy corrected AI credits checkout Auth challenge and visible popup diagnostics 2026-12-11T18:48:00Z
+Deploy tokenless UMN Shop, same-origin credit checkout, native Shop login, browser-Origin Owner 2FA, and shared/revocable card payments 2026-12-12T10:31Z
