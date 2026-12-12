@@ -102,9 +102,11 @@ h1{font-size:clamp(26px,5vw,38px);margin:8px 0}.sub{color:var(--muted);line-heig
 button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cursor:pointer;background:#247ac0;color:white}button:disabled{opacity:.5;cursor:wait}.secondary{background:#263b55}.allow{background:#13875e}.deny{background:#7c3346}
 .action{border:1px solid #9a7a36;background:#2c281b;border-radius:14px;padding:14px;margin:8px 0}.action p{color:#f3d89b}
 .msg.assistant.live{position:relative;min-height:44px}
-.msg.assistant.live::after{content:'▍';display:inline-block;margin-left:3px;color:var(--cyan);animation:umn-caret 1s steps(2,end) infinite}
-@keyframes umn-caret{50%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.msg.assistant.live::after{animation:none}}
+.typing-dots{display:inline-flex;align-items:center;gap:5px;min-width:42px}
+.typing-dots i{width:7px;height:7px;border-radius:50%;background:var(--cyan);opacity:.45;animation:umn-dot-bounce 1.05s infinite ease-in-out}
+.typing-dots i:nth-child(2){animation-delay:.15s}.typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes umn-dot-bounce{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-5px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.typing-dots i{animation:none;opacity:1}}
 .usagebar{height:8px;background:#263a55;border-radius:20px;overflow:hidden;margin-top:6px}.usagebar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d5bd,#6c8cff)}.status{min-height:22px;color:var(--muted);margin-top:8px}.pill{border:1px solid #3c5976;border-radius:999px;padding:5px 10px;color:#b8d5ef;font-size:12px}
 a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px}.composer{flex-direction:column}.msg{max-width:96%}}
 </style></head><body><main>
@@ -245,6 +247,8 @@ async function sendMessage(){
  statusEl.textContent='Mesaj trimis. Conectez asistentul AI…';
  const live=bubble('Se conectează la asistentul AI…','assistant');
  live.classList.add('live');
+ const bufferedLocal=aiMode.value==='local';
+ if(bufferedLocal)live.innerHTML='<span class="typing-dots" role="status" aria-label="AI-ul pregătește răspunsul"><i></i><i></i><i></i></span>';
  let raw='',finalData=null,renderFrame=0;
  const flushLiveRender=()=>{
   if(renderFrame){cancelAnimationFrame(renderFrame);renderFrame=0}
@@ -278,8 +282,8 @@ async function sendMessage(){
    throw Error(e.error||'Serviciul AI nu este disponibil (HTTP '+r.status+')');
   }
   if(!r.body||!r.body.getReader)throw Error('Browserul nu permite streaming pentru acest răspuns.');
-  live.textContent='';
-  statusEl.textContent='Asistentul generează răspunsul în timp real…';
+  if(!bufferedLocal)live.textContent='';
+  statusEl.textContent=bufferedLocal?'AI-ul local pregătește răspunsul complet…':'Asistentul generează răspunsul în timp real…';
   const reader=r.body.getReader(),decoder=new TextDecoder();
   let buffer='';
   const processBlock=(block)=>{
@@ -290,8 +294,8 @@ async function sendMessage(){
    if(ev==='telemetry'){const a=Number(data.token_issue_seconds||0),b=Number(data.upstream_headers_seconds||0),c=Number(data.time_to_first_upstream_line_seconds||0);statusEl.textContent='Conexiune Admin: token '+a.toFixed(3)+'s · stream headers '+b.toFixed(3)+'s'+(c?' · primul eveniment '+c.toFixed(3)+'s':'')}
    else if(ev==='status'){statusEl.textContent=data.message||'Pregătesc motorul AI…'}
    else if(ev==='progress'){const total=Number(data.total||0),processed=Number(data.processed||0),cached=Number(data.cache||0),pct=total?Math.min(100,processed/total*100):0;statusEl.textContent='Procesare prompt llama.cpp: '+processed+'/'+total+' ('+pct.toFixed(0)+'%) · cache reutilizat '+cached+' tokenuri'}
-   else if(ev==='delta'){raw+=data.text||'';scheduleLiveRender()}
-   else if(ev==='done'){finalData=data;flushLiveRender();live.textContent=data.reply||partialReply(raw)||'Am primit răspunsul.'}
+   else if(ev==='delta'){raw+=data.text||'';if(!bufferedLocal)scheduleLiveRender()}
+   else if(ev==='done'){finalData=data;if(!bufferedLocal)flushLiveRender();live.classList.remove('live');live.textContent=data.reply||partialReply(raw)||'Am primit răspunsul.'}
    else if(ev==='error')throw Error(data.error||'Eroare furnizor AI');
   };
   while(true){
