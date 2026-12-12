@@ -146,5 +146,53 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertEqual(row["used_processing"], 0)
 
 
+    def test_checkout_collects_billing_details_before_um_n_bank_payment(self):
+        with patch.object(MODULE, "admin_finance_call", return_value=({"ok": True}, 200)):
+            response = self.client.post(
+                "/api/subscriptions/checkout", json={"plan": "monthly"},
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://shop.umn.internal",
+            )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        checkout_url = response.get_json()["checkout_path"]
+        first = self.client.get(checkout_url)
+        self.assertEqual(first.status_code, 303)
+        page = self.client.get(first.headers["Location"], base_url="https://checkout.api.umn.internal")
+        self.assertEqual(page.status_code, 200, page.get_data(as_text=True))
+        self.assertIn(b"Date de facturare", page.data)
+        self.assertIn(b"Card UMN", page.data)
+        self.assertIn(b"Pay Securely", page.data)
+
+    def test_annual_subscription_rolls_unused_allowance_monthly(self):
+        now = int(time.time())
+        sid = "UMN-PREMIUM-" + "D" * 20
+        with self.app.app_context():
+            conn = MODULE.db()
+            conn.execute(
+                """INSERT INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,
+                period_start,period_end,next_charge_at,carry_tokens,carry_messages,carry_processing,
+                allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,
+                quota_reset_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid, self.owner, "annual", self.card_id, "ACTIVE", 69110, now - 60 * 86400,
+                 now - 30 * 86400, now + 305 * 86400, now + 305 * 86400, 50, 2, 4,
+                 1000000, 40000, 40000, 250, 5, 10, now - 1, now - 60 * 86400, now),
+            )
+            conn.commit()
+            conn.close()
+        with self.app.app_context():
+            self.assertTrue(MODULE._roll_premium_quota_once())
+        with self.app.app_context():
+            conn = MODULE.db()
+            row = conn.execute("SELECT * FROM subscriptions WHERE subscription_id=?", (sid,)).fetchone()
+            conn.close()
+        self.assertEqual(row["carry_tokens"], 999800)
+        self.assertEqual(row["carry_messages"], 39997)
+        self.assertEqual(row["carry_processing"], 39994)
+        self.assertEqual(row["used_tokens"], 0)
+        self.assertEqual(row["used_messages"], 0)
+        self.assertEqual(row["used_processing"], 0)
+        self.assertGreater(row["quota_reset_at"], now)
+
 if __name__ == "__main__":
     unittest.main()
