@@ -329,11 +329,14 @@ async function sendMessage(){
   const perf=diag.first_token_seconds!==undefined?' · TTFT '+Number(diag.first_token_seconds).toFixed(2)+'s':'';
   const promptRate=tim.prompt_per_second?' · prompt '+Number(tim.prompt_per_second).toFixed(1)+' tok/s':'';
   const genRate=tim.predicted_per_second?' · generare '+Number(tim.predicted_per_second).toFixed(1)+' tok/s':'';
-  const cacheInfo=finalData.cached
-   ?' · Cache răspuns: HIT ('+Number(cm.full_response_cached_tokens||0)+' tokenuri reutilizate)'
-   :' · Cache KV/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate / '+fmt(cm.prompt_tokens||0)+' tokenuri prompt'
-    +' · Context: '+(cm.context_cache_hit?'HIT':'MISS')
-    +' · Memorie persistentă: '+Number(cm.persistent_memory_records_used||0)+' înregistrări';
+  const hasCacheMetrics=Object.keys(cm).length>0;
+  const cacheInfo=!hasCacheMetrics
+   ?' · Cache local: neaplicabil în modul cloud'
+   :finalData.cached
+    ?' · Cache răspuns: HIT (~'+fmt(cm.full_response_cached_tokens||0)+' tokenuri reutilizate)'
+    :' · KV Q8/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate / '+fmt(cm.prompt_tokens||0)+' tokenuri prompt'
+     +' · Context: '+(cm.context_cache_hit?'HIT':'MISS')
+     +' · Memorie persistentă: '+Number(cm.persistent_memory_records_used||0)+' înregistrări';
   if(!saved.ok)statusEl.textContent='Răspuns primit, dar istoricul nu s-a putut salva.'+cacheInfo+perf+promptRate+genRate;
   else{await loadChats();statusEl.textContent='Răspuns primit · '+turns+' mesaje'+cacheInfo+perf+promptRate+genRate;}
  }catch(e){
