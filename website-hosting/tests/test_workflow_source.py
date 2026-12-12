@@ -140,6 +140,24 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn('re.fullmatch(r"/checkout/payment/session/[A-Za-z0-9_-]{32,64}",path)', finance)
         self.assertIn("if current_app.testing and not callable(validator):", finance)
 
+    def test_shop_is_tokenless_and_cross_owner_cards_require_explicit_sharing(self):
+        root = Path(__file__).resolve().parents[2]
+        finance = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
+        self.assertIn('return redirect("https://shop.umn.internal/shop",code=302)', finance)
+        self.assertIn('checkout_path="https://shop.umn.internal/checkout/payment/session/"+token', finance)
+        self.assertNotIn('checkout.api.umn.internal/checkout/payment/session/', finance)
+        self.assertIn("def card_share_authorized(c,card,spender):", finance)
+        self.assertIn("CREATE TABLE IF NOT EXISTS card_shares", finance)
+        self.assertIn('@bp.post("/api/bank/cards/<cid>/share")', finance)
+        self.assertIn('card_owner=str(card["owner"])', finance)
+
+    def test_finance_reauth_resolves_signed_handoff_alias_to_the_unique_owner(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertIn("def finance_session_owner_username(username=None):", workflow)
+        self.assertIn("finance_username = finance_session_owner_username(username)", workflow)
+        self.assertIn("finance_session_owner_username(session.get('username')) != username", workflow)
+        self.assertIn("owner_accounts = [name for name, user in users.items()", workflow)
     def test_finance_key_errors_preserve_admin_diagnostic_reason(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "website-hosting" / "umn_financial.py").read_text(encoding="utf-8")
