@@ -1041,7 +1041,7 @@ jobs:
         path: |
           .umn-ai-models
           .umn-llama.cpp
-        key: umn-hosting-ai-qwen-gemma4-worker-${{ runner.os }}-${{ runner.arch }}-v2
+        key: umn-hosting-ai-qwen-gemma4-worker-${{ runner.os }}-${{ runner.arch }}-v3
         restore-keys: |
           umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-
 
@@ -1051,9 +1051,10 @@ jobs:
       continue-on-error: true
       run: |
         set -euo pipefail
+        mkdir -p .umn-ai-models .umn-llama.cpp logs runtime
         bash -n .github/scripts/umn-ai-worker-start.sh
         .venv/bin/python -m py_compile scripts/umn_ai_worker.py
-        .github/scripts/umn-ai-worker-start.sh
+        bash .github/scripts/umn-ai-worker-start.sh
 
     - name: Save UMN distributed AI worker cache
       if: always() && steps.umn-tailscale-config.outputs.configured == 'true'
@@ -1062,7 +1063,7 @@ jobs:
         path: |
           .umn-ai-models
           .umn-llama.cpp
-        key: umn-hosting-ai-qwen3-4b-worker-${{ runner.os }}-${{ runner.arch }}-v1
+        key: umn-hosting-ai-qwen-gemma4-worker-${{ runner.os }}-${{ runner.arch }}-v3
     - name: Restore directories
       shell: bash
       run: |
