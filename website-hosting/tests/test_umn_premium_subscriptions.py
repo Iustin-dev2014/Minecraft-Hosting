@@ -148,7 +148,8 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         page = self.client.get(first.headers["Location"], base_url="https://checkout.api.umn.internal")
         self.assertEqual(page.status_code, 200, page.get_data(as_text=True))
         self.assertIn(b"Date de facturare", page.data)
-        self.assertIn(b"Date card virtual UMN", page.data)\n        self.assertIn(b"cardNumber", page.data)\n        self.assertIn(b"Pay Securely", page.data)
+        self.assertIn(b"Date card virtual UMN", page.data)
+        self.assertIn(b"cardNumber", page.data)
         self.assertIn(b"Pay Securely", page.data)
 
     def test_checkout_verification_does_not_debit_until_explicit_activation(self):
