@@ -432,14 +432,14 @@ def subscription_checkout_pay(token):
  if not _subscription_reauth_ok():return err("reauth_required",401)
  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Checkout invalid.",404)
  d=request.get_json(silent=True) or {}
- pan=re.sub(r"\\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
  try:
   month=int(d.get("month"));year=int(d.get("year"));year=year+2000 if year<100 else year
  except (TypeError,ValueError):month=0;year=0
  billing=d.get("billing_address") if isinstance(d.get("billing_address"),dict) else {}
  billing={k:str(billing.get(k) or "").strip()[:160] for k in ("name","street","city","region","postal_code","country")}
  if any(not billing[k] for k in billing):return err("Datele de facturare sunt incomplete.")
- if not re.fullmatch(r"\\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\\d{3}",cvv) or not 1<=month<=12:return err("Datele cardului UMN sunt invalide.",402)
+ if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=month<=12:return err("Datele cardului UMN sunt invalide.",402)
  c=db()
  try:
   c.execute("BEGIN IMMEDIATE")
