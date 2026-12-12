@@ -492,7 +492,9 @@ def subscription_checkout_activate(token):
   debit,status=admin_finance_call("POST",u,{"owner":u,"card_id":card_id,"reference":ref,"amount_minor":amount},"/cards/"+card_id+"/debit")
   if status==402:
    c.execute("UPDATE subscription_checkouts SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
-   try:admin_finance_call("POST",u,{"owner":u,"order_id":"UMN-SUB-"+hashlib.sha256(token.encode()).hexdigest()[:16].upper(),"invoice":"UMN-PREMIUM","plan":"UMN Premium "+str(checkout["plan"]),"months":1 if checkout["plan"]=="monthly" else 12,"features":["Premium subscription"],"amount_minor":amount,"reason":"Sold insuficient pe cardul UMN."},"/notify")
+   try:
+    notice_id="UMN-ORDER-"+hashlib.sha256(token.encode()).hexdigest()[:20].upper()
+    admin_finance_call("POST",u,{"owner":u,"order_id":notice_id,"invoice":"UMN-INV-"+hashlib.sha256((token+"invoice").encode()).hexdigest()[:18].upper(),"plan":"UMN Premium "+str(checkout["plan"]),"months":1 if checkout["plan"]=="monthly" else 12,"features":["Premium subscription","AI allowance","Website Hosting Full"],"amount_minor":amount,"success":False,"reason":"Sold insuficient pe cardul UMN.","billing_address":{k:v for k,v in billing.items() if not k.startswith("card_")}},"/notify")
    except Exception:current_app.logger.exception("UMN Premium decline notification failed.")
    return err("Sold insuficient pe cardul UMN. Abonamentul nu a fost activat.",402)
   if status>=400:return err(str(debit.get("error") or "UMN Bank nu a confirmat plata. Starea tranzacției trebuie verificată înainte de o nouă încercare."),503)
@@ -507,7 +509,13 @@ def subscription_checkout_activate(token):
    synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
    website_entitlement=sync_status<400 and synced.get("website_hosting_full") is True
   except Exception:current_app.logger.exception("UMN Premium Website Hosting entitlement sync is pending.")
-  return jsonify(ok=True,status="PAID",subscription_id=sid,charged_minor=amount,currency="RON",website_hosting_full=website_entitlement),201
+  receipt_email_sent=False
+  try:
+   notice_id="UMN-ORDER-"+hashlib.sha256(token.encode()).hexdigest()[:20].upper()
+   notice,notice_status=admin_finance_call("POST",u,{"owner":u,"order_id":notice_id,"invoice":"UMN-INV-"+hashlib.sha256((token+"invoice").encode()).hexdigest()[:18].upper(),"plan":"UMN Premium "+plan,"months":1 if plan=="monthly" else 12,"features":["Premium subscription","AI allowance","40% Shop discount","Website Hosting Full"],"amount_minor":amount,"success":True,"transaction":ref,"billing_address":{k:v for k,v in billing.items() if not k.startswith("card_")}},"/notify")
+   receipt_email_sent=notice_status<400 and notice.get("ok") is True
+  except Exception:current_app.logger.exception("UMN Premium success receipt email delivery failed.")
+  return jsonify(ok=True,status="PAID",subscription_id=sid,charged_minor=amount,currency="RON",website_hosting_full=website_entitlement,receipt_email_sent=receipt_email_sent),201
  except Exception:
   c.rollback();raise
  finally:c.close()
