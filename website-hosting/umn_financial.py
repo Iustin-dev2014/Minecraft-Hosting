@@ -596,10 +596,11 @@ def _renew_premium_once():
    carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
    carry_p=max(0,int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"]))
    next_at=max(now,int(row["next_charge_at"]))+period
-   c.execute("""UPDATE subscriptions SET status='ACTIVE',amount_minor=?,period_start=?,period_end=?,next_charge_at=?,
+   next_quota_reset=max(now,int(row["quota_reset_at"] or 0))+30*86400
+   c.execute("""UPDATE subscriptions SET status='ACTIVE',amount_minor=?,period_start=?,period_end=?,next_charge_at=?,quota_reset_at=?,
     carry_tokens=?,carry_messages=?,carry_processing=?,used_tokens=0,used_messages=0,used_processing=0,
     last_charge_reference=?,updated_at=? WHERE subscription_id=?""",
-    (renewal_amount,now,next_at,next_at,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
+    (renewal_amount,now,next_at,next_at,next_quota_reset,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
   c.commit()
   if status<400:
    try:admin_finance_call("POST",row["owner"],{"owner":row["owner"]},"/subscription/sync-website")
@@ -609,6 +610,27 @@ def _renew_premium_once():
   c.rollback();raise
  finally:c.close()
 
+def _roll_premium_quota_once():
+ c=db();now=int(time.time())
+ try:
+  c.execute("BEGIN IMMEDIATE")
+  row=c.execute("SELECT * FROM subscriptions WHERE status='ACTIVE' AND plan='annual' AND quota_reset_at<=? ORDER BY quota_reset_at LIMIT 1",(now,)).fetchone()
+  if not row:c.rollback();return False
+  carry_t=max(0,int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"]))
+  carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
+  carry_p=max(0,int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"]))
+  old_reset=int(row["quota_reset_at"] or 0)
+  next_reset=max(now,old_reset)+30*86400
+  c.execute("""UPDATE subscriptions SET carry_tokens=?,carry_messages=?,carry_processing=?,
+   used_tokens=0,used_messages=0,used_processing=0,quota_reset_at=?,updated_at=? WHERE subscription_id=?""",
+   (carry_t,carry_m,carry_p,next_reset,now,row["subscription_id"]))
+  c.commit()
+  return True
+ except Exception:
+  c.rollback();raise
+ finally:c.close()
+
+
 def _subscription_worker(app):
  import time as _time
  while app.config.get("UMN_FINANCE_DB_READY") is not True:
@@ -617,7 +639,9 @@ def _subscription_worker(app):
   try:
    with app.app_context():
     for _ in range(10):
-     if not _renew_premium_once():break
+     rolled=_roll_premium_quota_once()
+     renewed=_renew_premium_once()
+     if not rolled and not renewed:break
   except Exception:app.logger.exception("UMN Premium recurring billing cycle failed.")
   _time.sleep(60)
 
