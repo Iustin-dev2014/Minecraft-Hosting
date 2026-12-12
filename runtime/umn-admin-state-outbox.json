@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "queued_at": "2026-12-12T13:15:18.693046+00:00",
+  "queued_at": "2026-12-12T13:19:32.378836+00:00",
   "attempts": 8,
-  "last_error": "URLError: <urlopen error timed out>",
+  "last_error": "URLError: <urlopen error [Errno 111] Connection refused>",
   "snapshot": {
     "schema_version": 1,
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "1315e5ef5ebf07c32e019f288145caa3b6ec7537",
-    "captured_at": "2026-12-12T13:10:24.382586+00:00",
+    "server_repository_commit": "52ad66299fcc98e94d74db7aef16eb5efcf361cc",
+    "captured_at": "2026-12-12T13:16:19.618773+00:00",
     "instance_id": "umn-1473573546",
     "workflow": {
       "repository": "Iustin-dev2014/Minecraft-Hosting",
