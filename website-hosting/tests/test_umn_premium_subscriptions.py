@@ -157,6 +157,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         now = int(time.time())
         with self.app.app_context():
             pan = MODULE.newpan("VISA")
+            cvv = MODULE.cvv_for(self.card_id)
             conn = MODULE.db()
             conn.execute(
                 "UPDATE cards SET pan_digest=?,cvv_digest=? WHERE card_id=?",
@@ -184,7 +185,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             verified = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/pay",
                 json={"card_holder": "Premium Owner", "number": pan, "month": 12, "year": 2035,
-                      "cvv": MODULE.cvv_for(self.card_id), "billing_address": billing},
+                      "cvv": cvv, "billing_address": billing},
                 headers={"X-CSRF-Token": "premium-csrf"},
                 base_url="https://checkout.api.umn.internal",
             )
@@ -202,7 +203,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             self.assertEqual(checkout["status"], "AUTHORIZED")
             self.assertEqual(count, 0)
             self.assertNotIn(pan, checkout["billing_json"])
-            self.assertNotIn(MODULE.cvv_for(self.card_id), checkout["billing_json"])
+            self.assertNotIn(cvv, checkout["billing_json"])
             activated = self.client.post(
                 "/api/subscriptions/checkout/" + token + "/activate",
                 json={}, headers={"X-CSRF-Token": "premium-csrf"},
