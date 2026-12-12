@@ -5121,14 +5121,15 @@ jobs:
       if: always()
       shell: bash
       run: |
-        sudo systemctl stop umn-ai-worker.service umn-ai-worker-ollama.service >/dev/null 2>&1 || true
         if [ -f runtime/umn-ai-worker-agent.pid ]; then
           WORKER_AGENT_PID="$(cat runtime/umn-ai-worker-agent.pid 2>/dev/null || true)"
           if [[ "$WORKER_AGENT_PID" =~ ^[0-9]+$ ]] && [ "$WORKER_AGENT_PID" -gt 1 ]; then
-            kill "$WORKER_AGENT_PID" 2>/dev/null || true
+            kill -TERM "$WORKER_AGENT_PID" 2>/dev/null || true
+            sleep 2
           fi
           rm -f runtime/umn-ai-worker-agent.pid
         fi
+        sudo systemctl stop umn-ai-worker.service umn-ai-worker-ollama.service >/dev/null 2>&1 || true
         if [ -f runtime/umn-ai-worker-ollama.pid ]; then
           kill "$(cat runtime/umn-ai-worker-ollama.pid)" 2>/dev/null || true
         fi
