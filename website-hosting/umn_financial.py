@@ -438,7 +438,7 @@ def subscription_checkout_pay(token):
  if not _subscription_reauth_ok():return err("reauth_required",401)
  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Checkout invalid.",404)
  d=request.get_json(silent=True) or {}
- pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "");card_holder=str(d.get("card_holder") or "").strip()[:120]
  try:
   month=int(d.get("month"));year=int(d.get("year"));year=year+2000 if year<100 else year
  except (TypeError,ValueError):month=0;year=0
