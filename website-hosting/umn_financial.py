@@ -367,13 +367,13 @@ def pay(token):
   if not s or s["expires"]<=int(time.time()) or s["status"]!="OPEN" or s["order_status"]!="PENDING":c.rollback();return err("Sesiune expirată sau deja utilizată.",409)
   if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
-   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"]),"reason":"Datele cardului sunt incorecte."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
    return err("Datele cardului sunt incorecte.",402)
   card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
-   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"]),"reason":"Card invalid, expirat sau blocat."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
   if not card_share_authorized(c,card,u):c.rollback();return err("Cardul aparține altui utilizator. Titularul trebuie să îl partajeze cu contul tău UMN înainte de plată.",403)
@@ -382,7 +382,7 @@ def pay(token):
   central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
   if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
-   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
+   try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"]),"reason":"Sold insuficient."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Sold insuficient.",402)
   if status>=400:c.rollback();return err("UMN Admin Finance indisponibil; plata nu a fost executată.",503)
@@ -398,7 +398,7 @@ def pay(token):
 AI_CREDIT_CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN AI Secure Checkout</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#142238;font:15px Arial}.box{max-width:620px;margin:4vh auto;background:white;padding:26px;border-radius:18px;box-shadow:0 18px 60px #10223a22}label{display:block;margin:11px 0;font-weight:600}input,select{width:100%;padding:12px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.muted{color:#607089;font-size:13px}.summary{background:#edf4ff;padding:14px;border-radius:12px;line-height:1.7}.hidden{display:none!important}button{width:100%;padding:14px;background:#1769d2;color:white;border:0;border-radius:9px;font-weight:800;margin-top:12px}.note{font-size:12px;color:#52637b;line-height:1.5}@media(max-width:520px){.grid{grid-template-columns:1fr}.box{margin:10px;padding:18px}}</style>
 <main class="box"><small>UMN · SECURE AI CHECKOUT</small><h1>⚡ Cumpără credite AI</h1>
-<div class="summary"><b>Credite:</b> USD {{'%.2f'|format(order.credits_minor/100)}}<br><b>Total card virtual UMN:</b> {{'%.2f'|format(order.charge_minor/100)}} RON<br><b>Primești:</b> {{'{:,}'.format(order.credits_minor*1000).replace(',','.')}} tokenuri · {{order.credits_minor}} mesaje · {{order.credits_minor}} minute de procesare</div>
+<div class="summary"><b>Credite:</b> USD {{'%.2f'|format(order.credits_minor/100)}}<br><b>Total card virtual UMN:</b> {{'%.2f'|format(order.charge_minor/100)}} RON<br><b>Primești:</b> {{'{:,}'.format(order.credits_minor*100).replace(',','.')}} tokenuri · {{order.credits_minor//10}} mesaje · {{order.credits_minor//10}} minute de procesare</div>
 <p class="muted">Conversie internă fixă UMN: 1 USD credit = 5,00 RON. Plățile sunt simulate exclusiv prin soldul cardului virtual UMN.</p>
 <form id="pay">
 <h3>Adresă de facturare</h3>
@@ -475,7 +475,7 @@ def ai_credit_checkout_pay(token):
  try:m=int(d.get("month"));y=int(d.get("year"));y=y+2000 if y<100 else y
  except (TypeError,ValueError):m=0;y=0
  def notify_decline(reason):
-  try:admin_finance_call("POST",u,{"owner":u,"order_id":order_id,"reason":reason},"/ai-credits/declined")
+  try:admin_finance_call("POST",u,{"owner":u,"order_id":order_id,"invoice":invoice,"credits_minor":int(order["credits_minor"]),"charge_minor":int(order["charge_minor"]),"billing_address":billing,"reason":reason},"/ai-credits/declined")
   except Exception:current_app.logger.exception("UMN AI credit decline notification failed for %s",order_id)
  if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:
   notify_decline("Datele cardului sunt incorecte.");return err("Datele cardului sunt incorecte.",402)
