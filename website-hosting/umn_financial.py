@@ -386,8 +386,13 @@ def subscription_subscribe():
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,now,now))
   c.commit()
+  website_entitlement=False
+  try:
+   synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
+   website_entitlement=sync_status<400 and synced.get("website_hosting_full") is True
+  except Exception:current_app.logger.exception("UMN Premium Website Hosting entitlement sync is pending.")
   row=c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(sid,)).fetchone()
-  return jsonify(ok=True,subscription=_subscription_public(row),charged_minor=amount,currency="RON"),201
+  return jsonify(ok=True,subscription=_subscription_public(row),charged_minor=amount,currency="RON",website_hosting_full=website_entitlement),201
  except Exception:
   c.rollback()
   raise
@@ -518,6 +523,9 @@ def _renew_premium_once():
     last_charge_reference=?,updated_at=? WHERE subscription_id=?""",
     (renewal_amount,now,next_at,next_at,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
   c.commit()
+  if status<400:
+   try:admin_finance_call("POST",row["owner"],{"owner":row["owner"]},"/subscription/sync-website")
+   except Exception:current_app.logger.exception("UMN Premium Website Hosting renewal sync is pending.")
   return True
  except Exception:
   c.rollback();raise
