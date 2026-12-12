@@ -157,7 +157,9 @@ async function loadAiOptions(){
    const option=new Option(label,String(slot.slot));option.disabled=!slot.configured;providerSlot.add(option);
   }
   const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
-  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'llama.cpp disponibil pe Admin':'llama.cpp indisponibil');
+  const workerCount=Number(d.distributed_worker_count||0),workerGpuCount=Number(d.distributed_worker_gpu_count||0);
+  const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||50)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
+  aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'llama.cpp disponibil pe Admin':'llama.cpp indisponibil')+workerStatus;
   if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.';}
   refreshAiMode();
  }catch(e){aiAvailability.textContent='Nu am putut încărca opțiunile AI: '+e.message;}
@@ -470,7 +472,10 @@ def register_help_assistant(app, context_provider):
                                       params={"instance_id": instance_id}, timeout=(5, 10))
             return jsonify(ok=True, providers=data.get("providers", []),
                            local_available=bool(data.get("local_available")),
-                           local_model=str(data.get("local_model") or "llama.cpp"))
+                           local_model=str(data.get("local_model") or "llama.cpp"),
+                           distributed_worker_count=int(data.get("distributed_worker_count") or 0),
+                           distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
+                           distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 50))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
