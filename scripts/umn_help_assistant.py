@@ -167,12 +167,20 @@ async function loadAiOptions(){
   if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
   const gpuDevices=Array.isArray(d.compute_devices)?d.compute_devices:[];
-  computeDevice.replaceChildren();
-  for(const device of gpuDevices){const option=new Option((device.label||device.id)+' · '+device.backend,device.id);computeDevice.add(option)}
-  if(!gpuDevices.length)computeDevice.add(new Option('Niciun GPU cu worker de inferență online',''));
-  computeDevice.disabled=!gpuDevices.length;
   const gpuOption=[...computeTarget.options].find(option=>option.value==='gpu');
-  if(gpuOption)gpuOption.disabled=!gpuDevices.length;
+  const refreshGpuDevices=()=>{
+   const selectedModel=String(localModel.value||'');
+   const compatible=gpuDevices.filter(device=>{
+    const models=Array.isArray(device.models)?device.models:[device.model];
+    return models.includes(selectedModel);
+   });
+   computeDevice.replaceChildren();
+   for(const device of compatible)computeDevice.add(new Option((device.label||device.id)+' · '+device.backend,device.id));
+   if(!compatible.length)computeDevice.add(new Option('Niciun GPU online pentru modelul selectat',''));
+   computeDevice.disabled=!compatible.length;
+   if(gpuOption)gpuOption.disabled=!compatible.length;
+   if(!compatible.length&&computeTarget.value==='gpu')computeTarget.value='auto';
+  };
   computeTarget.onchange=()=>{computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none'};
   computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none';
   localModel.replaceChildren();
@@ -186,6 +194,8 @@ async function loadAiOptions(){
   }
   const firstLocal=localModels.find(x=>x.available);
   if(firstLocal)localModel.value=String(firstLocal.id);
+  localModel.onchange=refreshGpuDevices;
+  refreshGpuDevices();
   localAiAvailable=!!d.local_available&&!!firstLocal;
   aiMode.querySelector('option[value="local"]').disabled=!localAiAvailable;
   providerSlot.replaceChildren();
@@ -454,11 +464,22 @@ async function loadSecretComputeOptions(){
  const response=await fetch('/api/help/ai/options',{cache:'no-store'}),data=await response.json();
  if(!response.ok||!data.ok)throw Error(data.error||'Inventarul GPU nu este disponibil.');
  const devices=Array.isArray(data.compute_devices)?data.compute_devices:[];
- device.replaceChildren();
- for(const item of devices)device.add(new Option((item.label||item.id)+' · '+item.backend,item.id));
- if(!devices.length)device.add(new Option('Niciun GPU cu worker de inferență online',''));
- device.disabled=!devices.length;
- const gpu=[...target.options].find(x=>x.value==='gpu');if(gpu)gpu.disabled=!devices.length;
+ const modelSelect=document.getElementById('chatModel'),gpu=[...target.options].find(x=>x.value==='gpu');
+ const refreshDevices=()=>{
+  const selectedModel=String(modelSelect.value||'');
+  const compatible=devices.filter(item=>{
+   const models=Array.isArray(item.models)?item.models:[item.model];
+   return models.includes(selectedModel);
+  });
+  device.replaceChildren();
+  for(const item of compatible)device.add(new Option((item.label||item.id)+' · '+item.backend,item.id));
+  if(!compatible.length)device.add(new Option('Niciun GPU online pentru modelul selectat',''));
+  device.disabled=!compatible.length;
+  if(gpu)gpu.disabled=!compatible.length;
+  if(!compatible.length&&target.value==='gpu')target.value='auto';
+ };
+ modelSelect.addEventListener('change',refreshDevices);
+ refreshDevices();
  target.onchange=()=>{wrap.hidden=target.value!=='gpu';};
  target.dispatchEvent(new Event('change'));
  return {target,device};
