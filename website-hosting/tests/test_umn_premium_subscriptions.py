@@ -260,6 +260,14 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertEqual(calls[0][3], "/cards/" + self.card_id + "/debit")
         self.assertEqual(calls[0][2]["amount_minor"], 69110)
         self.assertEqual(calls[1][3], "/subscription/sync-website")
+        synced_subscription = calls[1][2]["subscription"]
+        self.assertEqual(synced_subscription["subscription_id"], activated.get_json()["subscription_id"])
+        self.assertEqual(synced_subscription["owner"] if "owner" in synced_subscription else self.owner, self.owner)
+        self.assertEqual(synced_subscription["status"], "ACTIVE")
+        self.assertEqual(synced_subscription["allowance_tokens"], MODULE.PREMIUM_TOKENS)
+        self.assertNotIn("billing_json", synced_subscription)
+        self.assertNotIn("number", synced_subscription)
+        self.assertNotIn("cvv", synced_subscription)
         with self.app.app_context():
             conn = MODULE.db()
             row = conn.execute("SELECT * FROM subscriptions WHERE owner=?", (self.owner,)).fetchone()
