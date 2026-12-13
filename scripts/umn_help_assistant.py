@@ -1054,7 +1054,7 @@ def register_help_assistant(app, context_provider):
                     query[key] = str(args[key])[:500]
             if name == "catalog_list" and str(args.get("kind") or "") not in {"minecraft", "software"}:
                 return jsonify(ok=False, error="Tipul de catalog solicitat nu este permis."), 400
-            if name == "files_list":
+            if name in {"files_list", "server_file_read"}:
                 relative = Path(str(query.get("path") or ""))
                 blocked = {"runtime", "database", "backups", ".git", ".ssh", "secrets", "credentials"}
                 if (relative.is_absolute() or any(part in {"..", "."} or part.lower() in blocked
@@ -1074,7 +1074,7 @@ def register_help_assistant(app, context_provider):
                 result["entries"] = [item for item in result.get("entries", [])
                                      if isinstance(item, dict) and str(item.get("name") or "").lower() not in blocked_names
                                      and not str(item.get("name") or "").startswith(".")]
-            elif name == "files_list" and isinstance(result, dict) and result.get("type") == "file":
+            elif name in {"files_list", "server_file_read"} and isinstance(result, dict) and result.get("type") == "file":
                 content = str(result.get("content") or "")[:5000]
                 content = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
                                  r"\1\2[redacted]", content)
