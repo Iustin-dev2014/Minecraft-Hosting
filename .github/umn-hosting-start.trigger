@@ -15,3 +15,4 @@ Restart Hosting to deploy UMN MAX Studio with Secret Chat, Memory Vault, Automat
 Deploy final UMN MAX Shop benefits, Studio entry point, Secret Chat, encrypted Vault, Automation Core and sixth cache status indicator; all Hosting and subscription tests green 2026-12-13T11:44Z
 Restart UMN Hosting to provision Qwen3.5-4B vision worker on port 11437 and enable adaptive per-runner AI CPU allocation: 80% while busy, 90% while idle; preserve existing Qwen3/Gemma workers, data and Tailscale identity. 2026-12-13T12:45Z
 Restart UMN Hosting after fixing Qwen3.5 local model validation in both chat endpoints; preserve runtime data and AI workers. 2026-12-13T12:52Z
+Restart Hosting to deploy Secret Chat Use Tool picker, role-filtered 52-tool catalog, explicit approval for mutations, and Qwen3.5 prompt-prefill batch tuning; preserve user data and AI workers. 2026-12-13T13:22Z
