@@ -341,6 +341,32 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(admin_calls.call_args_list[0].kwargs["json"]["local_model"], "gemma4:e2b")
         self.assertEqual(admin_calls.call_args_list[1].kwargs["json"]["local_model"], "gemma4:e2b")
 
+    def test_qwen35_local_chat_is_accepted_and_forwarded_to_admin(self):
+        class FakeTokenResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "token": "one-use"}
+        class FakeChatResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {"ok": True, "reply": "Qwen35 answer", "action": None}
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \\
+             patch.object(MODULE, "_ai_http_request",
+                           side_effect=[FakeTokenResponse(), FakeChatResponse()]) as admin_calls:
+            response = self.client.post("/api/help/chat", json={
+                "messages": [{"role": "user", "content": "Salut"}],
+                "include_context": False, "mode": "local", "provider_slot": 0,
+                "local_model": "qwen35:4b"
+            })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["reply"], "Qwen35 answer")
+        self.assertEqual(admin_calls.call_count, 2)
+        self.assertEqual(admin_calls.call_args_list[0].kwargs["json"]["local_model"], "qwen35:4b")
+        self.assertEqual(admin_calls.call_args_list[1].kwargs["json"]["local_model"], "qwen35:4b")
+
     def test_help_page_includes_local_cloud_selector_and_site_warning(self):
         response = self.client.get("/help")
         self.assertEqual(response.status_code, 200)
