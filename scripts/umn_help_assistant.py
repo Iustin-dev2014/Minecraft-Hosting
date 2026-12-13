@@ -174,15 +174,25 @@ async function loadAiOptions(){
    const selectedModel=String(localModel.value||'');
    const compatible=gpuDevices.filter(device=>{
     const models=Array.isArray(device.models)?device.models:[device.model];
-    return models.includes(selectedModel);
+    return models.includes(selectedModel)||(!models.filter(Boolean).length&&device.source==='dashbird-colab');
    });
    computeDevice.replaceChildren();
-   for(const device of compatible)computeDevice.add(new Option((device.label||device.id)+' · '+device.backend,device.id));
-   if(compatible.some(device=>String(device.id)===previousDevice))computeDevice.value=previousDevice;
-   if(!compatible.length)computeDevice.add(new Option('Niciun GPU online pentru modelul selectat',''));
-   computeDevice.disabled=!compatible.length;
-   if(gpuOption)gpuOption.disabled=!compatible.length;
-   if(!compatible.length&&computeTarget.value==='gpu'){computeTarget.value='auto';computeTarget.dispatchEvent(new Event('change'));}
+   for(const device of compatible){
+    const models=Array.isArray(device.models)?device.models:[device.model];
+    const ready=device.online!==false&&device.inference_ready!==false&&models.includes(selectedModel);
+    const state=device.online===false?' · OFFLINE':(device.inference_ready===false?' · VERIFYING AI':'');
+    const option=new Option((device.label||device.id)+' · '+device.backend+state,device.id);
+    option.disabled=!ready;computeDevice.add(option);
+   }
+   const readyDevices=compatible.filter(device=>{
+    const models=Array.isArray(device.models)?device.models:[device.model];
+    return device.online!==false&&device.inference_ready!==false&&models.includes(selectedModel);
+   });
+   if(readyDevices.some(device=>String(device.id)===previousDevice))computeDevice.value=previousDevice;
+   if(!compatible.length)computeDevice.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
+   computeDevice.disabled=!readyDevices.length;
+   if(gpuOption)gpuOption.disabled=!readyDevices.length;
+   if(!readyDevices.length&&computeTarget.value==='gpu'){computeTarget.value='auto';computeTarget.dispatchEvent(new Event('change'));}
   };
   computeTarget.onchange=()=>{computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none'};
   computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none';
