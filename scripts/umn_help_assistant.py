@@ -610,7 +610,9 @@ def register_help_assistant(app, context_provider):
         try:
             payload = request.get_json(silent=True) if request.method == "POST" else None
             if subpath == "secret-chat/message" and request.method == "POST":
-                selected = (payload or {}).get("tools") or []
+                if not isinstance(payload, dict):
+                    return jsonify(ok=False, error="Cererea Secret Chat este invalidă."), 400
+                selected = payload.get("tools") or []
                 if (not isinstance(selected, list) or len(selected) > 12
                         or any(not isinstance(item, str) for item in selected)
                         or len(set(selected)) != len(selected)):
