@@ -756,13 +756,29 @@ def register_help_assistant(app, context_provider):
         try:
             data = _admin_api_request("GET", "/api/ai/providers",
                                       params={"instance_id": instance_id}, timeout=(5, 10))
+            role = str((context_provider() or {}).get("account", {}).get("role") or "")
+            local_models = [dict(item) for item in data.get("local_models", []) if isinstance(item, dict)]
+            compute_devices = [dict(item) for item in data.get("compute_devices", []) if isinstance(item, dict)]
+            worker_count = int(data.get("distributed_worker_count") or 0)
+            gpu_worker_count = int(data.get("distributed_worker_gpu_count") or 0)
+            if role != "Owner":
+                colab_online = sum(1 for item in compute_devices
+                                   if item.get("source") == "dashbird-colab" and item.get("online") is True)
+                compute_devices = [item for item in compute_devices if item.get("source") != "dashbird-colab"]
+                worker_count = max(0, worker_count - colab_online)
+                gpu_worker_count = max(0, gpu_worker_count - colab_online)
+                for item in local_models:
+                    colab_count = int(item.get("colab_worker_count") or 0)
+                    item["worker_count"] = max(0, int(item.get("worker_count") or 0) - colab_count)
+                    item["available"] = bool(item.get("admin_available") or item["worker_count"])
+            local_available = any(item.get("available") for item in local_models)
             return jsonify(ok=True, providers=data.get("providers", []),
-                           local_available=bool(data.get("local_available")),
+                           local_available=local_available,
                            local_model=str(data.get("local_model") or "qwen3:4b"),
-                           local_models=data.get("local_models", []),
-                           compute_devices=data.get("compute_devices", []),
-                           distributed_worker_count=int(data.get("distributed_worker_count") or 0),
-                           distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
+                           local_models=local_models,
+                           compute_devices=compute_devices,
+                           distributed_worker_count=worker_count,
+                           distributed_worker_gpu_count=gpu_worker_count,
                            distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 90),
                            distributed_worker_cpu_budget_policy=str(data.get("distributed_worker_cpu_budget_policy") or "80% busy / 90% idle"))
         except Exception as exc:
