@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/umn_help_assistant.py"
+      - "website-hosting/tests/test_help_assistant.py"
       - ".github/workflows/umn-gpu-routing.yml"
   push:
     branches: [main]
@@ -19,5 +20,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check flask requests
       - name: Compile Hosting assistant
-        run: python -m py_compile scripts/umn_help_assistant.py
+        run: python -m py_compile scripts/umn_help_assistant.py website-hosting/tests/test_help_assistant.py
+      - name: Run Need Help and MAX owner-access tests
+        run: python -m unittest discover -s website-hosting/tests -p 'test_help_assistant.py' -v

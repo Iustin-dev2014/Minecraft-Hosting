@@ -167,19 +167,33 @@ async function loadAiOptions(){
   if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
   const gpuDevices=Array.isArray(d.compute_devices)?d.compute_devices:[];
+  const previousModel=String(localModel.value||'');
+  const previousDevice=String(computeDevice.value||'');
   const gpuOption=[...computeTarget.options].find(option=>option.value==='gpu');
   const refreshGpuDevices=()=>{
    const selectedModel=String(localModel.value||'');
    const compatible=gpuDevices.filter(device=>{
     const models=Array.isArray(device.models)?device.models:[device.model];
-    return models.includes(selectedModel);
+    return models.includes(selectedModel)||(!models.filter(Boolean).length&&device.source==='dashbird-colab');
    });
    computeDevice.replaceChildren();
-   for(const device of compatible)computeDevice.add(new Option((device.label||device.id)+' · '+device.backend,device.id));
-   if(!compatible.length)computeDevice.add(new Option('Niciun GPU online pentru modelul selectat',''));
-   computeDevice.disabled=!compatible.length;
-   if(gpuOption)gpuOption.disabled=!compatible.length;
-   if(!compatible.length&&computeTarget.value==='gpu'){computeTarget.value='auto';computeTarget.dispatchEvent(new Event('change'));}
+   for(const device of compatible){
+    const models=Array.isArray(device.models)?device.models:[device.model];
+    const ready=device.online!==false&&device.inference_ready!==false&&models.includes(selectedModel);
+    const state=device.online===false?' · OFFLINE':(device.inference_ready===false?' · VERIFYING AI':'');
+    const option=new Option((device.label||device.id)+' · '+device.backend+state,device.id);
+    option.disabled=!ready;computeDevice.add(option);
+   }
+   const readyDevices=compatible.filter(device=>{
+    const models=Array.isArray(device.models)?device.models:[device.model];
+    return device.online!==false&&device.inference_ready!==false&&models.includes(selectedModel);
+   });
+   if(readyDevices.some(device=>String(device.id)===previousDevice))computeDevice.value=previousDevice;
+   else if(readyDevices.length)computeDevice.value=String(readyDevices[0].id);
+   if(!compatible.length)computeDevice.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
+   computeDevice.disabled=!readyDevices.length;
+   if(gpuOption)gpuOption.disabled=!readyDevices.length;
+   if(!readyDevices.length&&computeTarget.value==='gpu'){computeTarget.value='auto';computeTarget.dispatchEvent(new Event('change'));}
   };
   computeTarget.onchange=()=>{computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none'};
   computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none';
@@ -193,7 +207,8 @@ async function loadAiOptions(){
    localModel.options[0].disabled=true;
   }
   const firstLocal=localModels.find(x=>x.available);
-  if(firstLocal)localModel.value=String(firstLocal.id);
+  if(localModels.some(x=>String(x.id)===previousModel&&x.available))localModel.value=previousModel;
+  else if(firstLocal)localModel.value=String(firstLocal.id);
   localModel.onchange=refreshGpuDevices;
   refreshGpuDevices();
   localAiAvailable=!!d.local_available&&!!firstLocal;
@@ -436,6 +451,7 @@ async function sendMessage(){
 send.addEventListener('click',sendMessage);
 window.addEventListener('error',e=>{statusEl.textContent='Eroare JavaScript: '+(e.message||'eroare necunoscută')});
 loadChats();newChat();loadAiOptions();loadAiUsage();
+setInterval(()=>loadAiOptions(),10000);
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
@@ -465,20 +481,33 @@ async function loadSecretComputeOptions(){
  if(!response.ok||!data.ok)throw Error(data.error||'Inventarul GPU nu este disponibil.');
  const devices=Array.isArray(data.compute_devices)?data.compute_devices:[];
  const modelSelect=document.getElementById('chatModel'),gpu=[...target.options].find(x=>x.value==='gpu');
+ const previousDevice=String(device.value||'');
  const refreshDevices=()=>{
   const selectedModel=String(modelSelect.value||'');
   const compatible=devices.filter(item=>{
    const models=Array.isArray(item.models)?item.models:[item.model];
-   return models.includes(selectedModel);
+   return models.includes(selectedModel)||(!models.filter(Boolean).length&&item.source==='dashbird-colab');
   });
   device.replaceChildren();
-  for(const item of compatible)device.add(new Option((item.label||item.id)+' · '+item.backend,item.id));
-  if(!compatible.length)device.add(new Option('Niciun GPU online pentru modelul selectat',''));
-  device.disabled=!compatible.length;
-  if(gpu)gpu.disabled=!compatible.length;
-  if(!compatible.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
+  for(const item of compatible){
+   const models=Array.isArray(item.models)?item.models:[item.model];
+   const ready=item.online!==false&&item.inference_ready!==false&&models.includes(selectedModel);
+   const state=item.online===false?' · OFFLINE':(item.inference_ready===false?' · VERIFYING AI':'');
+   const option=new Option((item.label||item.id)+' · '+item.backend+state,item.id);
+   option.disabled=!ready;device.add(option);
+  }
+  const readyDevices=compatible.filter(item=>{
+   const models=Array.isArray(item.models)?item.models:[item.model];
+   return item.online!==false&&item.inference_ready!==false&&models.includes(selectedModel);
+  });
+  if(readyDevices.some(item=>String(item.id)===previousDevice))device.value=previousDevice;
+  else if(readyDevices.length)device.value=String(readyDevices[0].id);
+  if(!compatible.length)device.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
+  device.disabled=!readyDevices.length;
+  if(gpu)gpu.disabled=!readyDevices.length;
+  if(!readyDevices.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
  };
- modelSelect.addEventListener('change',refreshDevices);
+ modelSelect.onchange=refreshDevices;
  refreshDevices();
  target.onchange=()=>{wrap.hidden=target.value!=='gpu';};
  target.dispatchEvent(new Event('change'));
@@ -506,7 +535,7 @@ async function loadVault(){const d=await api('vault'),host=document.getElementBy
 document.getElementById('vaultSave').onclick=async()=>{try{await api('vault','POST',{label:document.getElementById('vaultLabel').value,content:document.getElementById('vaultContent').value});notice.textContent='Memorie criptată și salvată.';document.getElementById('vaultContent').value='';loadVault()}catch(e){notice.textContent=e.message}};
 window.maxTaskIds=[];async function loadTasks(){const host=document.getElementById('taskEntries');host.replaceChildren();try{const list=await api('automation');window.maxTaskIds=list.tasks.map(x=>x.id)}catch(e){notice.textContent=e.message;return}for(const id of window.maxTaskIds){try{const t=(await api('automation/'+id)).task,row=document.createElement('div');row.className='entry';const label=document.createElement('span');label.textContent=t.title+' · '+t.status+' · '+t.current_step+'/'+t.total_steps;row.append(label);if(['paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Reia';b.onclick=async()=>{await api('automation/'+id+'/resume','POST',{});loadTasks()};row.append(b)}if(['queued','running','paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Anulează';b.onclick=async()=>{await api('automation/'+id+'/cancel','POST',{});loadTasks()};row.append(b)}for(const result of t.results||[]){const p=document.createElement('p');p.className='muted';p.textContent=result;row.append(p)}host.append(row)}catch(e){}}}
 document.getElementById('taskCreate').onclick=async()=>{try{const steps=document.getElementById('taskSteps').value.split('\n').map(x=>x.trim()).filter(Boolean),d=await api('automation','POST',{title:document.getElementById('taskTitle').value,model:document.getElementById('taskModel').value,steps});window.maxTaskIds.unshift(d.task_id);notice.textContent='Automatizarea a fost pusă în coadă.';loadTasks()}catch(e){notice.textContent=e.message}};
-(async()=>{try{const f=await api('features');notice.textContent='MAX activ · '+f.vault_entries+' memorii criptate · '+f.automation_tasks+' automatizări';await loadSecretComputeOptions();await loadVault();await loadTasks();await loadTools();setInterval(()=>loadTasks(),5000);setInterval(()=>loadTools(),30000)}catch(e){notice.textContent='Acces MAX indisponibil: '+e.message}})();
+(async()=>{try{const f=await api('features');notice.textContent='MAX activ · '+f.vault_entries+' memorii criptate · '+f.automation_tasks+' automatizări';await loadSecretComputeOptions();await loadVault();await loadTasks();await loadTools();setInterval(()=>loadTasks(),5000);setInterval(()=>loadTools(),30000);setInterval(()=>loadSecretComputeOptions().catch(e=>{notice.textContent='Inventarul GPU nu este disponibil: '+e.message}),10000)}catch(e){notice.textContent='Acces MAX indisponibil: '+e.message}})();
 </script></body></html>'''
 
 
@@ -581,12 +610,22 @@ def register_help_assistant(app, context_provider):
         try:
             payload = request.get_json(silent=True) if request.method == "POST" else None
             if subpath == "secret-chat/message" and request.method == "POST":
-                selected = (payload or {}).get("tools") or []
+                if not isinstance(payload, dict):
+                    return jsonify(ok=False, error="Cererea Secret Chat este invalidă."), 400
+                selected = payload.get("tools") or []
                 if (not isinstance(selected, list) or len(selected) > 12
                         or any(not isinstance(item, str) for item in selected)
                         or len(set(selected)) != len(selected)):
                     return jsonify(ok=False, error="Selectează maximum 6 instrumente distincte."), 400
                 role = str((context_provider() or {}).get("account", {}).get("role") or "")
+                if not isinstance(payload, dict):
+                    payload = {}
+                allow_colab_gpu = role == "Owner"
+                payload["allow_colab_gpu"] = allow_colab_gpu
+                compute_target = str(payload.get("compute_target") or "auto").lower()
+                compute_device_id = str(payload.get("compute_device_id") or "")
+                if compute_target == "gpu" and compute_device_id.startswith("gpu-") and not allow_colab_gpu:
+                    return jsonify(ok=False, error="GPU-urile Colab DASHBIRD sunt rezervate rolului Owner."), 403
                 for tool_name in selected:
                     capability = _capability(str(tool_name))
                     if not capability or role not in capability.get("roles", []):
@@ -727,12 +766,29 @@ def register_help_assistant(app, context_provider):
         try:
             data = _admin_api_request("GET", "/api/ai/providers",
                                       params={"instance_id": instance_id}, timeout=(5, 10))
+            role = str((context_provider() or {}).get("account", {}).get("role") or "")
+            local_models = [dict(item) for item in data.get("local_models", []) if isinstance(item, dict)]
+            compute_devices = [dict(item) for item in data.get("compute_devices", []) if isinstance(item, dict)]
+            worker_count = int(data.get("distributed_worker_count") or 0)
+            gpu_worker_count = int(data.get("distributed_worker_gpu_count") or 0)
+            if role != "Owner":
+                colab_online = sum(1 for item in compute_devices
+                                   if item.get("source") == "dashbird-colab" and item.get("online") is True)
+                compute_devices = [item for item in compute_devices if item.get("source") != "dashbird-colab"]
+                worker_count = max(0, worker_count - colab_online)
+                gpu_worker_count = max(0, gpu_worker_count - colab_online)
+                for item in local_models:
+                    colab_count = int(item.get("colab_worker_count") or 0)
+                    item["worker_count"] = max(0, int(item.get("worker_count") or 0) - colab_count)
+                    item["available"] = bool(item.get("admin_available") or item["worker_count"])
+            local_available = any(item.get("available") for item in local_models)
             return jsonify(ok=True, providers=data.get("providers", []),
-                           local_available=bool(data.get("local_available")),
+                           local_available=local_available,
                            local_model=str(data.get("local_model") or "qwen3:4b"),
-                           local_models=data.get("local_models", []),
-                           distributed_worker_count=int(data.get("distributed_worker_count") or 0),
-                           distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
+                           local_models=local_models,
+                           compute_devices=compute_devices,
+                           distributed_worker_count=worker_count,
+                           distributed_worker_gpu_count=gpu_worker_count,
                            distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 90),
                            distributed_worker_cpu_budget_policy=str(data.get("distributed_worker_cpu_budget_policy") or "80% busy / 90% idle"))
         except Exception as exc:
@@ -800,6 +856,8 @@ def register_help_assistant(app, context_provider):
     @bp.post("/api/help/chat/stream")
     def help_chat_stream():
         if not session.get("username"): return jsonify(ok=False,error="Login required"),401
+        account_role = str((context_provider() or {}).get("account", {}).get("role") or "")
+        allow_colab_gpu = account_role == "Owner"
         payload=request.get_json(silent=True) or {}; messages=payload.get("messages")
         if not isinstance(messages,list) or not messages or len(messages)>16: return jsonify(ok=False,error="Conversație invalidă."),400
         clean=[]
@@ -830,6 +888,8 @@ def register_help_assistant(app, context_provider):
                 return jsonify(ok=False,error="Ținta de calcul selectată nu este validă."),400
             if compute_target == "gpu" and (mode != "local" or not compute_device_id):
                 return jsonify(ok=False,error="Selectează un GPU de inferență disponibil pentru AI local."),400
+            if compute_target == "gpu" and compute_device_id.startswith("gpu-") and not allow_colab_gpu:
+                return jsonify(ok=False,error="GPU-urile Colab DASHBIRD sunt rezervate rolului Owner."),403
             if mode not in {"local", "cloud"}:
                 return jsonify(ok=False,error="Mod AI invalid."),400
             if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
@@ -837,13 +897,14 @@ def register_help_assistant(app, context_provider):
             token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,
-                 "local_model":local_model}, timeout=(2, 15))
+                 "local_model":local_model,"allow_colab_gpu":allow_colab_gpu}, timeout=(2, 15))
             token_issue_seconds = time.monotonic() - token_started
             stream_started = time.monotonic()
             upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
                       "mode":mode,"provider_slot":provider_slot,"local_model":local_model,
-                      "compute_target":compute_target,"compute_device_id":compute_device_id},
+                      "compute_target":compute_target,"compute_device_id":compute_device_id,
+                      "allow_colab_gpu":allow_colab_gpu},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,610),stream=True)
             upstream_headers_seconds = time.monotonic() - stream_started
