@@ -179,7 +179,7 @@ async function loadAiOptions(){
    if(!compatible.length)computeDevice.add(new Option('Niciun GPU online pentru modelul selectat',''));
    computeDevice.disabled=!compatible.length;
    if(gpuOption)gpuOption.disabled=!compatible.length;
-   if(!compatible.length&&computeTarget.value==='gpu')computeTarget.value='auto';
+   if(!compatible.length&&computeTarget.value==='gpu'){computeTarget.value='auto';computeTarget.dispatchEvent(new Event('change'));}
   };
   computeTarget.onchange=()=>{computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none'};
   computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none';
@@ -476,7 +476,7 @@ async function loadSecretComputeOptions(){
   if(!compatible.length)device.add(new Option('Niciun GPU online pentru modelul selectat',''));
   device.disabled=!compatible.length;
   if(gpu)gpu.disabled=!compatible.length;
-  if(!compatible.length&&target.value==='gpu')target.value='auto';
+  if(!compatible.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
  };
  modelSelect.addEventListener('change',refreshDevices);
  refreshDevices();
