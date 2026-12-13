@@ -128,7 +128,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertEqual(row["status"], "ACTIVE")
         self.assertEqual(row["carry_tokens"], 999900)
         self.assertEqual(row["carry_messages"], 10001)
-        self.assertEqual(row["carry_processing"], 39998)
+        self.assertEqual(row["carry_processing"], 599998)
         self.assertEqual(row["used_tokens"], 0)
         self.assertEqual(row["used_messages"], 0)
         self.assertEqual(row["used_processing"], 0)
@@ -322,7 +322,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (sid, self.owner, "annual", self.card_id, "ACTIVE", 69110, now - 60 * 86400,
                  now - 30 * 86400, now + 305 * 86400, now + 305 * 86400, 50, 2, 4,
-                 1000000, 40000, 40000, 250, 5, 10, now - 1, now - 60 * 86400, now),
+                 1000000, 10000, 600000, 250, 5, 10, now - 1, now - 60 * 86400, now),
             )
             conn.commit()
             conn.close()
