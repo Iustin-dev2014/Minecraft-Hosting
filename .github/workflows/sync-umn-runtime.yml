@@ -13,6 +13,7 @@ on:
       - "website-hosting/umn_financial.py"
       - "website-hosting/tests/test_help_assistant.py"
       - "website-hosting/tests/test_umn_premium_subscriptions.py"
+      - "website-hosting/tests/test_umn_ai_actions.py"
       - ".github/workflows/umn-premium-entitlement-tests.yml"
       - "website-hosting/tests/test_umn_financial_ai_credits.py"
       - ".github/workflows/sync-umn-runtime.yml"
@@ -43,6 +44,7 @@ jobs:
             website-hosting/umn_financial.py \
             website-hosting/tests/test_help_assistant.py \
             website-hosting/tests/test_umn_premium_subscriptions.py \
+            website-hosting/tests/test_umn_ai_actions.py \
             website-hosting/tests/test_umn_financial_ai_credits.py
           bash -n .github/scripts/umn-ai-worker-start.sh
           ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "[UMN] YAML syntax valid: #{file}" }' \
@@ -71,6 +73,7 @@ jobs:
             website-hosting/umn_financial.py
             website-hosting/tests/test_help_assistant.py
             website-hosting/tests/test_umn_premium_subscriptions.py
+            website-hosting/tests/test_umn_ai_actions.py
             .github/workflows/umn-premium-entitlement-tests.yml
             website-hosting/tests/test_umn_financial_ai_credits.py
           )
