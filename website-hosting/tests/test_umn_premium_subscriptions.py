@@ -55,6 +55,14 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.root_patch.stop()
         self.temp.cleanup()
 
+    def test_shop_displays_all_four_um_n_max_bonus_features(self):
+        response = self.client.get("/shop/subscriptions", base_url="https://shop.umn.internal")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        for feature in ("Priority Engine", "Memory Vault", "Automation Core", "Secret Chat Mode",
+                        "Qwen3-4B", "Gemma 4 E2B"):
+            self.assertIn(feature, html)
+
     def test_max_checkout_accepts_max_plan_and_uses_double_price(self):
         response = self.client.post(
             "/api/subscriptions/checkout", json={"plan": "max_monthly"},
