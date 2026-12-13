@@ -200,11 +200,12 @@ if [[ -s "$QWEN35_FILE" && -s "$QWEN35_MMPROJ" ]]; then make_token "$QWEN35_TOKE
 start_worker_model() {
   local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6" MODEL_GPU_LAYERS="$7"
   local MODEL_MMPROJ="${8:-}" MODEL_CTX="${9:-8192}"
+  local MODEL_BATCH="${10:-1024}" MODEL_UBATCH="${11:-512}"
   local -a MODEL_ARGS=(
     --model "$MODEL_FILE" --alias "$ALIAS"
     --host "$TAILSCALE_IP" --port "$PORT"
     --ctx-size "${MODEL_CTX:-8192}" --threads "$THREADS" --threads-batch "$THREADS"
-    --batch-size 1024 --ubatch-size 512 --parallel 1
+    --batch-size "$MODEL_BATCH" --ubatch-size "$MODEL_UBATCH" --parallel 1
     --cache-prompt --cache-reuse 128 --sse-ping-interval 2 --perf
     --n-gpu-layers "$MODEL_GPU_LAYERS" --jinja --reasoning off
     --cache-type-k q8_0 --cache-type-v q8_0 --metrics
@@ -234,12 +235,13 @@ start_worker_model() {
 start_with_gpu_fallback() {
   local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6"
   local MODEL_MMPROJ="${7:-}" MODEL_CTX="${8:-8192}"
-  if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS" "$MODEL_MMPROJ" "$MODEL_CTX"; then
+  local MODEL_BATCH="${9:-1024}" MODEL_UBATCH="${10:-512}"
+  if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS" "$MODEL_MMPROJ" "$MODEL_CTX" "$MODEL_BATCH" "$MODEL_UBATCH"; then
     return 0
   fi
   if [[ "$GPU_LAYERS" -gt 0 ]]; then
     echo "::warning::$ALIAS GPU startup failed; retrying with CPU while preserving the other model."
-    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX"
+    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX" "$MODEL_BATCH" "$MODEL_UBATCH"
     return $?
   fi
   return 1
@@ -264,7 +266,8 @@ fi
 
 QWEN35_STARTED=false
 if [[ -s "$QWEN35_FILE" && -s "$QWEN35_MMPROJ" ]]; then
-  if start_with_gpu_fallback umn-ai-worker-qwen35 "$QWEN35_FILE" qwen35:4b 11437 "$QWEN35_TOKEN" logs/umn-ai-worker-qwen35.log "$QWEN35_MMPROJ" 4096; then
+  # Larger prompt batches target Qwen3.5 prompt prefill; decode settings stay unchanged.
+  if start_with_gpu_fallback umn-ai-worker-qwen35 "$QWEN35_FILE" qwen35:4b 11437 "$QWEN35_TOKEN" logs/umn-ai-worker-qwen35.log "$QWEN35_MMPROJ" 4096 2048 1024; then
     QWEN35_STARTED=true
   else
     echo "::warning::Qwen3.5-4B failed to start; existing models remain available."
