@@ -157,6 +157,14 @@ rm -f "$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
 CORES="$(nproc)"
 THREADS="$CORES"
 [[ "$THREADS" -ge 1 ]] || THREADS=1
+sudo tee /etc/systemd/system/umn-ai.slice >/dev/null <<'SLICE'
+[Unit]
+Description=UMN AI shared inference CPU budget
+[Slice]
+CPUAccounting=yes
+SLICE
+sudo systemctl daemon-reload
+sudo systemctl start umn-ai.slice
 sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$((CORES * 90))%"
 ( while sleep 5; do
     LOAD1="$(awk '{print $1}' /proc/loadavg)"
