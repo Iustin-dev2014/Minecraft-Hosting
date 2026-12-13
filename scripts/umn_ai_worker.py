@@ -55,7 +55,7 @@ def main() -> int:
     parser.add_argument("--token-file", required=True)
     parser.add_argument("--model", default="qwen3:4b")
     parser.add_argument("--port", type=int, default=11435)
-    parser.add_argument("--interval", type=int, default=15)
+    parser.add_argument("--interval", type=int, default=5)
     parser.add_argument("--runner-cpu-budget-percent", type=int, default=50)
     parser.add_argument("--model-cpu-budget-percent", type=int, default=25)
     args = parser.parse_args()
@@ -77,6 +77,8 @@ def main() -> int:
     cpu_cores = psutil.cpu_count(logical=True) or os.cpu_count() or 1
     print("[UMN AI Worker] Heartbeat started; runner AI budget=" + str(args.runner_cpu_budget_percent) + "% total; this model budget=" + str(args.model_cpu_budget_percent) + "%; model=" + args.model + "; GPU backend=" + gpu_backend, flush=True)
 
+    # Prime psutil once; later non-blocking samples add no 100 ms delay per heartbeat.
+    psutil.cpu_percent(interval=None)
     try:
         while not STOP:
             try:
@@ -89,7 +91,7 @@ def main() -> int:
                         "model": args.model,
                         "port": args.port,
                         "cpu_cores": cpu_cores,
-                        "cpu_percent": round(psutil.cpu_percent(interval=0.1), 2),
+                        "cpu_percent": round(psutil.cpu_percent(interval=None), 2),
                         "memory_available_mb": int(memory.available / (1024 * 1024)),
                         "gpu_backend": gpu_backend,
                         "gpu_name": gpu_name,
