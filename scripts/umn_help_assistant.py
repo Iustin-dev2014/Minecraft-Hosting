@@ -129,6 +129,10 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <select id="localModel" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit">
 <option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option><option value="qwen35:4b">Qwen3.5-4B · Disponibil parțial</option>
 </select></label>
+<label id="computeTargetWrap" style="display:grid;gap:6px;min-width:150px;flex:1">Execuție locală
+<select id="computeTarget" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"><option value="auto">Automat</option><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
+<label id="computeDeviceWrap" hidden style="display:none;gap:6px;min-width:220px;flex:1">Dispozitiv GPU
+<select id="computeDevice" disabled style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"><option value="">Niciun GPU de inferență online</option></select></label>
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
 <section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
@@ -154,7 +158,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 const csrf={{ csrf|tojson }};
 let history=[];let chatId='';let chatTitle='Conversație nouă';let turns=0;let contextRefreshPending=true;
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
-const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),localModel=document.getElementById('localModel'),localModelWrap=document.getElementById('localModelWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
+const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),localModel=document.getElementById('localModel'),localModelWrap=document.getElementById('localModelWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning'),computeTarget=document.getElementById('computeTarget'),computeDevice=document.getElementById('computeDevice'),computeDeviceWrap=document.getElementById('computeDeviceWrap');
 const fmt=n=>new Intl.NumberFormat('ro-RO').format(Number(n)||0);
 let localAiAvailable=false,hasPremiumPlan=false,providerSlots=[],localModels=[],distributedStatus='';
 async function loadAiOptions(){
@@ -162,6 +166,15 @@ async function loadAiOptions(){
   const r=await fetch('/api/help/ai/options');const d=await r.json();
   if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
+  const gpuDevices=Array.isArray(d.compute_devices)?d.compute_devices:[];
+  computeDevice.replaceChildren();
+  for(const device of gpuDevices){const option=new Option((device.label||device.id)+' · '+device.backend,device.id);computeDevice.add(option)}
+  if(!gpuDevices.length)computeDevice.add(new Option('Niciun GPU cu worker de inferență online',''));
+  computeDevice.disabled=!gpuDevices.length;
+  const gpuOption=[...computeTarget.options].find(option=>option.value==='gpu');
+  if(gpuOption)gpuOption.disabled=!gpuDevices.length;
+  computeTarget.onchange=()=>{computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none'};
+  computeDeviceWrap.hidden=computeTarget.value!=='gpu';computeDeviceWrap.style.display=computeTarget.value==='gpu'?'grid':'none';
   localModel.replaceChildren();
   for(const item of localModels){
    const label=(item.label||item.id)+(item.requires_premium&&!hasPremiumPlan?' · Disponibil parțial':(item.available?' · disponibil':' · indisponibil'));
@@ -332,7 +345,9 @@ async function sendMessage(){
    method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
    body:JSON.stringify({messages:history.slice(-15),include_context:includeContext,chat_id:chatId,
     mode:aiMode.value,provider_slot:aiMode.value==='cloud'?Number(providerSlot.value||0):0,
-    local_model:aiMode.value==='local'?localModel.value:''})
+    local_model:aiMode.value==='local'?localModel.value:'',
+    compute_target:aiMode.value==='local'?computeTarget.value:'auto',
+    compute_device_id:aiMode.value==='local'&&computeTarget.value==='gpu'?computeDevice.value:''})
   });
   if(!r.ok){
    let data={};try{data=await r.json()}catch(e){}
@@ -771,6 +786,12 @@ def register_help_assistant(app, context_provider):
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
             local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+            compute_target = str(payload.get("compute_target") or "auto").lower()
+            compute_device_id = str(payload.get("compute_device_id") or "")
+            if compute_target not in {"auto", "cpu", "gpu"}:
+                return jsonify(ok=False,error="Ținta de calcul selectată nu este validă."),400
+            if compute_target == "gpu" and (mode != "local" or not compute_device_id):
+                return jsonify(ok=False,error="Selectează un GPU de inferență disponibil pentru AI local."),400
             if mode not in {"local", "cloud"}:
                 return jsonify(ok=False,error="Mod AI invalid."),400
             if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
@@ -783,7 +804,8 @@ def register_help_assistant(app, context_provider):
             stream_started = time.monotonic()
             upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
-                      "mode":mode,"provider_slot":provider_slot,"local_model":local_model},
+                      "mode":mode,"provider_slot":provider_slot,"local_model":local_model,
+                      "compute_target":compute_target,"compute_device_id":compute_device_id},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,610),stream=True)
             upstream_headers_seconds = time.monotonic() - stream_started
