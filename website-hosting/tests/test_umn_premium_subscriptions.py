@@ -112,7 +112,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
                 created_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (sid, self.owner, "monthly", self.card_id, "ACTIVE", 7199, now - 30 * 86400,
-                 now - 30 * 86400, now - 1, now - 1, 100, 4, 8, 1000000, 40000, 40000,
+                 now - 30 * 86400, now - 1, now - 1, 100, 4, 8, 1000000, 10000, 600000,
                  200, 3, 10, now - 30 * 86400, now - 30 * 86400),
             )
             conn.commit()
@@ -127,7 +127,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             conn.close()
         self.assertEqual(row["status"], "ACTIVE")
         self.assertEqual(row["carry_tokens"], 999900)
-        self.assertEqual(row["carry_messages"], 40001)
+        self.assertEqual(row["carry_messages"], 10001)
         self.assertEqual(row["carry_processing"], 39998)
         self.assertEqual(row["used_tokens"], 0)
         self.assertEqual(row["used_messages"], 0)
@@ -158,10 +158,12 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertIn("premiumPay.addEventListener('submit'", template)
         self.assertIn("parts[2]!=='2fa'", template)
         self.assertIn("parts[2]!=='password'", template)
-        self.assertIn("sessionStorage.setItem(storageKey,JSON.stringify(payment))", template)
+        self.assertIn("/stage-payment", template)
+        self.assertNotIn("sessionStorage.setItem(storageKey", template)
         self.assertIn("card_last4:payment.number.slice(-4)", template)
         self.assertIn("UMN Bank le va verifica numai la confirmarea finală", template)
-        self.assertIn("sessionStorage.removeItem(storageKey)", MODULE.PREMIUM_ACTIVATION)
+        self.assertIn("/staged-payment", MODULE.PREMIUM_ACTIVATION)
+        self.assertNotIn("sessionStorage.removeItem(storageKey)", MODULE.PREMIUM_ACTIVATION)
         self.assertIn("body:JSON.stringify(payment)", MODULE.PREMIUM_ACTIVATION)
         self.assertNotIn("^\\\\\\\\/account", template)
 
@@ -220,6 +222,19 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             self.assertEqual(count, 0)
             self.assertNotIn(pan, checkout["billing_json"])
             self.assertNotIn(cvv, checkout["billing_json"])
+            staged = self.client.post(
+                "/api/subscriptions/checkout/" + token + "/stage-payment",
+                json=payment,
+                headers={"X-CSRF-Token": "premium-csrf"},
+                base_url="https://checkout.api.umn.internal",
+            )
+            self.assertEqual(staged.status_code, 200, staged.get_json())
+            staged_read = self.client.get(
+                "/api/subscriptions/checkout/" + token + "/staged-payment",
+                base_url="https://checkout.api.umn.internal",
+            )
+            self.assertEqual(staged_read.status_code, 200, staged_read.get_json())
+            self.assertEqual(staged_read.get_json()["payment"]["number"], pan)
 
             # The wrong CVV is deliberately accepted in step 2 and rejected only
             # after the final activation button invokes UMN Bank validation.
@@ -318,8 +333,8 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             row = conn.execute("SELECT * FROM subscriptions WHERE subscription_id=?", (sid,)).fetchone()
             conn.close()
         self.assertEqual(row["carry_tokens"], 999800)
-        self.assertEqual(row["carry_messages"], 39997)
-        self.assertEqual(row["carry_processing"], 39994)
+        self.assertEqual(row["carry_messages"], 9997)
+        self.assertEqual(row["carry_processing"], 599994)
         self.assertEqual(row["used_tokens"], 0)
         self.assertEqual(row["used_messages"], 0)
         self.assertEqual(row["used_processing"], 0)
