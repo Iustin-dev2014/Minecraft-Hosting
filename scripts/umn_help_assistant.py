@@ -127,7 +127,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <select id="providerSlot" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit"></select></label>
 <label id="localModelWrap" hidden style="display:none;gap:6px;min-width:220px;flex:1">Model AI local
 <select id="localModel" style="background:#081526;color:var(--text);border:1px solid #34516e;border-radius:9px;padding:10px;font:inherit">
-<option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option>
+<option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option><option value="qwen35:4b">Qwen3.5-4B · Disponibil parțial</option>
 </select></label>
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
@@ -164,7 +164,7 @@ async function loadAiOptions(){
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
   localModel.replaceChildren();
   for(const item of localModels){
-   const label=(item.label||item.id)+(item.available?' · disponibil':' · indisponibil');
+   const label=(item.label||item.id)+(item.requires_premium?' · Disponibil parțial':(item.available?' · disponibil':' · indisponibil'));
    const option=new Option(label,String(item.id));option.disabled=!item.available;localModel.add(option);
   }
   if(!localModels.length){
@@ -182,7 +182,7 @@ async function loadAiOptions(){
   }
   const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
   const workerCount=Number(d.distributed_worker_count||0),workerGpuCount=Number(d.distributed_worker_gpu_count||0);
-  const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||50)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
+  const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||90)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
   distributedStatus=workerStatus;
   aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Qwen3-4B / Gemma 4 E2B disponibile':'modelele locale indisponibile')+workerStatus;
   if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.'+distributedStatus;}
@@ -421,7 +421,7 @@ textarea,input,select{width:100%;margin:6px 0 12px}.tab[aria-selected=true]{back
 </style></head><body><main><h1>✨ UMN MAX Studio</h1><p class="muted">Priority Engine · Memory Vault criptat · Automation Core · Secret Chat Mode</p>
 <nav><button class="tab" data-tab="chat" aria-selected="true">Secret Chat</button><button class="tab" data-tab="vault" aria-selected="false">Memory Vault</button><button class="tab" data-tab="automation" aria-selected="false">Automation Core</button></nav>
 <div id="notice">Se verifică drepturile UMN MAX…</div>
-<section class="view panel" id="view-chat"><label>Model local<select id="chatModel"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label><p class="muted">Chat general, fără instrucțiunile speciale ale asistentului UMN.</p><div id="messages"></div><textarea id="chatPrompt" rows="3" placeholder="Scrie orice vrei să discuți…"></textarea><button id="chatSend">Trimite</button></section>
+<section class="view panel" id="view-chat"><label>Model local<select id="chatModel"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option><option value="qwen35:4b">Qwen3.5-4B · Vision</option></select></label><p class="muted">Chat general, fără instrucțiunile speciale ale asistentului UMN.</p><div id="messages"></div><textarea id="chatPrompt" rows="3" placeholder="Scrie orice vrei să discuți…"></textarea><button id="chatSend">Trimite</button></section>
 <section class="view panel" id="view-vault" hidden><h2>Memory Vault</h2><p class="muted">Memoriile sunt criptate AES-GCM și separate per cont UMN.</p><label>Etichetă<input id="vaultLabel" maxlength="100"></label><label>Conținut<textarea id="vaultContent" rows="4" maxlength="20000"></textarea></label><button id="vaultSave">Salvează memoria criptată</button><div id="vaultEntries"></div></section>
 <section class="view panel" id="view-automation" hidden><h2>Automation Core</h2><p class="muted">Pași textuali executați în fundal, cu checkpoint și reluare. Nu efectuează acțiuni externe.</p><label>Titlu<input id="taskTitle" maxlength="100" value="Automatizare MAX"></label><label>Model<select id="taskModel"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label><label>Pași (unul pe linie)<textarea id="taskSteps" rows="5"></textarea></label><button id="taskCreate">Pornește automatizarea</button><div id="taskEntries"></div></section>
 </main><script>
@@ -759,7 +759,11 @@ def register_help_assistant(app, context_provider):
                 upstream.close()
                 return jsonify(ok=False, error=str(detail), usage=usage), upstream.status_code
         except requests.Timeout: return jsonify(ok=False,error="Admin AI gateway a depășit limita de 10 minute."),504
-        except Exception as exc: return jsonify(ok=False,error=str(exc)[:500]),502
+        except Exception as exc:
+            detail=str(exc)[:500]
+            if "Qwen3.5-4B necesită" in detail:
+                return jsonify(ok=False,error=detail),403
+            return jsonify(ok=False,error=detail),502
 
         def relay():
             first_line_at = None
