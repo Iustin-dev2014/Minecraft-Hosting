@@ -353,7 +353,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
             def json(self):
                 return {"ok": True, "reply": "Qwen35 answer", "action": None}
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
-                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \\
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
              patch.object(MODULE, "_ai_http_request",
                            side_effect=[FakeTokenResponse(), FakeChatResponse()]) as admin_calls:
             response = self.client.post("/api/help/chat", json={
