@@ -738,6 +738,7 @@ def register_help_assistant(app, context_provider):
                            local_available=bool(data.get("local_available")),
                            local_model=str(data.get("local_model") or "qwen3:4b"),
                            local_models=data.get("local_models", []),
+                           compute_devices=data.get("compute_devices", []),
                            distributed_worker_count=int(data.get("distributed_worker_count") or 0),
                            distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
                            distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 90),
