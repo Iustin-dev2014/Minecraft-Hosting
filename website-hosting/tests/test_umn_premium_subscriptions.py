@@ -55,6 +55,27 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.root_patch.stop()
         self.temp.cleanup()
 
+    def test_max_checkout_accepts_max_plan_and_uses_double_price(self):
+        response = self.client.post(
+            "/api/subscriptions/checkout", json={"plan": "max_monthly"},
+            headers={"X-CSRF-Token": "premium-csrf"},
+            base_url="https://shop.umn.internal",
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        token = response.get_json()["checkout_path"].split("/subscriptions/checkout/", 1)[1].split("?", 1)[0]
+        with self.app.app_context():
+            conn = MODULE.db()
+            row = conn.execute(
+                "SELECT plan,amount_minor FROM subscription_checkouts WHERE token_hash=?",
+                (MODULE.mac(token),),
+            ).fetchone()
+            conn.close()
+        self.assertEqual(row["plan"], "max_monthly")
+        self.assertEqual(row["amount_minor"], MODULE.MAX_MONTHLY_MINOR)
+        self.assertEqual(MODULE.MAX_TOKENS, 2_000_000)
+        self.assertEqual(MODULE.MAX_MESSAGES, 100_000)
+        self.assertEqual(MODULE.MAX_PROCESSING, 6_000_000)
+
     def test_legacy_direct_subscription_endpoint_is_disabled(self):
         calls = []
         with patch.object(MODULE, "admin_finance_call", side_effect=lambda *a, **k: calls.append((a, k))):
