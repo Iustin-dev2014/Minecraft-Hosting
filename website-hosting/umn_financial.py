@@ -49,7 +49,7 @@ def db():
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
  if "billing_json" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  if "quota_reset_at" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN quota_reset_at INTEGER NOT NULL DEFAULT 0")
- c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE')",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING))
+ c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE') AND (allowance_tokens!=? OR allowance_messages!=? OR allowance_processing!=?)",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING))
  checkout_cols={r[1] for r in c.execute("PRAGMA table_info(subscription_checkouts)").fetchall()}
  if "billing_json" not in checkout_cols:c.execute("ALTER TABLE subscription_checkouts ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  c.commit();return c
@@ -374,10 +374,17 @@ def subscription_status():
   prepaids=[dict(x) for x in c.execute("SELECT prepaid_id,amount_minor,period_start,period_end,status,created_at FROM subscription_prepaids WHERE subscription_id=? AND status='ACTIVE' ORDER BY period_start",(row["subscription_id"],)).fetchall()]
  c.close()
  public=_subscription_public(row)
+ website_hosting_full=False
+ if row and row["status"]=="ACTIVE" and int(row["period_end"])>int(time.time()):
+  try:
+   synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
+   website_hosting_full=sync_status<400 and synced.get("website_hosting_full") is True
+  except Exception:current_app.logger.exception("UMN Premium Website Hosting entitlement refresh is pending.")
  if public:
   public["remaining_processing_minutes"]=round(public["remaining_processing"]/60,2)
   public["processing_allowance_minutes"]=round(public["allowance_processing"]/60,2)
- return jsonify(ok=True,subscription=public,prepaids=prepaids,cards=cards,monthly_price_minor=PREMIUM_MONTHLY_MINOR,annual_price_minor=PREMIUM_ANNUAL_MINOR,
+  public["website_hosting_full"]=website_hosting_full
+ return jsonify(ok=True,subscription=public,website_hosting_full=website_hosting_full,prepaids=prepaids,cards=cards,monthly_price_minor=PREMIUM_MONTHLY_MINOR,annual_price_minor=PREMIUM_ANNUAL_MINOR,
   benefits={"tokens":PREMIUM_TOKENS,"messages":PREMIUM_MESSAGES,"processing_seconds":PREMIUM_PROCESSING,"processing_minutes":PREMIUM_PROCESSING//60,"discount_percent":40,"website_hosting_full":True})
 
 
