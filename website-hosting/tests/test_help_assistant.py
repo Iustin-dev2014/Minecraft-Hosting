@@ -382,6 +382,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn("finalData=data", html)
         self.assertIn("answerEl.textContent=reply", html)
         self.assertIn("liveStats.cache", html)
+        self.assertIn("Cache inteligent normalizat HIT", html)
         self.assertIn("generation_tokens_per_second_estimate", html)
         self.assertIn("name==='progress'", html)
         self.assertIn("name==='heartbeat'", html)
