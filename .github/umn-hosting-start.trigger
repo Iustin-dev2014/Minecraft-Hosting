@@ -17,3 +17,4 @@ Restart UMN Hosting to provision Qwen3.5-4B vision worker on port 11437 and enab
 Restart UMN Hosting after fixing Qwen3.5 local model validation in both chat endpoints; preserve runtime data and AI workers. 2026-12-13T12:52Z
 Restart Hosting to deploy Secret Chat Use Tool picker, role-filtered 52-tool catalog, explicit approval for mutations, and Qwen3.5 prompt-prefill batch tuning; preserve user data and AI workers. 2026-12-13T13:22Z
 Final Hosting restart: include safe fallback to 1024/512 if Qwen3.5 tuned prefill batch exceeds runner memory; sync tool picker, role-checked catalog and adaptive CPU worker policy. 2026-12-13T13:26Z
+Final Hosting restart: deploy the plus-button Use Tool menu, 52 role-filtered UMN tools, sequential native tool execution with approval for mutations, compact Secret Chat history, and Qwen3.5 tuned prefill batch with safe fallback; preserve data. 2026-12-13T13:34Z
