@@ -168,14 +168,16 @@ sudo systemctl start umn-ai.slice
 sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$((CORES * 90))%"
 ( while sleep 5; do
     LOAD1="$(awk '{print $1}' /proc/loadavg)"
-    if awk -v load="$LOAD1" -v cores="$CORES" 'BEGIN{exit !(load/cores >= 0.30)}'; then TARGET=80; else TARGET=90; fi
+    if awk -v load="$LOAD1" -v cores="$CORES" 'BEGIN{exit !(load/cores >= 0.30)}'; then TARGET=75; else TARGET=90; fi
     sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$((CORES * TARGET))%" >/dev/null 2>&1 || true
   done ) >/dev/null 2>&1 &
 echo $! > "$ROOT/runtime/umn-ai-cpu-budget.pid"
-echo "[UMN AI Worker] Dynamic shared runner budget: 80% busy / 90% idle."
+echo "[UMN AI Worker] Dynamic shared runner budget: 75% busy / 90% idle."
 LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
 FLASH_ARGS=()
 if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
+DEFRAG_ARGS=()
+if grep -q -- '--defrag-thold' <<< "$LLAMA_HELP"; then DEFRAG_ARGS=(--defrag-thold 0.1); fi
 
 make_token() {
   local file="$1"
@@ -206,7 +208,7 @@ start_worker_model() {
     --host "$TAILSCALE_IP" --port "$PORT"
     --ctx-size "${MODEL_CTX:-8192}" --threads "$THREADS" --threads-batch "$THREADS"
     --batch-size "$MODEL_BATCH" --ubatch-size "$MODEL_UBATCH" --parallel 1
-    --cache-prompt --cache-reuse 128 --sse-ping-interval 2 --perf
+    --cache-prompt --cache-reuse 128 --sse-ping-interval 5 --perf
     --n-gpu-layers "$MODEL_GPU_LAYERS" --jinja --reasoning off
     --cache-type-k q8_0 --cache-type-v q8_0 --metrics
     --api-key-file "$TOKEN_FILE"
@@ -217,7 +219,7 @@ start_worker_model() {
     --property="StandardOutput=append:$ROOT/$LOG_FILE" \
     --property="StandardError=append:$ROOT/$LOG_FILE" \
     --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
-    /usr/local/bin/llama-server "${MODEL_ARGS[@]}" "${FLASH_ARGS[@]}"
+    /usr/local/bin/llama-server "${MODEL_ARGS[@]}" "${FLASH_ARGS[@]}" "${DEFRAG_ARGS[@]}"
   for attempt in $(seq 1 90); do
     if curl -fsS "http://$TAILSCALE_IP:$PORT/health" >/dev/null 2>&1; then
       echo "[UMN AI Worker] $ALIAS is ready on private port $PORT."
@@ -255,7 +257,7 @@ start_with_gpu_fallback() {
   return "$CPU_RESULT"
 }
 
-echo "[UMN AI Worker] Starting Qwen3-4B with adaptive shared runner CPU budget (80% busy / 90% idle)."
+echo "[UMN AI Worker] Starting Qwen3-4B with adaptive shared runner CPU budget (75% busy / 90% idle)."
 if ! start_with_gpu_fallback umn-ai-worker "$QWEN_FILE" qwen3:4b 11435 "$QWEN_TOKEN" logs/umn-ai-worker.log; then
   echo "::error::Qwen3-4B worker could not start on GPU or CPU."
   exit 1
@@ -338,4 +340,4 @@ if [[ "$QWEN35_STARTED" == "true" ]]; then
   nohup .venv/bin/python scripts/umn_ai_worker.py --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" --token-file "$QWEN35_TOKEN" --model qwen35:4b --port 11437 --runner-cpu-budget-percent 90 --model-cpu-budget-percent 90 > logs/umn-ai-worker-qwen35-agent.log 2>&1 </dev/null &
   echo $! > runtime/umn-ai-worker-qwen35-agent.pid
 fi
-echo "[UMN AI Worker] Qwen3-4B :11435; Gemma :11436=$GEMMA_STARTED; Qwen3.5 vision :11437=$QWEN35_STARTED. CPU budget 80% busy / 90% idle."
+echo "[UMN AI Worker] Qwen3-4B :11435; Gemma :11436=$GEMMA_STARTED; Qwen3.5 vision :11437=$QWEN35_STARTED. CPU budget 75% busy / 90% idle."
