@@ -364,6 +364,8 @@ class NeedHelpAssistantTests(unittest.TestCase):
                         "local_models": [
                             {"id": "qwen3:4b", "label": "Qwen3-4B", "available": True},
                             {"id": "gemma4:e2b", "label": "Gemma 4 E2B", "available": True},
+                            {"id": "qwen35:4b", "label": "Qwen3.5-4B", "available": True,
+                             "requires_premium": True, "vision": True},
                         ],
                         "distributed_worker_count": 1,
                         "distributed_worker_gpu_count": 0,
