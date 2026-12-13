@@ -1,80 +1,18 @@
-UMN Minecraft Hosting V-2.0 deployment request
-[restart-hosting] Admin blob-hash OIDC verification is live; start the corrected Java gateway, dashboard tunnel and signed-update bootstrap session.
-[restart-hosting] UMN signed-update validation and supervisor diagnostics repair 2026-12-04
-[restart-hosting] Install repaired signed beta_v2.2 release from Admin
-[restart-hosting] Verify public Cloudflare edge and keep beta_v2.2 installed
-
-[restart-hosting] Reload UMN Root CA and renew the live HTTPS leaf certificate after CA rotation (2026-12-05).
-
-[restart-hosting] Deploy UMN Banking card encryption, Admin-ledger payment authority and Shop configurator (2026-12-08).
-
-[restart-hosting] Load final Admin Finance card-key, order fulfillment and receipt delivery integration.
-
-[restart-hosting] Load official Admin-issued redeemable licenses and aligned CUSTOM feature catalog.
-
-[restart-hosting] Apply final extended Admin API timeout for durable finance commits.
-
-[restart-hosting] Load final card-network range and Shop result-return flow.
-
-[restart-hosting] Load tested Admin-backed checkout fulfillment and card reveal regression tests.
-
-[restart-hosting] Load canonical Owner-to-Admin account mapping and final verified build.
-
-[restart-hosting] Deploy fixed Bank page/navigation, Admin per-card balances, corrected card debit and checkout delivery integration.
-
-[restart-hosting] Include idempotent retry for paid orders awaiting UMN license email delivery.
-[restart-hosting] Deploy Bank navigation using explicit top-level routing and stable Admin Finance card key.
-[restart-hosting] Deploy UMN Shop and Checkout domains, one-time cross-host session handoff, and fixed Bank navigation.
-
-[restart-hosting] Deploy UMN Auth 2FA reauthentication for Banking card reveal and Shop checkout, add Shop cart and minimal Processing page (2026-12-09).
-
-[restart-hosting] Apply final UMN Finance Auth challenge, card-data masking, Shop cart and plain Processing screen after CI pass (2026-12-09).
-
-[restart-hosting] Deploy final UMN Auth and checkout route update.
-
-[restart-hosting] Retry Hosting after allowlisting the exact Shop and Checkout certificate SAN names.
-[restart-hosting] Fix signed Shop handoff MFA loop, public Shop entry, Bank navigation and finance key retrieval (2026-12-09).
-[restart-hosting] Activate latest Bank, Shop, checkout handoff and Admin Finance key fixes (2026-12-09).
-[restart-hosting] Apply public Shop route authentication exemption (2026-12-09).
-
-UMN deployment: Modrinth catalog + PostgreSQL-backed durable Admin state sync
-
-UMN deployment retry: embedded HTML/YAML escaping corrected; Modrinth and Admin state sync
-
-UMN deployment: commit world checkpoint before Admin retries
-
-UMN deployment: final Admin snapshot follows the final durable repository checkpoint
-
-UMN Owner controls fix + Modrinth dependency display deployment [restart-hosting]
-
-[restart-hosting] Deploy UMN Shop card-key migration client diagnostics and dedicated service routing from canonical Hosting runner (2026-12-09).
-
-[restart-hosting] Deploy verified UMN Shop card-key migration, dedicated Shop/Checkout DNS+TLS and final Banking checkout fixes (2026-12-09).
-
-[restart-hosting] Restart on explicit push to apply the complete verified UMN Shop/Finance runtime (2026-12-09).
-
-[restart-hosting] Deploy corrected Admin Finance environment propagation and verified Owner MFA guard after green CI (2026-12-09).
-
-[restart-hosting] Start after moving Finance key migration behind private Admin address discovery; CI green (2026-12-09).
-
-[restart-hosting] Verify live UMN Shop and Checkout DNS, TLS and authentication boundaries after successful Finance key migration (2026-12-09).
-
-[restart-hosting] Enforce single-runner restart and execute final Shop/Checkout DNS+TLS smoke checks (2026-12-09).
-
-[restart-hosting] Verify Shop and Checkout against the authoritative private CoreDNS server (runner system DNS stays disabled) after green CI (2026-12-09).
-
-[restart-hosting] Re-run Hosting with corrected Unicode-safe Shop/Checkout DNS, TLS and route-isolation smoke test after CI pass (2026-12-09).
-
-[restart-hosting] Deploy Shop API JSON authentication response fix; prevent HTML redirects from breaking checkout fetch JSON parsing (2026-12-09).
-
-[restart-hosting] Fix same-origin UMN Auth 2FA checkout handoff, enforce five-second Processing screen, and return explicit payment result (2026-12-09).
-
-[restart-hosting] Deploy corrected UMN Auth parent-origin callback for checkout.api.umn.internal (2026-12-09).
-
-UMN Need Help assistant deployment trigger
-Updated: 2026-12-09
-Includes /help, private Admin AI proxy, approval-gated Hosting operations, and Owner-approved UMN Mail sending.
-
-UMN Need Help final deployment: dashboard-owner URL routing, AI action approvals, Modrinth compatibility resolution, UMN Mail outbound consent, and dedicated mail CA download for Outlook.
-
-Final Need Help role enforcement: Owner/Admin/Moderator action permissions are validated server-side before any Allow prompt is shown.
+Restart Hosting to deploy verified browser-Origin Finance Auth challenge fix 2026-12-11T18:00:00Z
+Finance Auth canonical Owner identity fix deployment 2026-12-11T18:12:00Z
+Deploy verified UMN finance reauthentication identity and canonical Auth password login route 2026-12-11T18:18:00Z
+Deploy visible AI credit payment result and diagnostic handling 2026-12-11T18:38:00Z
+Deploy corrected AI credits checkout Auth challenge and visible popup diagnostics 2026-12-11T18:48:00Z
+Deploy tokenless UMN Shop, same-origin credit checkout, native Shop login, browser-Origin Owner 2FA, and shared/revocable card payments 2026-12-12T10:31Z
+Hosting restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
+Deploy UMN checkout.api dedicated-host checkout sessions, one-time cross-host Owner handoff, and new-tab Shop checkout 2026-12-12T10:50Z
+Deploy UMN AI Credits retry-safe Finance debit and api.umn.internal:8443 Billing and Usage return route 2026-12-12T11:02Z
+Deploy revised AI credit checkout economics and detailed Shop/AI payment failure notifications 2026-12-12T12:05Z
+Deploy dual-model UMN AI workers Qwen3-4B + Gemma 4 E2B, shared 50% runner CPU budget, model-specific registration and verified 48-char bearer tokens; CI green 2026-12-12T14:04Z
+Restart UMN Hosting after Premium checkout card verification was moved to the final debit stage; keep existing runtime and user data intact 2026-12-12T20:08Z
+Restart Hosting again after final shared-card authorization parity and successful CI/runtime sync 2026-12-12T20:10Z
+Restart Hosting to deploy UMN MAX Studio with Secret Chat, Memory Vault, Automation Core and Priority Engine; Hosting CI and runtime sync verified 2026-12-13T11:35Z
+Deploy final UMN MAX Shop benefits, Studio entry point, Secret Chat, encrypted Vault, Automation Core and sixth cache status indicator; all Hosting and subscription tests green 2026-12-13T11:44Z
+Restart UMN Hosting to provision Qwen3.5-4B vision worker on port 11437 and enable adaptive per-runner AI CPU allocation: 80% while busy, 90% while idle; preserve existing Qwen3/Gemma workers, data and Tailscale identity. 2026-12-13T12:45Z
+Restart UMN Hosting after fixing Qwen3.5 local model validation in both chat endpoints; preserve runtime data and AI workers. 2026-12-13T12:52Z
+Restart Hosting to deploy Secret Chat Use Tool picker, role-filtered 52-tool catalog, explicit approval for mutations, and Qwen3.5 prompt-prefill batch tuning; preserve user data and AI workers. 2026-12-13T13:22Z
