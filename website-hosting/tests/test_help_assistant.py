@@ -60,6 +60,72 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("/account/ai/billing-and-usage/token", response.get_json()["url"])
 
+    def test_billing_handoff_syncs_local_premium_before_opening_billing_page(self):
+        temp = tempfile.TemporaryDirectory()
+        bank_root = pathlib.Path(temp.name)
+        bank_path = bank_root / "bank.sqlite3"
+        now = int(time.time())
+        connection = sqlite3.connect(str(bank_path))
+        connection.execute("""CREATE TABLE subscriptions(
+            subscription_id TEXT PRIMARY KEY, owner TEXT NOT NULL, plan TEXT NOT NULL,
+            card_id TEXT NOT NULL, status TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+            started_at INTEGER NOT NULL, period_start INTEGER NOT NULL, period_end INTEGER NOT NULL,
+            next_charge_at INTEGER NOT NULL, carry_tokens INTEGER NOT NULL DEFAULT 0,
+            carry_messages INTEGER NOT NULL DEFAULT 0, carry_processing INTEGER NOT NULL DEFAULT 0,
+            allowance_tokens INTEGER NOT NULL DEFAULT 1000000,
+            allowance_messages INTEGER NOT NULL DEFAULT 10000,
+            allowance_processing INTEGER NOT NULL DEFAULT 600000,
+            used_tokens INTEGER NOT NULL DEFAULT 0, used_messages INTEGER NOT NULL DEFAULT 0,
+            used_processing INTEGER NOT NULL DEFAULT 0, last_charge_reference TEXT,
+            cancel_requested_at INTEGER, billing_json TEXT NOT NULL DEFAULT '{}',
+            quota_reset_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )""")
+        connection.execute(
+            """INSERT INTO subscriptions(
+               subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,
+               period_end,next_charge_at,carry_tokens,carry_messages,carry_processing,
+               allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,
+               used_processing,last_charge_reference,billing_json,quota_reset_at,created_at,updated_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("UMN-PREMIUM-" + "C" * 20, "owner", "annual", "UMN-CARD-" + "D" * 18,
+             "ACTIVE", 69110, now, now, now + 365 * 86400, now + 365 * 86400,
+             0, 0, 0, 1000000, 10000, 600000, 0, 0, 0, "test-ref", "{}", now + 30 * 86400, now, now),
+        )
+        connection.commit()
+        connection.close()
+
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def __init__(self, data):
+                self.data = data
+            def json(self):
+                return self.data
+
+        calls = []
+        def fake_request(method, url, **kwargs):
+            calls.append((method, url, kwargs.get("json")))
+            if url.endswith("/subscription/sync-website"):
+                return FakeResponse({"ok": True, "active": True, "website_hosting_full": True})
+            return FakeResponse({"ok": True, "url": "https://api.umn.internal/account/ai/billing-and-usage/token"})
+
+        try:
+            with patch.dict(MODULE.os.environ, {
+                "UMN_INSTANCE_ID": "umn-test-123",
+                "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10",
+                "UMN_BANK_DATA": str(bank_root),
+            }), patch.object(MODULE, "_ai_http_request", side_effect=fake_request):
+                response = self.client.post("/api/help/ai/billing/open", json={},
+                                             headers={"X-CSRF-Token": "test-csrf"})
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(len(calls), 2)
+            self.assertIn("/subscription/sync-website", calls[0][1])
+            self.assertIn("/api/v1/ai/billing/handoff/umn-test-123", calls[1][1])
+            self.assertEqual(calls[0][2]["subscription"]["status"], "ACTIVE")
+        finally:
+            temp.cleanup()
+
     def test_ai_usage_proxy_requires_login(self):
         anonymous = self.app.test_client()
         response = anonymous.get("/api/help/ai/usage")
