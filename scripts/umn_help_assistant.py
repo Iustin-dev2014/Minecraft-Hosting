@@ -616,6 +616,14 @@ def register_help_assistant(app, context_provider):
                         or len(set(selected)) != len(selected)):
                     return jsonify(ok=False, error="Selectează maximum 6 instrumente distincte."), 400
                 role = str((context_provider() or {}).get("account", {}).get("role") or "")
+                if not isinstance(payload, dict):
+                    payload = {}
+                allow_colab_gpu = role == "Owner"
+                payload["allow_colab_gpu"] = allow_colab_gpu
+                compute_target = str(payload.get("compute_target") or "auto").lower()
+                compute_device_id = str(payload.get("compute_device_id") or "")
+                if compute_target == "gpu" and compute_device_id.startswith("gpu-") and not allow_colab_gpu:
+                    return jsonify(ok=False, error="GPU-urile Colab DASHBIRD sunt rezervate rolului Owner."), 403
                 for tool_name in selected:
                     capability = _capability(str(tool_name))
                     if not capability or role not in capability.get("roles", []):
