@@ -262,7 +262,7 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
         self.assertEqual(calls[1][3], "/subscription/sync-website")
         synced_subscription = calls[1][2]["subscription"]
         self.assertEqual(synced_subscription["subscription_id"], activated.get_json()["subscription_id"])
-        self.assertEqual(synced_subscription["owner"] if "owner" in synced_subscription else self.owner, self.owner)
+        self.assertEqual(calls[1][2]["owner"], self.owner)
         self.assertEqual(synced_subscription["status"], "ACTIVE")
         self.assertEqual(synced_subscription["allowance_tokens"], MODULE.PREMIUM_TOKENS)
         self.assertNotIn("billing_json", synced_subscription)
