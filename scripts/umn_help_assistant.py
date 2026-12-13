@@ -499,6 +499,7 @@ def register_help_assistant(app, context_provider):
             ("automation", "GET"): "/api/v1/ai/max/automation/" + instance_id,
             ("automation", "POST"): "/api/v1/ai/max/automation/" + instance_id,
             ("secret-chat/message", "POST"): "/api/v1/ai/max/secret-chat/" + instance_id + "/message",
+            ("secret-chat/tools", "GET"): "/api/v1/ai/max/secret-chat/" + instance_id + "/tools",
         }
         match = re.fullmatch(r"vault/([A-Za-z0-9_-]{12,80})", subpath)
         if match and request.method in {"GET", "DELETE"}:
@@ -512,7 +513,24 @@ def register_help_assistant(app, context_provider):
             return jsonify(ok=False, error="Rută MAX nepermisă."), 404
         try:
             payload = request.get_json(silent=True) if request.method == "POST" else None
+            if subpath == "secret-chat/message" and request.method == "POST":
+                selected = (payload or {}).get("tools") or []
+                if not isinstance(selected, list) or len(selected) > 12 or len(set(selected)) != len(selected):
+                    return jsonify(ok=False, error="Selectează maximum 12 instrumente distincte."), 400
+                role = str((context_provider() or {}).get("account", {}).get("role") or "")
+                for tool_name in selected:
+                    capability = _capability(str(tool_name))
+                    if not capability or role not in capability.get("roles", []):
+                        return jsonify(ok=False, error="Instrumentul solicitat nu este disponibil pentru rolul contului."), 403
+                    if capability.get("confirmation") is True and not _role_allows_action(role, str(tool_name)):
+                        return jsonify(ok=False, error="Rolul contului nu poate aproba acest instrument."), 403
+                    if capability.get("confirmation") is False and capability.get("method") != "GET":
+                        return jsonify(ok=False, error="Instrumentul read-only are o definiție invalidă."), 403
             data = _admin_api_request(request.method, target, payload=payload, timeout=(3, 250))
+            if subpath == "secret-chat/tools" and request.method == "GET":
+                role = str((context_provider() or {}).get("account", {}).get("role") or "")
+                data["tools"] = [item for item in data.get("tools", [])
+                                 if isinstance(item, dict) and role in item.get("roles", [])]
             return jsonify(data)
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:500]), 502
