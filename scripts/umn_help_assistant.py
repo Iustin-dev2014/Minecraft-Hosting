@@ -371,7 +371,7 @@ async function sendMessage(){
   const typing=live.querySelector('.typing-dots');if(typing)typing.remove();
   stageEl.textContent='Răspuns finalizat';percentEl.textContent='100%';barEl.style.width='100%';
   const cacheInfo=finalData.cached
-   ?'Cache răspuns HIT · aproximativ '+fmt(cm.full_response_cached_tokens||0)+' tokenuri recuperate'
+   ?(finalData.cache_type==='normalized_response'?'Cache inteligent normalizat HIT · aproximativ ':'Cache răspuns HIT · aproximativ ')+fmt(cm.full_response_cached_tokens||0)+' tokenuri recuperate'
    :'Cache răspuns MISS · KV/prefix: '+fmt(cm.kv_cached_tokens||0)+' tokenuri reutilizate din '+fmt(cm.prompt_tokens||0)
     +' · Context: '+(cm.context_cache_hit?'HIT':'MISS')
     +' · Memorie persistentă: '+fmt(cm.persistent_memory_records_used||0)+' înregistrări';
