@@ -38,6 +38,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "[UMN] Validating MAX Studio proxy, Secret Chat and feature endpoints."
           python3 -m py_compile \
             scripts/umn_help_assistant.py \
             scripts/umn_ai_worker.py \
