@@ -359,6 +359,15 @@ def _subscription_public(row):
  d["remaining_processing"]=max(0,d["allowance_processing"]+d["carry_processing"]-d["used_processing"])
  return d
 
+def _subscription_sync_snapshot(row):
+ if not row:return None
+ data=dict(row)
+ fields=("subscription_id","plan","card_id","status","amount_minor","started_at","period_start",
+         "period_end","next_charge_at","carry_tokens","carry_messages","carry_processing",
+         "allowance_tokens","allowance_messages","allowance_processing","last_charge_reference",
+         "quota_reset_at","created_at","updated_at")
+ return {key:data.get(key) for key in fields}
+
 def _subscription_reauth_ok():
  return int(session.get("owner_finance_reauth_until") or 0)>=int(time.time())
 
@@ -377,7 +386,7 @@ def subscription_status():
  website_hosting_full=False
  if row and row["status"]=="ACTIVE" and int(row["period_end"])>int(time.time()):
   try:
-   synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
+   synced,sync_status=admin_finance_call("POST",u,{"owner":u,"subscription":_subscription_sync_snapshot(row)},"/subscription/sync-website")
    website_hosting_full=sync_status<400 and synced.get("website_hosting_full") is True
   except Exception:current_app.logger.exception("UMN Premium Website Hosting entitlement refresh is pending.")
  if public:
@@ -581,10 +590,11 @@ def subscription_checkout_activate(token):
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,json.dumps({k:v for k,v in billing.items() if not k.startswith("card_")},ensure_ascii=False),now+30*86400,now,now))
   c.execute("UPDATE subscription_checkouts SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
+  premium_snapshot=_subscription_sync_snapshot(c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(sid,)).fetchone())
   with _SUBSCRIPTION_STAGED_PAYMENTS_LOCK:_SUBSCRIPTION_STAGED_PAYMENTS.pop(mac(token),None)
   website_entitlement=False
   try:
-   synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
+   synced,sync_status=admin_finance_call("POST",u,{"owner":u,"subscription":premium_snapshot},"/subscription/sync-website")
    website_entitlement=sync_status<400 and synced.get("website_hosting_full") is True
   except Exception:current_app.logger.exception("UMN Premium Website Hosting entitlement sync is pending.")
   receipt_email_sent=False
@@ -666,6 +676,9 @@ def subscription_pay_in_advance():
   c.execute("UPDATE subscriptions SET next_charge_at=?,period_end=?,last_charge_reference=?,updated_at=? WHERE subscription_id=?",
    (next_at,next_at,ref,now,row["subscription_id"]))
   c.commit()
+  premium_snapshot=_subscription_sync_snapshot(c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(row["subscription_id"],)).fetchone())
+  try:admin_finance_call("POST",u,{"owner":u,"subscription":premium_snapshot},"/subscription/sync-website")
+  except Exception:current_app.logger.exception("UMN Premium advance-payment entitlement sync is pending.")
   return jsonify(ok=True,paid_minor=amount,next_charge_at=next_at)
  except Exception:
   c.rollback();raise
@@ -738,9 +751,12 @@ def _renew_premium_once():
     last_charge_reference=?,updated_at=? WHERE subscription_id=?""",
     (renewal_amount,now,next_at,next_at,next_quota_reset,carry_t,carry_m,carry_p,ref,now,row["subscription_id"]))
   c.commit()
-  if status<400:
-   try:admin_finance_call("POST",row["owner"],{"owner":row["owner"]},"/subscription/sync-website")
-   except Exception:current_app.logger.exception("UMN Premium Website Hosting renewal sync is pending.")
+  updated_subscription=c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(row["subscription_id"],)).fetchone()
+  try:
+   admin_finance_call("POST",row["owner"],
+    {"owner":row["owner"],"subscription":_subscription_sync_snapshot(updated_subscription)},
+    "/subscription/sync-website")
+  except Exception:current_app.logger.exception("UMN Premium renewal/AI entitlement synchronization is pending.")
   return True
  except Exception:
   c.rollback();raise
@@ -761,6 +777,12 @@ def _roll_premium_quota_once():
    used_tokens=0,used_messages=0,used_processing=0,quota_reset_at=?,updated_at=? WHERE subscription_id=?""",
    (carry_t,carry_m,carry_p,next_reset,now,row["subscription_id"]))
   c.commit()
+  updated_subscription=c.execute("SELECT * FROM subscriptions WHERE subscription_id=?",(row["subscription_id"],)).fetchone()
+  try:
+   admin_finance_call("POST",row["owner"],
+    {"owner":row["owner"],"subscription":_subscription_sync_snapshot(updated_subscription)},
+    "/subscription/sync-website")
+  except Exception:current_app.logger.exception("UMN Premium monthly AI quota rollover synchronization is pending.")
   return True
  except Exception:
   c.rollback();raise
