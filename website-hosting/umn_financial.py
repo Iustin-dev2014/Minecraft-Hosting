@@ -839,7 +839,7 @@ def order():
  if not isinstance(fs,list) or len(set(fs))!=len(fs) or any(x not in FEATURES for x in fs):return err("Funcții Custom invalide.")
  if p=="FULL" and fs:return err("FULL include pachetul complet.")
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
- base_amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db();premium=c.execute("SELECT 1 FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>?",(u,now)).fetchone();amount=(base_amount*60+50)//100 if premium else base_amount
+ base_amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db();premium=c.execute("SELECT plan FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>?",(u,now)).fetchone();discount=60 if premium and str(premium["plan"]).startswith("max_") else 40 if premium else 0;amount=(base_amount*(100-discount)+50)//100
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
  handoff=issue_domain_handoff(u,"checkout.api.umn.internal")
  checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
