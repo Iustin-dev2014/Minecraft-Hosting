@@ -349,6 +349,8 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn(b'id="localModel"', response.data)
         self.assertIn(b'Qwen3-4B', response.data)
         self.assertIn(b'Gemma 4 E2B', response.data)
+        self.assertIn(b'Qwen3.5-4B', response.data)
+        self.assertIn('Disponibil parțial'.encode('utf-8'), response.data)
         self.assertIn(b'id="localAiWarning"', response.data)
         self.assertIn(b'/api/help/ai/options', response.data)
 
@@ -365,13 +367,13 @@ class NeedHelpAssistantTests(unittest.TestCase):
                         ],
                         "distributed_worker_count": 1,
                         "distributed_worker_gpu_count": 0,
-                        "distributed_worker_cpu_budget_percent": 50}
+                        "distributed_worker_cpu_budget_percent": 90}
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123"}), \
              patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
             response = self.client.get("/api/help/ai/options")
         self.assertEqual(response.status_code, 200)
         models = response.get_json()["local_models"]
-        self.assertEqual([item["id"] for item in models], ["qwen3:4b", "gemma4:e2b"])
+        self.assertEqual([item["id"] for item in models], ["qwen3:4b", "gemma4:e2b", "qwen35:4b"])
 
     def test_chat_uses_complete_response_and_animated_waiting_bubble(self):
         response = self.client.get("/help")

@@ -264,15 +264,7 @@ if [[ -s "$QWEN35_FILE" && -s "$QWEN35_MMPROJ" ]]; then
 fi
 
 if [[ "$GEMMA_STARTED" != "true" ]]; then
-  CORES="$(nproc)"
-  THREADS="$(( (CORES * 50 + 99) / 100 ))"
-  [[ "$THREADS" -ge 1 ]] || THREADS=1
-  CPU_QUOTA="$((CORES * 50))"
-  echo "[UMN AI Worker] Gemma is unavailable; reallocating the full 50% runner AI budget to Qwen3-4B."
-  if ! start_with_gpu_fallback umn-ai-worker "$QWEN_FILE" qwen3:4b 11435 "$QWEN_TOKEN" logs/umn-ai-worker.log; then
-    echo "::error::Qwen3-4B could not restart with the full 50% runner CPU budget."
-    exit 1
-  fi
+  echo "[UMN AI Worker] Gemma is unavailable; Qwen3-4B continues under the shared adaptive 80/90% runner CPU slice."
 fi
 
 GPU_OFFLOAD_LINE="$(grep -Eio 'offloaded [1-9][0-9]*/[0-9]+ layers to GPU' logs/umn-ai-worker*.log 2>/dev/null | tail -n 1 || true)"
@@ -304,20 +296,22 @@ fi
   echo "UMN_AI_GPU_DETAIL=$GPU_DETAIL"
   echo "UMN_AI_DISTRIBUTED_WORKER=true"
   echo "UMN_AI_GEMMA4_WORKER=$GEMMA_STARTED"
+  echo "UMN_AI_QWEN35_WORKER=$QWEN35_STARTED"
+  echo "UMN_AI_RUNNER_CPU_BUDGET_POLICY=80_busy_90_idle"
 } >> "$GITHUB_ENV"
 export UMN_AI_GPU_BACKEND="$GPU_BACKEND" UMN_AI_GPU_NAME="$GPU_NAME"
 
 nohup .venv/bin/python scripts/umn_ai_worker.py \
   --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
   --token-file "$QWEN_TOKEN" --model qwen3:4b --port 11435 \
-  --runner-cpu-budget-percent 50 --model-cpu-budget-percent 25 \
+  --runner-cpu-budget-percent 90 --model-cpu-budget-percent 90 \
   > logs/umn-ai-worker-agent.log 2>&1 </dev/null &
 echo $! > runtime/umn-ai-worker-agent.pid
 if [[ "$GEMMA_STARTED" == "true" ]]; then
   nohup .venv/bin/python scripts/umn_ai_worker.py \
     --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
     --token-file "$GEMMA_TOKEN" --model gemma4:e2b --port 11436 \
-    --runner-cpu-budget-percent 50 --model-cpu-budget-percent 25 \
+    --runner-cpu-budget-percent 90 --model-cpu-budget-percent 90 \
     > logs/umn-ai-worker-gemma-agent.log 2>&1 </dev/null &
   echo $! > runtime/umn-ai-worker-gemma-agent.pid
 fi
