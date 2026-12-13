@@ -470,6 +470,7 @@ async function loadSecretComputeOptions(){
  if(!response.ok||!data.ok)throw Error(data.error||'Inventarul GPU nu este disponibil.');
  const devices=Array.isArray(data.compute_devices)?data.compute_devices:[];
  const modelSelect=document.getElementById('chatModel'),gpu=[...target.options].find(x=>x.value==='gpu');
+ const previousDevice=String(device.value||'');
  const refreshDevices=()=>{
   const selectedModel=String(modelSelect.value||'');
   const compatible=devices.filter(item=>{
@@ -478,12 +479,13 @@ async function loadSecretComputeOptions(){
   });
   device.replaceChildren();
   for(const item of compatible)device.add(new Option((item.label||item.id)+' · '+item.backend,item.id));
+  if(compatible.some(item=>String(item.id)===previousDevice))device.value=previousDevice;
   if(!compatible.length)device.add(new Option('Niciun GPU online pentru modelul selectat',''));
   device.disabled=!compatible.length;
   if(gpu)gpu.disabled=!compatible.length;
   if(!compatible.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
  };
- modelSelect.addEventListener('change',refreshDevices);
+ modelSelect.onchange=refreshDevices;
  refreshDevices();
  target.onchange=()=>{wrap.hidden=target.value!=='gpu';};
  target.dispatchEvent(new Event('change'));
@@ -511,7 +513,7 @@ async function loadVault(){const d=await api('vault'),host=document.getElementBy
 document.getElementById('vaultSave').onclick=async()=>{try{await api('vault','POST',{label:document.getElementById('vaultLabel').value,content:document.getElementById('vaultContent').value});notice.textContent='Memorie criptată și salvată.';document.getElementById('vaultContent').value='';loadVault()}catch(e){notice.textContent=e.message}};
 window.maxTaskIds=[];async function loadTasks(){const host=document.getElementById('taskEntries');host.replaceChildren();try{const list=await api('automation');window.maxTaskIds=list.tasks.map(x=>x.id)}catch(e){notice.textContent=e.message;return}for(const id of window.maxTaskIds){try{const t=(await api('automation/'+id)).task,row=document.createElement('div');row.className='entry';const label=document.createElement('span');label.textContent=t.title+' · '+t.status+' · '+t.current_step+'/'+t.total_steps;row.append(label);if(['paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Reia';b.onclick=async()=>{await api('automation/'+id+'/resume','POST',{});loadTasks()};row.append(b)}if(['queued','running','paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Anulează';b.onclick=async()=>{await api('automation/'+id+'/cancel','POST',{});loadTasks()};row.append(b)}for(const result of t.results||[]){const p=document.createElement('p');p.className='muted';p.textContent=result;row.append(p)}host.append(row)}catch(e){}}}
 document.getElementById('taskCreate').onclick=async()=>{try{const steps=document.getElementById('taskSteps').value.split('\n').map(x=>x.trim()).filter(Boolean),d=await api('automation','POST',{title:document.getElementById('taskTitle').value,model:document.getElementById('taskModel').value,steps});window.maxTaskIds.unshift(d.task_id);notice.textContent='Automatizarea a fost pusă în coadă.';loadTasks()}catch(e){notice.textContent=e.message}};
-(async()=>{try{const f=await api('features');notice.textContent='MAX activ · '+f.vault_entries+' memorii criptate · '+f.automation_tasks+' automatizări';await loadSecretComputeOptions();await loadVault();await loadTasks();await loadTools();setInterval(()=>loadTasks(),5000);setInterval(()=>loadTools(),30000)}catch(e){notice.textContent='Acces MAX indisponibil: '+e.message}})();
+(async()=>{try{const f=await api('features');notice.textContent='MAX activ · '+f.vault_entries+' memorii criptate · '+f.automation_tasks+' automatizări';await loadSecretComputeOptions();await loadVault();await loadTasks();await loadTools();setInterval(()=>loadTasks(),5000);setInterval(()=>loadTools(),30000);setInterval(()=>loadSecretComputeOptions().catch(e=>{notice.textContent='Inventarul GPU nu este disponibil: '+e.message}),10000)}catch(e){notice.textContent='Acces MAX indisponibil: '+e.message}})();
 </script></body></html>'''
 
 
