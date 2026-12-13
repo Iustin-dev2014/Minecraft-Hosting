@@ -341,6 +341,8 @@ def share_card(cid):
 # UMN Premium subscriptions — all charges stay inside UMN Bank.
 _SUBSCRIPTION_WORKERS=set()
 _SUBSCRIPTION_WORKERS_LOCK=__import__("threading").RLock()
+_SUBSCRIPTION_STAGED_PAYMENTS={}
+_SUBSCRIPTION_STAGED_PAYMENTS_LOCK=__import__("threading").RLock()
 PREMIUM_MONTHLY_MINOR=7199
 PREMIUM_ANNUAL_MINOR=69110
 PREMIUM_TOKENS=1000000
@@ -464,6 +466,46 @@ def subscription_checkout_pay(token):
   c.rollback();raise
  finally:c.close()
 
+@bp.post("/api/subscriptions/checkout/<token>/stage-payment")
+def subscription_checkout_stage_payment(token):
+ u=who()
+ if not u:return err("Owner session required.",401)
+ if not csrf():return err("CSRF validation failed.",403)
+ if not _subscription_reauth_ok():return err("reauth_required",401)
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Checkout invalid.",404)
+ d=request.get_json(silent=True) or {}
+ pan=re.sub(r"\\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ holder=str(d.get("card_holder") or "").strip()[:120]
+ try:month=int(d.get("month"));year=int(d.get("year"));year=year+2000 if year<100 else year
+ except (TypeError,ValueError):month=0;year=0
+ if not re.fullmatch(r"\\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\\d{3}",cvv) or not 1<=month<=12 or not 2000<=year<=2200 or not holder:
+  return err("Datele cardului nu sunt valide. Nicio debitare nu a fost efectuată.",402)
+ c=db()
+ try:
+  row=c.execute("SELECT status,expires FROM subscription_checkouts WHERE token_hash=? AND owner=?",(mac(token),u)).fetchone()
+  if not row or int(row["expires"])<=int(time.time()) or row["status"]!="AUTHORIZED":return err("Confirmarea inițială nu este disponibilă sau a expirat.",409)
+ finally:c.close()
+ now=int(time.time())
+ with _SUBSCRIPTION_STAGED_PAYMENTS_LOCK:
+  for key,value in list(_SUBSCRIPTION_STAGED_PAYMENTS.items()):
+   if int(value.get("expires",0))<=now:_SUBSCRIPTION_STAGED_PAYMENTS.pop(key,None)
+  _SUBSCRIPTION_STAGED_PAYMENTS[mac(token)]={"owner":u,"expires":now+600,"payment":{"number":pan,"cvv":cvv,"month":month,"year":year,"card_holder":holder}}
+ return jsonify(ok=True,staged=True,expires=now+600),200
+
+@bp.get("/api/subscriptions/checkout/<token>/staged-payment")
+def subscription_checkout_get_staged_payment(token):
+ u=who()
+ if not u:return err("Owner session required.",401)
+ if not _subscription_reauth_ok():return err("reauth_required",401)
+ if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Checkout invalid.",404)
+ with _SUBSCRIPTION_STAGED_PAYMENTS_LOCK:
+  staged=_SUBSCRIPTION_STAGED_PAYMENTS.get(mac(token))
+  if not staged or staged.get("owner")!=u or int(staged.get("expires",0))<=int(time.time()):
+   _SUBSCRIPTION_STAGED_PAYMENTS.pop(mac(token),None)
+   return err("Datele temporare ale cardului au expirat. Reia pasul de verificare UMN.",410)
+  payment=dict(staged["payment"])
+ return jsonify(ok=True,payment=payment),200
+
 @bp.post("/api/subscriptions/checkout/<token>/activate")
 def subscription_checkout_activate(token):
  u=who()
@@ -525,6 +567,7 @@ def subscription_checkout_activate(token):
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,json.dumps({k:v for k,v in billing.items() if not k.startswith("card_")},ensure_ascii=False),now+30*86400,now,now))
   c.execute("UPDATE subscription_checkouts SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
+   with _SUBSCRIPTION_STAGED_PAYMENTS_LOCK:_SUBSCRIPTION_STAGED_PAYMENTS.pop(mac(token),None)
   website_entitlement=False
   try:
    synced,sync_status=admin_finance_call("POST",u,{"owner":u},"/subscription/sync-website")
@@ -1055,7 +1098,7 @@ PREMIUM_REVIEW=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta na
 
 PREMIUM_WIZARD=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Premium · Abonamente</title><style>*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefc;font:16px system-ui}.wrap{max-width:760px;margin:6vh auto;padding:24px}.panel{background:#151f32;border:1px solid #293852;border-radius:18px;padding:24px}.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.plan{background:#101a2d;border:1px solid #344968;border-radius:14px;padding:18px}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:13px 17px;font-weight:800;cursor:pointer}.muted{color:#9eafce}</style><main class="wrap"><a href="/shop" style="color:#9eafce">← Înapoi la Shop</a><section class="panel"><small>PASUL 1 DIN 5</small><h1>✨ UMN Premium · Alege perioada</h1><p>1.000.000 tokenuri AI · 40.000 mesaje · 40.000 unități de procesare lunar, reportare integrală, 40% reducere și Website Hosting Full.</p><div class="plans"><div class="plan"><h2>Abonament lunar</h2><h1>71,99 RON</h1><p class="muted">Facturare la fiecare 30 de zile.</p><button onclick="start('monthly')">Continuă lunar →</button></div><div class="plan"><h2>Abonament anual</h2><h1>691,10 RON</h1><p class="muted">Preț promoțional pentru primul an.</p><button onclick="start('annual')">Continuă anual →</button></div></div><p id="notice" role="status"></p></section></main><script>const csrf={{csrf|tojson}};async function start(plan){const n=document.getElementById('notice');const w=window.open('about:blank','umn-premium-checkout');if(!w){n.textContent='Permite ferestrele pop-up pentru checkout.api.umn.internal.';return}n.textContent='Se pregătește checkout-ul securizat UMN…';try{const r=await fetch('/api/subscriptions/checkout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({plan})});const d=await r.json();if(!r.ok)throw Error(d.error||'Checkout indisponibil.');w.location.replace(d.checkout_path);n.textContent='Pasul 2: completează datele cardului și confirmă identitatea în UMN Auth. Nu se debitează nimic acum.'}catch(e){try{w.close()}catch(ignore){}n.textContent=e.message}}window.addEventListener('message',e=>{if(e.origin!=='https://checkout.api.umn.internal'||!e.data||e.data.type!=='umn-premium-checkout-verified'||!/^([A-Za-z0-9_-]{32,64})$/.test(String(e.data.token||'')))return;location.href='/shop/subscriptions/confirm/'+encodeURIComponent(e.data.token)})</script></html>"""
 
-PREMIUM_ACTIVATION=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN · Processing</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#fff;color:#111;font:16px system-ui}body{display:grid;place-items:center}.wait{text-align:center}.dots{display:flex;justify-content:center;gap:7px;margin-top:12px}.dots i{width:9px;height:9px;border-radius:50%;background:#222;animation:bounce .8s infinite alternate}.dots i:nth-child(2){animation-delay:.18s}.dots i:nth-child(3){animation-delay:.36s}@keyframes bounce{to{transform:translateY(-9px);opacity:.35}}</style><main class="wait"><div>Processing...</div><div class="dots"><i></i><i></i><i></i></div></main><script>const csrf={{csrf|tojson}},token={{token|tojson}},storageKey='umn-premium-payment-'+token;let payment={};try{payment=JSON.parse(sessionStorage.getItem(storageKey)||'{}')}catch(e){}sessionStorage.removeItem(storageKey);async function run(){await new Promise(r=>setTimeout(r,700));try{if(!payment.number)throw Error('Datele temporare ale cardului nu mai sunt disponibile. Redeschide checkout-ul și reia pașii.');const r=await fetch('/api/subscriptions/checkout/'+encodeURIComponent(token)+'/activate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payment),cache:'no-store'});const d=await r.json().catch(()=>({}));const result={ok:r.ok&&!!d.ok,data:d,status:r.status};if(window.opener&&!window.opener.closed){window.opener.postMessage({type:'umn-premium-activation-result',result},'https://shop.umn.internal')}if(result.ok){if(window.opener&&!window.opener.closed)window.close();else location.replace('https://shop.umn.internal/shop?subscription=success&token='+encodeURIComponent(token));return}if(r.status===402){location.replace('/subscriptions/checkout/'+encodeURIComponent(token));return}if(window.opener&&!window.opener.closed)window.close();else location.replace('https://shop.umn.internal/shop?subscription=error&reason='+encodeURIComponent(d.error||'Verifică starea tranzacției înainte de a reîncerca.'))}catch(e){const result={ok:false,data:{error:e.message},status:0};if(window.opener&&!window.opener.closed)window.opener.postMessage({type:'umn-premium-activation-result',result},'https://shop.umn.internal');location.replace('/subscriptions/checkout/'+encodeURIComponent(token))}}run()</script></html>"""
+PREMIUM_ACTIVATION=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN · Processing</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#fff;color:#111;font:16px system-ui}body{display:grid;place-items:center}.wait{text-align:center}.dots{display:flex;justify-content:center;gap:7px;margin-top:12px}.dots i{width:9px;height:9px;border-radius:50%;background:#222;animation:bounce .8s infinite alternate}.dots i:nth-child(2){animation-delay:.18s}.dots i:nth-child(3){animation-delay:.36s}@keyframes bounce{to{transform:translateY(-9px);opacity:.35}}</style><main class="wait"><div>Processing...</div><div class="dots"><i></i><i></i><i></i></div></main><script>const csrf={{csrf|tojson}},token={{token|tojson}};async function run(){await new Promise(r=>setTimeout(r,700));try{const staged=await fetch('/api/subscriptions/checkout/'+encodeURIComponent(token)+'/staged-payment',{credentials:'same-origin',cache:'no-store'});const stagedData=await staged.json().catch(()=>({}));if(!staged.ok||!stagedData.payment)throw Error(stagedData.error||'Datele temporare de plată nu sunt disponibile. Reia verificarea cardului.');const payment=stagedData.payment;const r=await fetch('/api/subscriptions/checkout/'+encodeURIComponent(token)+'/activate',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payment),cache:'no-store'});const d=await r.json().catch(()=>({}));const result={ok:r.ok&&!!d.ok,data:d,status:r.status};if(window.opener&&!window.opener.closed){window.opener.postMessage({type:'umn-premium-activation-result',result},'https://shop.umn.internal')}if(result.ok){if(window.opener&&!window.opener.closed)window.close();else location.replace('https://shop.umn.internal/shop?subscription=success&token='+encodeURIComponent(token));return}if(r.status===402){location.replace('/subscriptions/checkout/'+encodeURIComponent(token));return}if(window.opener&&!window.opener.closed)window.close();else location.replace('https://shop.umn.internal/shop?subscription=error&reason='+encodeURIComponent(d.error||'Verifică starea tranzacției înainte de a reîncerca.'))}catch(e){const result={ok:false,data:{error:e.message},status:0};if(window.opener&&!window.opener.closed)window.opener.postMessage({type:'umn-premium-activation-result',result},'https://shop.umn.internal');location.replace('/subscriptions/checkout/'+encodeURIComponent(token))}}run()</script></html>"""
 
 PREMIUM_CHECKOUT=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Premium · Confirmare inițială</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#142033;font:15px system-ui}.box{max-width:680px;margin:5vh auto;padding:26px;background:#fff;border-radius:18px;box-shadow:0 12px 40px #10243b18}label{display:block;margin:12px 0;font-weight:650}input{width:100%;padding:11px;border:1px solid #c8d2df;border-radius:8px;margin-top:5px}button{padding:13px 18px;border:0;border-radius:9px;background:#1769d2;color:white;font-weight:800;cursor:pointer}.summary{background:#edf4ff;padding:16px;border-radius:12px;line-height:1.7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.grid{grid-template-columns:1fr}}#status{white-space:pre-wrap;color:#9b1c1c}</style>
