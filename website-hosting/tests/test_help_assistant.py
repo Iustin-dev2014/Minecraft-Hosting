@@ -350,7 +350,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertIn(b'Qwen3-4B', response.data)
         self.assertIn(b'Gemma 4 E2B', response.data)
         self.assertIn(b'Qwen3.5-4B', response.data)
-        self.assertIn(b'Disponibil parțial', response.data)
+        self.assertIn('Disponibil parțial'.encode('utf-8'), response.data)
         self.assertIn(b'id="localAiWarning"', response.data)
         self.assertIn(b'/api/help/ai/options', response.data)
 
