@@ -156,7 +156,7 @@ let history=[];let chatId='';let chatTitle='Conversație nouă';let turns=0;let 
 const chat=document.getElementById('chat'),statusEl=document.getElementById('status'),send=document.getElementById('send'),promptEl=document.getElementById('prompt');
 const aiMode=document.getElementById('aiMode'),providerSlot=document.getElementById('providerSlot'),providerWrap=document.getElementById('providerWrap'),localModel=document.getElementById('localModel'),localModelWrap=document.getElementById('localModelWrap'),aiAvailability=document.getElementById('aiAvailability'),localWarning=document.getElementById('localAiWarning');
 const fmt=n=>new Intl.NumberFormat('ro-RO').format(Number(n)||0);
-let localAiAvailable=false,providerSlots=[],localModels=[],distributedStatus='';
+let localAiAvailable=false,hasPremiumPlan=false,providerSlots=[],localModels=[],distributedStatus='';
 async function loadAiOptions(){
  try{
   const r=await fetch('/api/help/ai/options');const d=await r.json();
@@ -164,7 +164,7 @@ async function loadAiOptions(){
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
   localModel.replaceChildren();
   for(const item of localModels){
-   const label=(item.label||item.id)+(item.requires_premium?' · Disponibil parțial':(item.available?' · disponibil':' · indisponibil'));
+   const label=(item.label||item.id)+(item.requires_premium&&!hasPremiumPlan?' · Disponibil parțial':(item.available?' · disponibil':' · indisponibil'));
    const option=new Option(label,String(item.id));option.disabled=!item.available;localModel.add(option);
   }
   if(!localModels.length){
@@ -202,6 +202,9 @@ function renderAiUsage(u){
  set('usageReset','Resetare: '+reset);
  const exhausted=u.exhausted||[];
  const premium=u.premium&&u.premium.active?u.premium:null;
+ hasPremiumPlan=!!premium;
+ const qwen35Option=[...localModel.options].find(x=>x.value==='qwen35:4b');
+ if(qwen35Option)qwen35Option.textContent='Qwen3.5-4B'+(hasPremiumPlan?' · disponibil':' · Disponibil parțial');
  const availability=exhausted.length?'Limită epuizată ('+exhausted.join(', ')+'). Asistentul AI este oprit până la resetare sau majorarea cotei.':'Disponibil: '+fmt(remaining.messages)+' mesaje · '+fmt(remaining.tokens)+' tokenuri · '+(Number(remaining.processing_seconds||0)/60).toFixed(1)+' minute.';
  set('usageNotice',(premium?'✨ UMN '+(String(premium.plan||'').startsWith('max_')?'MAX':'Premium')+' ACTIV · cote suplimentare rămase: '+fmt(premium.remaining.messages)+' mesaje · '+fmt(premium.remaining.tokens)+' tokenuri · '+(Number(premium.remaining.processing_seconds||0)/60).toFixed(1)+' minute. ':'')+availability);
   const maxButton=document.getElementById('maxStudioButton');if(maxButton)maxButton.hidden=!(premium&&String(premium.plan||'').startsWith('max_'));
