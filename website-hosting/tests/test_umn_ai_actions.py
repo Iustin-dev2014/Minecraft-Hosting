@@ -7,9 +7,19 @@ ASSISTANT = (ROOT / "scripts" / "umn_help_assistant.py").read_text(encoding="utf
 WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
 DISPATCH_WORKFLOW = (ROOT / ".github" / "workflows" / "hosting-dispatch.yml").read_text(encoding="utf-8")
 BRIDGE = (ROOT / ".github" / "scripts" / "umn-state-github-bridge.py").read_text(encoding="utf-8")
+AI_WORKER = (ROOT / "scripts" / "umn_ai_worker.py").read_text(encoding="utf-8")
+AI_WORKER_START = (ROOT / ".github" / "scripts" / "umn-ai-worker-start.sh").read_text(encoding="utf-8")
 
 
 class UMNAIActionsTests(unittest.TestCase):
+    def test_distributed_worker_uses_nonblocking_five_second_heartbeats_and_adaptive_cpu_budget(self):
+        self.assertIn('parser.add_argument("--interval", type=int, default=5)', AI_WORKER)
+        self.assertIn("psutil.cpu_percent(interval=None)", AI_WORKER)
+        self.assertNotIn("psutil.cpu_percent(interval=0.1)", AI_WORKER)
+        self.assertIn("then TARGET=75; else TARGET=90; fi", AI_WORKER_START)
+        self.assertIn("DEFRAG_ARGS=(--defrag-thold 0.1)", AI_WORKER_START)
+        self.assertIn("--sse-ping-interval 5", AI_WORKER_START)
+
     def test_chat_waits_for_complete_response_and_preserves_user_scroll(self):
         self.assertIn("fetch('/api/help/chat/stream'", ASSISTANT)
         self.assertIn("typing-dots", ASSISTANT)
