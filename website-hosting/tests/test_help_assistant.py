@@ -58,7 +58,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         for marker in (b"UMN MAX Studio", b"Secret Chat", b"Memory Vault",
                        b"Automation Core", b"Qwen3-4B", b"Gemma 4 E2B",
-                       b"toolPlus", b"Use Tool", b"tool_calls"):
+                       b"toolPlus", b"Use Tool", b"tool_calls", b"toolSupport", b"supported_models"):
             self.assertIn(marker, response.data)
 
     def test_max_proxy_requires_login_and_csrf(self):
