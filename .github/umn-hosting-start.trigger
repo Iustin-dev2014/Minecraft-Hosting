@@ -11,3 +11,4 @@ Deploy revised AI credit checkout economics and detailed Shop/AI payment failure
 Deploy dual-model UMN AI workers Qwen3-4B + Gemma 4 E2B, shared 50% runner CPU budget, model-specific registration and verified 48-char bearer tokens; CI green 2026-12-12T14:04Z
 Restart UMN Hosting after Premium checkout card verification was moved to the final debit stage; keep existing runtime and user data intact 2026-12-12T20:08Z
 Restart Hosting again after final shared-card authorization parity and successful CI/runtime sync 2026-12-12T20:10Z
+Restart Hosting to deploy UMN MAX Studio with Secret Chat, Memory Vault, Automation Core and Priority Engine; Hosting CI and runtime sync verified 2026-12-13T11:35Z
