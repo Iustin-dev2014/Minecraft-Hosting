@@ -108,6 +108,35 @@ class NeedHelpAssistantTests(unittest.TestCase):
         names = {item["name"] for item in response.get_json()["tools"]}
         self.assertEqual(names, {"server_status", "send_email", "owner_only_secret"})
         self.assertIn("/api/v1/ai/max/secret-chat/umn-test-123/tools", admin_call.call_args.args[1])
+    def test_secret_chat_validates_selected_tools_against_admin_registry(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def __init__(self, data):
+                self.data = data
+            def json(self):
+                return self.data
+        registry = {"ok": True, "capabilities": {
+            "schema_version": 1,
+            "read_actions": [{"name": "server_status", "description": "Status",
+                              "method": "GET", "path": "/api/status",
+                              "roles": ["Owner"], "confirmation": False, "args": {}}],
+            "write_actions": [],
+        }}
+        result = {"ok": True, "reply": "Serverul este online.", "provider": "qwen3:4b", "tool_calls": []}
+        with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
+             patch.object(MODULE, "_ai_http_request",
+                           side_effect=[FakeResponse(registry), FakeResponse(result)]) as admin_call:
+            response = self.client.post("/api/help/max/secret-chat/message", json={
+                "model": "qwen3:4b", "tools": ["server_status"],
+                "messages": [{"role": "user", "content": "Verifică serverul"}],
+            }, headers={"X-CSRF-Token": "test-csrf"})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(admin_call.call_count, 2)
+        self.assertIn("/api/v1/ai/capabilities/umn-test-123", admin_call.call_args_list[0].args[1])
+        self.assertEqual(admin_call.call_args_list[1].kwargs["json"]["tools"], ["server_status"])
+
     def test_ai_billing_handoff_requires_owner_and_returns_admin_page_url(self):
         class FakeResponse:
             ok = True
