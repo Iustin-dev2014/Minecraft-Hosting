@@ -526,7 +526,9 @@ def register_help_assistant(app, context_provider):
             payload = request.get_json(silent=True) if request.method == "POST" else None
             if subpath == "secret-chat/message" and request.method == "POST":
                 selected = (payload or {}).get("tools") or []
-                if not isinstance(selected, list) or len(selected) > 12 or len(set(selected)) != len(selected):
+                if (not isinstance(selected, list) or len(selected) > 12
+                        or any(not isinstance(item, str) for item in selected)
+                        or len(set(selected)) != len(selected)):
                     return jsonify(ok=False, error="Selectează maximum 12 instrumente distincte."), 400
                 role = str((context_provider() or {}).get("account", {}).get("role") or "")
                 for tool_name in selected:
@@ -1069,7 +1071,7 @@ def register_help_assistant(app, context_provider):
                 log = re.sub(r"(?i)(password|secret|token|api[_-]?key|private[_-]?key)(\s*[=:]\s*)[^\s,;]+",
                              r"\1\2[redacted]", log)
                 result = {"log": log, "crash_detected": bool(result.get("crash_detected"))}
-            elif name == "files_list" and isinstance(result, dict) and result.get("type") == "directory":
+            elif name in {"files_list", "server_file_read"} and isinstance(result, dict) and result.get("type") == "directory":
                 blocked_names = {"runtime", "database", "backups", ".git", ".ssh", "secrets", "credentials"}
                 result["entries"] = [item for item in result.get("entries", [])
                                      if isinstance(item, dict) and str(item.get("name") or "").lower() not in blocked_names
