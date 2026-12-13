@@ -786,6 +786,12 @@ def register_help_assistant(app, context_provider):
             except (TypeError, ValueError):
                 return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
             local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+            compute_target = str(payload.get("compute_target") or "auto").lower()
+            compute_device_id = str(payload.get("compute_device_id") or "")
+            if compute_target not in {"auto", "cpu", "gpu"}:
+                return jsonify(ok=False,error="Ținta de calcul selectată nu este validă."),400
+            if compute_target == "gpu" and (mode != "local" or not compute_device_id):
+                return jsonify(ok=False,error="Selectează un GPU de inferență disponibil pentru AI local."),400
             if mode not in {"local", "cloud"}:
                 return jsonify(ok=False,error="Mod AI invalid."),400
             if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
@@ -798,7 +804,8 @@ def register_help_assistant(app, context_provider):
             stream_started = time.monotonic()
             upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
-                      "mode":mode,"provider_slot":provider_slot,"local_model":local_model},
+                      "mode":mode,"provider_slot":provider_slot,"local_model":local_model,
+                      "compute_target":compute_target,"compute_device_id":compute_device_id},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,610),stream=True)
             upstream_headers_seconds = time.monotonic() - stream_started
