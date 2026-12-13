@@ -485,15 +485,25 @@ async function loadSecretComputeOptions(){
   const selectedModel=String(modelSelect.value||'');
   const compatible=devices.filter(item=>{
    const models=Array.isArray(item.models)?item.models:[item.model];
-   return models.includes(selectedModel);
+   return models.includes(selectedModel)||(!models.filter(Boolean).length&&item.source==='dashbird-colab');
   });
   device.replaceChildren();
-  for(const item of compatible)device.add(new Option((item.label||item.id)+' · '+item.backend,item.id));
-  if(compatible.some(item=>String(item.id)===previousDevice))device.value=previousDevice;
-  if(!compatible.length)device.add(new Option('Niciun GPU online pentru modelul selectat',''));
-  device.disabled=!compatible.length;
-  if(gpu)gpu.disabled=!compatible.length;
-  if(!compatible.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
+  for(const item of compatible){
+   const models=Array.isArray(item.models)?item.models:[item.model];
+   const ready=item.online!==false&&item.inference_ready!==false&&models.includes(selectedModel);
+   const state=item.online===false?' · OFFLINE':(item.inference_ready===false?' · VERIFYING AI':'');
+   const option=new Option((item.label||item.id)+' · '+item.backend+state,item.id);
+   option.disabled=!ready;device.add(option);
+  }
+  const readyDevices=compatible.filter(item=>{
+   const models=Array.isArray(item.models)?item.models:[item.model];
+   return item.online!==false&&item.inference_ready!==false&&models.includes(selectedModel);
+  });
+  if(readyDevices.some(item=>String(item.id)===previousDevice))device.value=previousDevice;
+  if(!compatible.length)device.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
+  device.disabled=!readyDevices.length;
+  if(gpu)gpu.disabled=!readyDevices.length;
+  if(!readyDevices.length&&target.value==='gpu'){target.value='auto';target.dispatchEvent(new Event('change'));}
  };
  modelSelect.onchange=refreshDevices;
  refreshDevices();
