@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -438,6 +439,47 @@ def register_help_assistant(app, context_provider):
             raise RuntimeError(str(data.get("error") or "DASHBIRD Admin API HTTP " + str(response.status_code)))
         return data
 
+    def _sync_local_premium_subscription(owner):
+        owner = str(owner or "").strip()
+        if owner == "owner":
+            owner = str(os.environ.get("UMN_ACCOUNT_LOGIN") or owner).strip()
+        if not owner:
+            return False
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}", instance_id):
+            raise RuntimeError("Identitatea instanței UMN nu este disponibilă pentru sincronizarea Premium.")
+        bank_root = Path(os.environ.get("UMN_BANK_DATA", "server-data/umn-bank"))
+        bank_path = bank_root / "bank.sqlite3"
+        if not bank_path.is_file():
+            return False
+        connection = sqlite3.connect(str(bank_path), timeout=3)
+        connection.row_factory = sqlite3.Row
+        try:
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'"
+            ).fetchone()
+            if not table:
+                return False
+            row = connection.execute(
+                """SELECT subscription_id,plan,card_id,status,amount_minor,started_at,period_start,
+                   period_end,next_charge_at,carry_tokens,carry_messages,carry_processing,
+                   allowance_tokens,allowance_messages,allowance_processing,last_charge_reference,
+                   quota_reset_at,created_at,updated_at
+                   FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE','CANCELLED')
+                   ORDER BY created_at DESC LIMIT 1""",
+                (owner,),
+            ).fetchone()
+            if not row:
+                return False
+            snapshot = dict(row)
+        finally:
+            connection.close()
+        _admin_api_request(
+            "POST", "/api/v1/finance/" + instance_id + "/subscription/sync-website",
+            payload={"owner": owner, "subscription": snapshot}, timeout=(2, 10),
+        )
+        return True
+
     capability_cache = {"expires": 0.0, "manifest": None}
 
     def _capability_manifest():
@@ -555,6 +597,7 @@ def register_help_assistant(app, context_provider):
         if not instance_id:
             return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
         try:
+            _sync_local_premium_subscription(session.get("username"))
             data = _admin_api_request("GET", "/api/v1/ai/usage/" + instance_id, timeout=(5, 12))
             return jsonify(ok=True, usage=data.get("usage", {}))
         except Exception as exc:
