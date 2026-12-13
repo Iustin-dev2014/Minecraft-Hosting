@@ -49,6 +49,7 @@ def db():
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
  if "billing_json" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  if "quota_reset_at" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN quota_reset_at INTEGER NOT NULL DEFAULT 0")
+ c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE')",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING))
  checkout_cols={r[1] for r in c.execute("PRAGMA table_info(subscription_checkouts)").fetchall()}
  if "billing_json" not in checkout_cols:c.execute("ALTER TABLE subscription_checkouts ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  c.commit();return c
@@ -343,8 +344,8 @@ _SUBSCRIPTION_WORKERS_LOCK=__import__("threading").RLock()
 PREMIUM_MONTHLY_MINOR=7199
 PREMIUM_ANNUAL_MINOR=69110
 PREMIUM_TOKENS=1000000
-PREMIUM_MESSAGES=40000
-PREMIUM_PROCESSING=40000
+PREMIUM_MESSAGES=10000
+PREMIUM_PROCESSING=600000
 
 def _subscription_public(row):
  if not row:return None
