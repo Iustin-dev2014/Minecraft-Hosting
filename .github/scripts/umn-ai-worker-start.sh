@@ -239,12 +239,20 @@ start_with_gpu_fallback() {
   if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS" "$MODEL_MMPROJ" "$MODEL_CTX" "$MODEL_BATCH" "$MODEL_UBATCH"; then
     return 0
   fi
+  local CPU_RESULT=1
   if [[ "$GPU_LAYERS" -gt 0 ]]; then
     echo "::warning::$ALIAS GPU startup failed; retrying with CPU while preserving the other model."
-    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX" "$MODEL_BATCH" "$MODEL_UBATCH"
-    return $?
+    if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX" "$MODEL_BATCH" "$MODEL_UBATCH"; then
+      return 0
+    fi
   fi
-  return 1
+  if [[ "$MODEL_BATCH" -gt 1024 || "$MODEL_UBATCH" -gt 512 ]]; then
+    echo "::warning::$ALIAS tuned prefill batch failed; retrying with the stable 1024/512 batch."
+    if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX" 1024 512; then
+      return 0
+    fi
+  fi
+  return "$CPU_RESULT"
 }
 
 echo "[UMN AI Worker] Starting Qwen3-4B with a shared 50% runner CPU budget."
