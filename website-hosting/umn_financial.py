@@ -369,9 +369,16 @@ def subscription_status():
  c=db()
  row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE','CANCELLED') ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
  cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,exp_month,exp_year,holder,status FROM cards WHERE owner=? ORDER BY created DESC",(u,)).fetchall()]
+ prepaids=[]
+ if row:
+  prepaids=[dict(x) for x in c.execute("SELECT prepaid_id,amount_minor,period_start,period_end,status,created_at FROM subscription_prepaids WHERE subscription_id=? AND status='ACTIVE' ORDER BY period_start",(row["subscription_id"],)).fetchall()]
  c.close()
- return jsonify(ok=True,subscription=_subscription_public(row),cards=cards,monthly_price_minor=PREMIUM_MONTHLY_MINOR,annual_price_minor=PREMIUM_ANNUAL_MINOR,
-  benefits={"tokens":PREMIUM_TOKENS,"messages":PREMIUM_MESSAGES,"processing":PREMIUM_PROCESSING,"discount_percent":40,"website_hosting_full":True})
+ public=_subscription_public(row)
+ if public:
+  public["remaining_processing_minutes"]=round(public["remaining_processing"]/60,2)
+  public["processing_allowance_minutes"]=round(public["allowance_processing"]/60,2)
+ return jsonify(ok=True,subscription=public,prepaids=prepaids,cards=cards,monthly_price_minor=PREMIUM_MONTHLY_MINOR,annual_price_minor=PREMIUM_ANNUAL_MINOR,
+  benefits={"tokens":PREMIUM_TOKENS,"messages":PREMIUM_MESSAGES,"processing_seconds":PREMIUM_PROCESSING,"processing_minutes":PREMIUM_PROCESSING//60,"discount_percent":40,"website_hosting_full":True})
 
 
 @bp.get("/api/subscriptions/checkout/<token>/details")
