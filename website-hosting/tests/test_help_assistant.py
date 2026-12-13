@@ -88,6 +88,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         self.assertEqual(admin_call.call_args.args[0], "POST")
         self.assertIn("/api/v1/ai/max/secret-chat/umn-test-123/message", admin_call.call_args.args[1])
         self.assertEqual(admin_call.call_args.kwargs["json"]["model"], "gemma4:e2b")
+        self.assertTrue(admin_call.call_args.kwargs["json"]["allow_colab_gpu"])
 
     def test_max_secret_chat_tools_endpoint_filters_catalog_by_session_role(self):
         class FakeResponse:
@@ -481,6 +482,51 @@ class NeedHelpAssistantTests(unittest.TestCase):
         anonymous = self.app.test_client()
         response = anonymous.get("/api/help/ai/options")
         self.assertEqual(response.status_code, 401)
+
+    def test_ai_options_expose_colab_gpu_only_to_owner(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            def json(self):
+                return {
+                    "ok": True, "providers": [], "local_available": True,
+                    "local_models": [{
+                        "id": "qwen3:4b", "available": True, "admin_available": False,
+                        "worker_count": 1, "colab_worker_count": 1,
+                    }],
+                    "compute_devices": [{
+                        "id": "gpu-colab-123", "source": "dashbird-colab",
+                        "label": "Tesla T4 · Colab", "backend": "cuda",
+                        "models": ["qwen3:4b"], "online": True, "inference_ready": True,
+                    }],
+                    "distributed_worker_count": 1, "distributed_worker_gpu_count": 1,
+                }
+        with patch.dict(MODULE.os.environ, {
+            "UMN_INSTANCE_ID": "umn-test-123",
+            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10",
+        }), patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+            owner_response = self.client.get("/api/help/ai/options")
+        self.assertEqual(owner_response.status_code, 200)
+        self.assertEqual(owner_response.get_json()["compute_devices"][0]["id"], "gpu-colab-123")
+
+        admin_app = Flask(__name__)
+        admin_app.secret_key = "test-only"
+        MODULE.register_help_assistant(admin_app, lambda: {
+            "account": {"role": "Admin"}, "dashboard_url": "https://owner.umn.internal"
+        })
+        admin_client = admin_app.test_client()
+        with admin_client.session_transaction() as state:
+            state["username"] = "admin"
+            state["csrf"] = "test-csrf"
+        with patch.dict(MODULE.os.environ, {
+            "UMN_INSTANCE_ID": "umn-test-123",
+            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10",
+        }), patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()):
+            admin_response = admin_client.get("/api/help/ai/options")
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(admin_response.get_json()["compute_devices"], [])
+        self.assertFalse(admin_response.get_json()["local_available"])
+        self.assertEqual(admin_response.get_json()["distributed_worker_gpu_count"], 0)
 
     def test_role_permissions_gate_mutating_actions(self):
         self.assertTrue(MODULE._role_allows_action("Owner", "send_email"))
