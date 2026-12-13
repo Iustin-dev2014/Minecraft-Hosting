@@ -583,6 +583,7 @@ def register_help_assistant(app, context_provider):
         if not instance_id:
             return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
         try:
+            _sync_local_premium_subscription(session.get("username"))
             data = _admin_api_request("POST", "/api/v1/ai/billing/handoff/" + instance_id,
                                       payload={}, timeout=(2, 15))
             return jsonify(ok=True, url=data.get("url"))
