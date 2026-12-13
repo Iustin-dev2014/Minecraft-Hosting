@@ -314,7 +314,8 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             )
         self.assertEqual(cancel.status_code, 200, cancel.get_json())
         self.assertEqual(calls[0][2]["amount_minor"], 86388)
-        self.assertEqual(calls[1][3], "/credit")
+        self.assertEqual(calls[1][3], "/subscription/sync-website")
+        self.assertEqual(calls[2][3], "/credit")
         self.assertGreater(cancel.get_json()["virtual_refund_minor"], 86388)
 
     def test_annual_subscription_rolls_unused_allowance_monthly(self):
@@ -334,8 +335,12 @@ class UMNPremiumSubscriptionTests(unittest.TestCase):
             )
             conn.commit()
             conn.close()
-        with self.app.app_context():
+        with self.app.app_context(), patch.object(
+            MODULE, "admin_finance_call", return_value=({"ok": True, "website_hosting_full": True}, 200)
+        ) as sync_call:
             self.assertTrue(MODULE._roll_premium_quota_once())
+            self.assertEqual(sync_call.call_args.args[3], "/subscription/sync-website")
+            self.assertIn("subscription", sync_call.call_args.args[2])
         with self.app.app_context():
             conn = MODULE.db()
             row = conn.execute("SELECT * FROM subscriptions WHERE subscription_id=?", (sid,)).fetchone()
