@@ -182,7 +182,7 @@ async function loadAiOptions(){
   }
   const first=providerSlots.find(x=>x.configured);if(first)providerSlot.value=String(first.slot);
   const workerCount=Number(d.distributed_worker_count||0),workerGpuCount=Number(d.distributed_worker_gpu_count||0);
-  const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · plafon '+Number(d.distributed_worker_cpu_budget_percent||90)+'% CPU/runner':' · Distributed AI: așteaptă runner activ';
+  const workerStatus=workerCount?' · Distributed AI: '+workerCount+' runner activ(e), '+workerGpuCount+' cu GPU · buget adaptiv 80% ocupat / 90% liber':' · Distributed AI: așteaptă runner activ';
   distributedStatus=workerStatus;
   aiAvailability.textContent='Cloud: '+providerSlots.filter(x=>x.configured).length+'/10 chei configurate · Local: '+(localAiAvailable?'Qwen3-4B / Gemma 4 E2B disponibile':'modelele locale indisponibile')+workerStatus;
   if(!first){aiAvailability.textContent='Nicio cheie cloud configurată. AI local poate fi selectat numai când llama.cpp este disponibil pe Admin.'+distributedStatus;}
@@ -400,6 +400,7 @@ async function sendMessage(){
  }catch(e){
   live.classList.remove('live');const typing=live.querySelector('.typing-dots');if(typing)typing.remove();
   answerEl.textContent='Nu am putut obține răspunsul: '+(e&&e.message?e.message:String(e));
+  if(String(e&&e.message||'').includes('Premium')){answerEl.style.color='#ff9b9b';answerEl.style.border='1px solid #d64545';answerEl.style.background='#3b1118';}
   stageEl.textContent='Procesarea a eșuat';statusEl.textContent='Trimiterea a eșuat. Poți încerca din nou.';
   await loadAiUsage();
  }finally{send.disabled=false;promptEl.focus();}
@@ -642,7 +643,8 @@ def register_help_assistant(app, context_provider):
                            local_models=data.get("local_models", []),
                            distributed_worker_count=int(data.get("distributed_worker_count") or 0),
                            distributed_worker_gpu_count=int(data.get("distributed_worker_gpu_count") or 0),
-                           distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 50))
+                           distributed_worker_cpu_budget_percent=int(data.get("distributed_worker_cpu_budget_percent") or 90),
+                           distributed_worker_cpu_budget_policy=str(data.get("distributed_worker_cpu_budget_policy") or "80% busy / 90% idle"))
         except Exception as exc:
             return jsonify(ok=False, error=str(exc)[:400]), 502
 
