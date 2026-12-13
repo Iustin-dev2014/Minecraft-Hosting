@@ -167,6 +167,8 @@ async function loadAiOptions(){
   if(!r.ok||!d.ok)throw Error(d.error||'Configurarea motoarelor AI nu este disponibilă');
   providerSlots=d.providers||[];localModels=Array.isArray(d.local_models)?d.local_models:[];
   const gpuDevices=Array.isArray(d.compute_devices)?d.compute_devices:[];
+  const previousModel=String(localModel.value||'');
+  const previousDevice=String(computeDevice.value||'');
   const gpuOption=[...computeTarget.options].find(option=>option.value==='gpu');
   const refreshGpuDevices=()=>{
    const selectedModel=String(localModel.value||'');
@@ -176,6 +178,7 @@ async function loadAiOptions(){
    });
    computeDevice.replaceChildren();
    for(const device of compatible)computeDevice.add(new Option((device.label||device.id)+' · '+device.backend,device.id));
+   if(compatible.some(device=>String(device.id)===previousDevice))computeDevice.value=previousDevice;
    if(!compatible.length)computeDevice.add(new Option('Niciun GPU online pentru modelul selectat',''));
    computeDevice.disabled=!compatible.length;
    if(gpuOption)gpuOption.disabled=!compatible.length;
@@ -193,7 +196,8 @@ async function loadAiOptions(){
    localModel.options[0].disabled=true;
   }
   const firstLocal=localModels.find(x=>x.available);
-  if(firstLocal)localModel.value=String(firstLocal.id);
+  if(localModels.some(x=>String(x.id)===previousModel&&x.available))localModel.value=previousModel;
+  else if(firstLocal)localModel.value=String(firstLocal.id);
   localModel.onchange=refreshGpuDevices;
   refreshGpuDevices();
   localAiAvailable=!!d.local_available&&!!firstLocal;
@@ -436,6 +440,7 @@ async function sendMessage(){
 send.addEventListener('click',sendMessage);
 window.addEventListener('error',e=>{statusEl.textContent='Eroare JavaScript: '+(e.message||'eroare necunoscută')});
 loadChats();newChat();loadAiOptions();loadAiUsage();
+setInterval(()=>loadAiOptions(),10000);
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
