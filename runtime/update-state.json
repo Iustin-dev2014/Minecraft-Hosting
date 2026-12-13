@@ -1,6 +1,6 @@
 {
   "installed_version": "beta_v2.2",
-  "message": "Admin release feed unavailable (ConnectTimeout); built-in V-2.2 app is active.",
+  "message": "Latest signed release beta_v2.2 is not newer than the built-in beta_v2.2; built-in app is active.",
   "package_verified": false,
   "percent": 100,
   "phase": 0,
