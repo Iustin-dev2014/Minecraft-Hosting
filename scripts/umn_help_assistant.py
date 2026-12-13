@@ -200,7 +200,9 @@ function renderAiUsage(u){
  const reset=u.reset_at?new Date(u.reset_at).toLocaleString('ro-RO'):'—';
  set('usageReset','Resetare: '+reset);
  const exhausted=u.exhausted||[];
- set('usageNotice',exhausted.length?'Limită epuizată ('+exhausted.join(', ')+'). Asistentul AI este oprit până la resetare sau majorarea cotei.':'Disponibil: '+fmt(remaining.messages)+' mesaje · '+fmt(remaining.tokens)+' tokenuri · '+(Number(remaining.processing_seconds||0)/60).toFixed(1)+' minute.');
+ const premium=u.premium&&u.premium.active?u.premium:null;
+ const availability=exhausted.length?'Limită epuizată ('+exhausted.join(', ')+'). Asistentul AI este oprit până la resetare sau majorarea cotei.':'Disponibil: '+fmt(remaining.messages)+' mesaje · '+fmt(remaining.tokens)+' tokenuri · '+(Number(remaining.processing_seconds||0)/60).toFixed(1)+' minute.';
+ set('usageNotice',(premium?'✨ UMN Premium ACTIV · cote suplimentare rămase: '+fmt(premium.remaining.messages)+' mesaje · '+fmt(premium.remaining.tokens)+' tokenuri · '+(Number(premium.remaining.processing_seconds||0)/60).toFixed(1)+' minute. ':'')+availability);
 }
 async function loadAiUsage(){
  try{const r=await fetch('/api/help/ai/usage',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Consumul AI nu este disponibil');renderAiUsage(d.usage)}
