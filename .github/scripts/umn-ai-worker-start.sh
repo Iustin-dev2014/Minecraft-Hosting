@@ -296,6 +296,8 @@ fi
   echo "UMN_AI_GPU_DETAIL=$GPU_DETAIL"
   echo "UMN_AI_DISTRIBUTED_WORKER=true"
   echo "UMN_AI_GEMMA4_WORKER=$GEMMA_STARTED"
+  echo "UMN_AI_QWEN35_WORKER=$QWEN35_STARTED"
+  echo "UMN_AI_RUNNER_CPU_BUDGET_POLICY=80_busy_90_idle"
 } >> "$GITHUB_ENV"
 export UMN_AI_GPU_BACKEND="$GPU_BACKEND" UMN_AI_GPU_NAME="$GPU_NAME"
 
@@ -309,7 +311,7 @@ if [[ "$GEMMA_STARTED" == "true" ]]; then
   nohup .venv/bin/python scripts/umn_ai_worker.py \
     --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" \
     --token-file "$GEMMA_TOKEN" --model gemma4:e2b --port 11436 \
-    --runner-cpu-budget-percent 50 --model-cpu-budget-percent 25 \
+    --runner-cpu-budget-percent 90 --model-cpu-budget-percent 90 \
     > logs/umn-ai-worker-gemma-agent.log 2>&1 </dev/null &
   echo $! > runtime/umn-ai-worker-gemma-agent.pid
 fi
