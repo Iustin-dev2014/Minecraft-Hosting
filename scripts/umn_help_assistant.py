@@ -132,7 +132,7 @@ a{color:var(--cyan)}@media(max-width:600px){main{padding:8px}.panel{padding:12px
 <span id="aiAvailability" class="sub" style="font-size:12px;min-width:100%;margin:0">Verific disponibilitatea motoarelor AI…</span>
 </div>
 <section id="usagePanel" class="panel" style="margin:14px 0;padding:14px;background:#0b192b;border:1px solid #29415f;border-radius:12px">
-<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><button id="billingButton" type="button" class="secondary">Billing and usage ↗</button><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><strong>📊 Consumul AI lunar</strong><button id="billingButton" type="button" class="secondary">Billing and usage ↗</button><button id="maxStudioButton" type="button" class="secondary" hidden>UMN MAX Studio ✨</button><span id="usageReset" class="sub" style="font-size:12px">Se încarcă…</span></div>
 <div class="usage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
 <div><div class="sub">Mesaje</div><strong id="usageMessages">—</strong><div class="usagebar"><i id="usageMessagesBar"></i></div></div>
 <div><div class="sub">Tokenuri estimate</div><strong id="usageTokens">—</strong><div class="usagebar"><i id="usageTokensBar"></i></div></div>
@@ -203,7 +203,8 @@ function renderAiUsage(u){
  const exhausted=u.exhausted||[];
  const premium=u.premium&&u.premium.active?u.premium:null;
  const availability=exhausted.length?'Limită epuizată ('+exhausted.join(', ')+'). Asistentul AI este oprit până la resetare sau majorarea cotei.':'Disponibil: '+fmt(remaining.messages)+' mesaje · '+fmt(remaining.tokens)+' tokenuri · '+(Number(remaining.processing_seconds||0)/60).toFixed(1)+' minute.';
- set('usageNotice',(premium?'✨ UMN Premium ACTIV · cote suplimentare rămase: '+fmt(premium.remaining.messages)+' mesaje · '+fmt(premium.remaining.tokens)+' tokenuri · '+(Number(premium.remaining.processing_seconds||0)/60).toFixed(1)+' minute. ':'')+availability);
+ set('usageNotice',(premium?'✨ UMN '+(String(premium.plan||'').startsWith('max_')?'MAX':'Premium')+' ACTIV · cote suplimentare rămase: '+fmt(premium.remaining.messages)+' mesaje · '+fmt(premium.remaining.tokens)+' tokenuri · '+(Number(premium.remaining.processing_seconds||0)/60).toFixed(1)+' minute. ':'')+availability);
+  const maxButton=document.getElementById('maxStudioButton');if(maxButton)maxButton.hidden=!(premium&&String(premium.plan||'').startsWith('max_'));
 }
 async function loadAiUsage(){
  try{const r=await fetch('/api/help/ai/usage',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Consumul AI nu este disponibil');renderAiUsage(d.usage)}
@@ -218,6 +219,7 @@ async function openAiBilling(){
  finally{button.disabled=false}
 }
 document.getElementById('billingButton').addEventListener('click',openAiBilling);
+document.getElementById('maxStudioButton').addEventListener('click',()=>{window.open('/help/max-studio','umn-max-studio','popup,width=1180,height=900')});
 function refreshAiMode(){
  const local=aiMode.value==='local';
  providerWrap.hidden=local;providerWrap.style.display=local?'none':'grid';
@@ -408,6 +410,35 @@ loadChats();newChat();loadAiOptions();loadAiUsage();
 promptEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage()}})
 </script></body></html>"""
 
+_MAX_STUDIO_PAGE = r'''<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN MAX Studio</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#eef3ff;font:15px system-ui}main{max-width:1000px;margin:auto;padding:18px}
+.panel{background:#17243a;border:1px solid #344968;border-radius:16px;padding:16px;margin:12px 0}nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+button,select,input,textarea{font:inherit;border-radius:10px;padding:10px;border:1px solid #405474;background:#0d192d;color:#fff}button{background:#587dff;border:0;font-weight:700;cursor:pointer}
+textarea,input,select{width:100%;margin:6px 0 12px}.tab[aria-selected=true]{background:#1b9a85}.view[hidden]{display:none}.muted{color:#a7b9d5}
+#messages{min-height:40vh;max-height:55vh;overflow:auto}.bubble{white-space:pre-wrap;overflow-wrap:anywhere;max-width:86%;padding:12px;border-radius:14px;margin:8px 0;background:#1a2c44}.user{margin-left:auto;background:#24395a}
+.entry{padding:10px;border-bottom:1px solid #344968;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}#notice{white-space:pre-wrap;min-height:22px;color:#a7e8d5}
+</style></head><body><main><h1>✨ UMN MAX Studio</h1><p class="muted">Priority Engine · Memory Vault criptat · Automation Core · Secret Chat Mode</p>
+<nav><button class="tab" data-tab="chat" aria-selected="true">Secret Chat</button><button class="tab" data-tab="vault" aria-selected="false">Memory Vault</button><button class="tab" data-tab="automation" aria-selected="false">Automation Core</button></nav>
+<div id="notice">Se verifică drepturile UMN MAX…</div>
+<section class="view panel" id="view-chat"><label>Model local<select id="chatModel"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label><p class="muted">Chat general, fără instrucțiunile speciale ale asistentului UMN.</p><div id="messages"></div><textarea id="chatPrompt" rows="3" placeholder="Scrie orice vrei să discuți…"></textarea><button id="chatSend">Trimite</button></section>
+<section class="view panel" id="view-vault" hidden><h2>Memory Vault</h2><p class="muted">Memoriile sunt criptate AES-GCM și separate per cont UMN.</p><label>Etichetă<input id="vaultLabel" maxlength="100"></label><label>Conținut<textarea id="vaultContent" rows="4" maxlength="20000"></textarea></label><button id="vaultSave">Salvează memoria criptată</button><div id="vaultEntries"></div></section>
+<section class="view panel" id="view-automation" hidden><h2>Automation Core</h2><p class="muted">Pași textuali executați în fundal, cu checkpoint și reluare. Nu efectuează acțiuni externe.</p><label>Titlu<input id="taskTitle" maxlength="100" value="Automatizare MAX"></label><label>Model<select id="taskModel"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label><label>Pași (unul pe linie)<textarea id="taskSteps" rows="5"></textarea></label><button id="taskCreate">Pornește automatizarea</button><div id="taskEntries"></div></section>
+</main><script>
+const csrf={{ csrf|tojson }},notice=document.getElementById('notice');
+async function api(path,method='GET',body){const r=await fetch('/api/help/max/'+path,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Operațiunea MAX a eșuat');return d}
+function tab(name){document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===name)));document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!=='view-'+name)}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
+const messages=[],box=document.getElementById('messages');function bubble(role,text){const n=document.createElement('div');n.className='bubble '+role;n.textContent=text;box.append(n);box.scrollTop=box.scrollHeight;return n}
+document.getElementById('chatSend').onclick=async()=>{const p=document.getElementById('chatPrompt'),v=p.value.trim();if(!v)return;p.value='';messages.push({role:'user',content:v});bubble('user',v);const wait=bubble('assistant','•••');try{const d=await api('secret-chat/message','POST',{model:document.getElementById('chatModel').value,messages});wait.textContent=d.reply;messages.push({role:'assistant',content:d.reply});notice.textContent='Răspuns complet · '+d.provider}catch(e){wait.textContent=e.message;notice.textContent=e.message}};
+async function loadVault(){const d=await api('vault'),host=document.getElementById('vaultEntries');host.replaceChildren();for(const e of d.entries){const row=document.createElement('div');row.className='entry';const name=document.createElement('strong');name.textContent=e.label;const open=document.createElement('button');open.textContent='Deschide';open.onclick=async()=>{try{const v=await api('vault/'+e.id);document.getElementById('vaultLabel').value=v.label;document.getElementById('vaultContent').value=v.content}catch(x){notice.textContent=x.message}};const del=document.createElement('button');del.textContent='Șterge';del.onclick=async()=>{try{await api('vault/'+e.id,'DELETE');loadVault()}catch(x){notice.textContent=x.message}};row.append(name,open,del);host.append(row)}}
+document.getElementById('vaultSave').onclick=async()=>{try{await api('vault','POST',{label:document.getElementById('vaultLabel').value,content:document.getElementById('vaultContent').value});notice.textContent='Memorie criptată și salvată.';document.getElementById('vaultContent').value='';loadVault()}catch(e){notice.textContent=e.message}};
+window.maxTaskIds=[];async function loadTasks(){const host=document.getElementById('taskEntries');host.replaceChildren();for(const id of window.maxTaskIds){try{const t=(await api('automation/'+id)).task,row=document.createElement('div');row.className='entry';const label=document.createElement('span');label.textContent=t.title+' · '+t.status+' · '+t.current_step+'/'+t.total_steps;row.append(label);if(['paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Reia';b.onclick=async()=>{await api('automation/'+id+'/resume','POST',{});loadTasks()};row.append(b)}if(['queued','running','paused','failed'].includes(t.status)){const b=document.createElement('button');b.textContent='Anulează';b.onclick=async()=>{await api('automation/'+id+'/cancel','POST',{});loadTasks()};row.append(b)}for(const result of t.results||[]){const p=document.createElement('p');p.className='muted';p.textContent=result;row.append(p)}host.append(row)}catch(e){}}}
+document.getElementById('taskCreate').onclick=async()=>{try{const steps=document.getElementById('taskSteps').value.split('\n').map(x=>x.trim()).filter(Boolean),d=await api('automation','POST',{title:document.getElementById('taskTitle').value,model:document.getElementById('taskModel').value,steps});window.maxTaskIds.unshift(d.task_id);notice.textContent='Automatizarea a fost pusă în coadă.';loadTasks()}catch(e){notice.textContent=e.message}};
+(async()=>{try{const f=await api('features');notice.textContent='MAX activ · '+f.vault_entries+' memorii criptate · '+f.automation_tasks+' automatizări';await loadVault()}catch(e){notice.textContent='Acces MAX indisponibil: '+e.message}})();
+</script></body></html>'''
+
+
 def _role_allows_action(role, action_name):
     permissions = {
         "Owner": {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","addon_delete","account_user_create","account_user_delete","player_action","server_command","file_save","send_email","domain_update","dashboard_url_update","mailbox_create","mailbox_delete","mail_alias_create","mail_alias_delete","update_download","update_install"},
@@ -438,6 +469,47 @@ def register_help_assistant(app, context_provider):
         if not response.ok or data.get("ok") is not True:
             raise RuntimeError(str(data.get("error") or "DASHBIRD Admin API HTTP " + str(response.status_code)))
         return data
+
+    @bp.get("/help/max-studio")
+    def help_max_studio_page():
+        if not session.get("username"):
+            return redirect("/?next=%2Fhelp%2Fmax-studio")
+        from flask import render_template_string
+        return render_template_string(_MAX_STUDIO_PAGE, csrf=session.get("csrf", ""))
+
+    @bp.route("/api/help/max/<path:subpath>", methods=["GET", "POST", "DELETE"])
+    def help_max_proxy(subpath):
+        if not session.get("username"):
+            return jsonify(ok=False, error="Login required"), 401
+        if request.method in {"POST", "DELETE"} and not secrets.compare_digest(
+                str(request.headers.get("X-CSRF-Token", "")), str(session.get("csrf", ""))):
+            return jsonify(ok=False, error="CSRF validation failed"), 403
+        instance_id = str(os.environ.get("UMN_INSTANCE_ID", "")).strip()
+        if not re.fullmatch(r"umn-[A-Za-z0-9-]{1,100}", instance_id):
+            return jsonify(ok=False, error="Identitatea instanței UMN nu este disponibilă."), 503
+        routes = {
+            ("features", "GET"): "/api/v1/ai/max/features/" + instance_id,
+            ("vault", "GET"): "/api/v1/ai/max/vault/" + instance_id,
+            ("vault", "POST"): "/api/v1/ai/max/vault/" + instance_id,
+            ("automation", "POST"): "/api/v1/ai/max/automation/" + instance_id,
+            ("secret-chat/message", "POST"): "/api/v1/ai/max/secret-chat/" + instance_id + "/message",
+        }
+        match = re.fullmatch(r"vault/([A-Za-z0-9_-]{12,80})", subpath)
+        if match and request.method in {"GET", "DELETE"}:
+            routes[(subpath, request.method)] = "/api/v1/ai/max/vault/" + instance_id + "/" + match.group(1)
+        match = re.fullmatch(r"automation/([A-Za-z0-9_-]{12,80})(?:/(resume|cancel))?", subpath)
+        if match and request.method in {"GET", "POST"}:
+            suffix = ("/" + match.group(2)) if match.group(2) else ""
+            routes[(subpath, request.method)] = "/api/v1/ai/max/automation/" + instance_id + "/" + match.group(1) + suffix
+        target = routes.get((subpath, request.method))
+        if not target:
+            return jsonify(ok=False, error="Rută MAX nepermisă."), 404
+        try:
+            payload = request.get_json(silent=True) if request.method == "POST" else None
+            data = _admin_api_request(request.method, target, payload=payload, timeout=(3, 250))
+            return jsonify(data)
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:500]), 502
 
     def _sync_local_premium_subscription(owner):
         owner = str(owner or "").strip()
