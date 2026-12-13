@@ -14,3 +14,4 @@ Restart Hosting again after final shared-card authorization parity and successfu
 Restart Hosting to deploy UMN MAX Studio with Secret Chat, Memory Vault, Automation Core and Priority Engine; Hosting CI and runtime sync verified 2026-12-13T11:35Z
 Deploy final UMN MAX Shop benefits, Studio entry point, Secret Chat, encrypted Vault, Automation Core and sixth cache status indicator; all Hosting and subscription tests green 2026-12-13T11:44Z
 Restart UMN Hosting to provision Qwen3.5-4B vision worker on port 11437 and enable adaptive per-runner AI CPU allocation: 80% while busy, 90% while idle; preserve existing Qwen3/Gemma workers, data and Tailscale identity. 2026-12-13T12:45Z
+Restart UMN Hosting after fixing Qwen3.5 local model validation in both chat endpoints; preserve runtime data and AI workers. 2026-12-13T12:52Z
