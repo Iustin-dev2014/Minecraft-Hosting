@@ -189,6 +189,7 @@ async function loadAiOptions(){
     return device.online!==false&&device.inference_ready!==false&&models.includes(selectedModel);
    });
    if(readyDevices.some(device=>String(device.id)===previousDevice))computeDevice.value=previousDevice;
+   else if(readyDevices.length)computeDevice.value=String(readyDevices[0].id);
    if(!compatible.length)computeDevice.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
    computeDevice.disabled=!readyDevices.length;
    if(gpuOption)gpuOption.disabled=!readyDevices.length;
@@ -500,6 +501,7 @@ async function loadSecretComputeOptions(){
    return item.online!==false&&item.inference_ready!==false&&models.includes(selectedModel);
   });
   if(readyDevices.some(item=>String(item.id)===previousDevice))device.value=previousDevice;
+  else if(readyDevices.length)device.value=String(readyDevices[0].id);
   if(!compatible.length)device.add(new Option('Niciun GPU raportat pentru modelul selectat',''));
   device.disabled=!readyDevices.length;
   if(gpu)gpu.disabled=!readyDevices.length;
