@@ -1,0 +1,107 @@
+name: Sync UMN runtime branch
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/umn_help_assistant.py"
+      - "scripts/umn_ai_worker.py"
+      - ".github/scripts/umn-ai-worker-start.sh"
+      - ".github/workflows/hosting-V1.19-umn.yml"
+      - ".github/workflows/hosting-dispatch.yml"
+      - "website-hosting/umn_financial.py"
+      - "website-hosting/tests/test_help_assistant.py"
+      - "website-hosting/tests/test_umn_premium_subscriptions.py"
+      - "website-hosting/tests/test_umn_ai_actions.py"
+      - ".github/workflows/umn-premium-entitlement-tests.yml"
+      - "website-hosting/tests/test_umn_financial_ai_credits.py"
+      - ".github/workflows/sync-umn-runtime.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: umn-runtime-branch-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Hosting source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate approved UMN runtime files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            scripts/umn_help_assistant.py \
+            scripts/umn_ai_worker.py \
+            website-hosting/umn_financial.py \
+            website-hosting/tests/test_help_assistant.py \
+            website-hosting/tests/test_umn_premium_subscriptions.py \
+            website-hosting/tests/test_umn_ai_actions.py \
+            website-hosting/tests/test_umn_financial_ai_credits.py
+          bash -n .github/scripts/umn-ai-worker-start.sh
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "[UMN] YAML syntax valid: #{file}" }' \
+            .github/workflows/hosting-V1.19-umn.yml \
+            .github/workflows/hosting-dispatch.yml \
+            .github/workflows/umn-ai-ci.yml \
+            .github/workflows/umn-premium-entitlement-tests.yml \
+            .github/workflows/sync-umn-runtime.yml \
+            .github/workflows/umn-premium-entitlement-tests.yml
+          git diff --check
+
+      - name: Mirror approved UMN runtime files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags origin umn-runtime
+          git switch -C umn-runtime --track origin/umn-runtime
+          files=(
+            scripts/umn_help_assistant.py
+            scripts/umn_ai_worker.py
+            .github/scripts/umn-ai-worker-start.sh
+            .github/workflows/hosting-V1.19-umn.yml
+            .github/workflows/hosting-dispatch.yml
+            website-hosting/umn_financial.py
+            website-hosting/tests/test_help_assistant.py
+            website-hosting/tests/test_umn_premium_subscriptions.py
+            website-hosting/tests/test_umn_ai_actions.py
+            .github/workflows/umn-premium-entitlement-tests.yml
+            website-hosting/tests/test_umn_financial_ai_credits.py
+          )
+          for file in "${files[@]}"; do
+            if git cat-file -e "$GITHUB_SHA:$file" 2>/dev/null; then
+              git checkout "$GITHUB_SHA" -- "$file"
+            else
+              git rm -f --ignore-unmatch -- "$file"
+            fi
+          done
+          git add -A -- "${files[@]}"
+          if git diff --cached --quiet; then
+            echo "[UMN] umn-runtime already matches approved runtime files."
+            exit 0
+          fi
+          git commit -m "UMN: synchronize AI streaming and AI credits runtime"
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:refs/heads/umn-runtime; then
+              git fetch --no-tags origin umn-runtime
+              git diff --exit-code FETCH_HEAD -- "${files[@]}"
+              echo "[UMN] Approved UMN runtime files verified on umn-runtime."
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Could not synchronize umn-runtime after five attempts."
+              exit 1
+            fi
+            git fetch --no-tags origin umn-runtime
+            git rebase FETCH_HEAD
+            sleep "$attempt"
+          done
