@@ -474,11 +474,11 @@ def subscription_checkout_stage_payment(token):
  if not _subscription_reauth_ok():return err("reauth_required",401)
  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",token):return err("Checkout invalid.",404)
  d=request.get_json(silent=True) or {}
- pan=re.sub(r"\\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
+ pan=re.sub(r"\s+","",str(d.get("number") or ""));cvv=str(d.get("cvv") or "")
  holder=str(d.get("card_holder") or "").strip()[:120]
  try:month=int(d.get("month"));year=int(d.get("year"));year=year+2000 if year<100 else year
  except (TypeError,ValueError):month=0;year=0
- if not re.fullmatch(r"\\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\\d{3}",cvv) or not 1<=month<=12 or not 2000<=year<=2200 or not holder:
+ if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=month<=12 or not 2000<=year<=2200 or not holder:
   return err("Datele cardului nu sunt valide. Nicio debitare nu a fost efectuată.",402)
  c=db()
  try:
