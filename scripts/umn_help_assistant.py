@@ -846,6 +846,8 @@ def register_help_assistant(app, context_provider):
     @bp.post("/api/help/chat/stream")
     def help_chat_stream():
         if not session.get("username"): return jsonify(ok=False,error="Login required"),401
+        account_role = str((context_provider() or {}).get("account", {}).get("role") or "")
+        allow_colab_gpu = account_role == "Owner"
         payload=request.get_json(silent=True) or {}; messages=payload.get("messages")
         if not isinstance(messages,list) or not messages or len(messages)>16: return jsonify(ok=False,error="Conversație invalidă."),400
         clean=[]
@@ -876,6 +878,8 @@ def register_help_assistant(app, context_provider):
                 return jsonify(ok=False,error="Ținta de calcul selectată nu este validă."),400
             if compute_target == "gpu" and (mode != "local" or not compute_device_id):
                 return jsonify(ok=False,error="Selectează un GPU de inferență disponibil pentru AI local."),400
+            if compute_target == "gpu" and compute_device_id.startswith("gpu-") and not allow_colab_gpu:
+                return jsonify(ok=False,error="GPU-urile Colab DASHBIRD sunt rezervate rolului Owner."),403
             if mode not in {"local", "cloud"}:
                 return jsonify(ok=False,error="Mod AI invalid."),400
             if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
@@ -883,13 +887,14 @@ def register_help_assistant(app, context_provider):
             token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,
-                 "local_model":local_model}, timeout=(2, 15))
+                 "local_model":local_model,"allow_colab_gpu":allow_colab_gpu}, timeout=(2, 15))
             token_issue_seconds = time.monotonic() - token_started
             stream_started = time.monotonic()
             upstream=_ai_http_request("POST","http://"+str(address)+":8787/api/v1/ai/chat/stream/"+instance_id,
                 json={"messages":clean,"context":context,"chat_id":str(payload.get("chat_id") or ""),
                       "mode":mode,"provider_slot":provider_slot,"local_model":local_model,
-                      "compute_target":compute_target,"compute_device_id":compute_device_id},
+                      "compute_target":compute_target,"compute_device_id":compute_device_id,
+                      "allow_colab_gpu":allow_colab_gpu},
                 headers={"Accept":"text/event-stream","Authorization":"Bearer "+str(token_data.get("token") or "")},
                 timeout=(2,610),stream=True)
             upstream_headers_seconds = time.monotonic() - stream_started
