@@ -35,7 +35,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install --disable-pip-version-check flask requests
       - name: Compile subscription and AI client modules
-        run: python -m py_compile website-hosting/umn_financial.py scripts/umn_help_assistant.py
+        run: python -m py_compile website-hosting/umn_financial.py scripts/umn_help_assistant.py website-hosting/tests/test_umn_ai_actions.py
       - name: Verify checkout-to-Admin synchronization and Billing usage
         run: |
           python -m unittest website-hosting.tests.test_umn_premium_subscriptions -v
