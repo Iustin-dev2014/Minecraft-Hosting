@@ -101,7 +101,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
                     {"name": "moderator_only", "roles": ["Moderator"]},
                 ]}
         with patch.dict(MODULE.os.environ, {"UMN_INSTANCE_ID": "umn-test-123",
-                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \\
+                                            "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10"}), \
              patch.object(MODULE, "_ai_http_request", return_value=FakeResponse()) as admin_call:
             response = self.client.get("/api/help/max/secret-chat/tools")
         self.assertEqual(response.status_code, 200, response.get_json())
