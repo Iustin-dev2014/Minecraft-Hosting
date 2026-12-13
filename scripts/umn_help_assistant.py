@@ -530,7 +530,7 @@ def register_help_assistant(app, context_provider):
                 if (not isinstance(selected, list) or len(selected) > 12
                         or any(not isinstance(item, str) for item in selected)
                         or len(set(selected)) != len(selected)):
-                    return jsonify(ok=False, error="Selectează maximum 12 instrumente distincte."), 400
+                    return jsonify(ok=False, error="Selectează maximum 6 instrumente distincte."), 400
                 role = str((context_provider() or {}).get("account", {}).get("role") or "")
                 for tool_name in selected:
                     capability = _capability(str(tool_name))
