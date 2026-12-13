@@ -739,7 +739,7 @@ def register_help_assistant(app, context_provider):
             local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
             if mode not in {"local", "cloud"}:
                 return jsonify(ok=False,error="Mod AI invalid."),400
-            if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b"}:
+            if mode == "local" and local_model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
                 return jsonify(ok=False,error="Model AI local invalid."),400
             token_started = time.monotonic()
             token_data = _admin_api_request("POST", "/api/ai/llama/token",
@@ -910,7 +910,7 @@ def register_help_assistant(app, context_provider):
             except (TypeError,ValueError): return jsonify(ok=False,error="Slotul furnizorului AI este invalid."),400
             local_model=str(payload.get("local_model") or "qwen3:4b") if mode=="local" else ""
             if mode not in {"local","cloud"}: return jsonify(ok=False,error="Mod AI invalid."),400
-            if mode=="local" and local_model not in {"qwen3:4b","gemma4:e2b"}:
+            if mode=="local" and local_model not in {"qwen3:4b","gemma4:e2b","qwen35:4b"}:
                 return jsonify(ok=False,error="Model AI local invalid."),400
             token_data=_admin_api_request("POST","/api/ai/llama/token",
                 {"instance_id":instance_id,"mode":mode,"provider_slot":provider_slot,"local_model":local_model},timeout=(5,15))
