@@ -255,7 +255,7 @@ start_with_gpu_fallback() {
   return "$CPU_RESULT"
 }
 
-echo "[UMN AI Worker] Starting Qwen3-4B with a shared 50% runner CPU budget."
+echo "[UMN AI Worker] Starting Qwen3-4B with adaptive shared runner CPU budget (80% busy / 90% idle)."
 if ! start_with_gpu_fallback umn-ai-worker "$QWEN_FILE" qwen3:4b 11435 "$QWEN_TOKEN" logs/umn-ai-worker.log; then
   echo "::error::Qwen3-4B worker could not start on GPU or CPU."
   exit 1
