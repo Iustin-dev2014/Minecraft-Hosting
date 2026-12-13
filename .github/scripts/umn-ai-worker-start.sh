@@ -225,12 +225,13 @@ start_worker_model() {
 
 start_with_gpu_fallback() {
   local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6"
-  if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS"; then
+  local MODEL_MMPROJ="$7" MODEL_CTX="$8"
+  if start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" "$GPU_LAYERS" "$MODEL_MMPROJ" "$MODEL_CTX"; then
     return 0
   fi
   if [[ "$GPU_LAYERS" -gt 0 ]]; then
     echo "::warning::$ALIAS GPU startup failed; retrying with CPU while preserving the other model."
-    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0
+    start_worker_model "$UNIT" "$MODEL_FILE" "$ALIAS" "$PORT" "$TOKEN_FILE" "$LOG_FILE" 0 "$MODEL_MMPROJ" "$MODEL_CTX"
     return $?
   fi
   return 1
