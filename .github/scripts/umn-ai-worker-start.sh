@@ -120,6 +120,8 @@ sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-
 
 QWEN_FILE="$ROOT/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
 GEMMA_FILE="$ROOT/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+QWEN35_FILE="$ROOT/.umn-ai-models/Qwen3.5-4B-Q4_K_M.gguf"
+QWEN35_MMPROJ="$ROOT/.umn-ai-models/mmproj-Qwen3.5-4B-BF16.gguf"
 if [[ ! -s "$QWEN_FILE" ]]; then
   echo "[UMN AI Worker] Downloading Qwen3-4B Q4_K_M."
   curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
@@ -144,13 +146,25 @@ if [[ -s "$GEMMA_FILE" ]]; then
     rm -f "$GEMMA_FILE"
   fi
 fi
+if [[ ! -s "$QWEN35_FILE" ]]; then
+  curl -fL --retry 5 --retry-all-errors --connect-timeout 15 "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true" -o "$QWEN35_FILE" || rm -f "$QWEN35_FILE"
+fi
+if [[ -s "$QWEN35_FILE" && ! -s "$QWEN35_MMPROJ" ]]; then
+  curl -fL --retry 5 --retry-all-errors --connect-timeout 15 "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mmproj-Qwen3.5-4B-BF16.gguf?download=true" -o "$QWEN35_MMPROJ" || { rm -f "$QWEN35_FILE" "$QWEN35_MMPROJ"; }
+fi
 rm -f "$ROOT/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
 
 CORES="$(nproc)"
-THREADS="$(( (CORES * 25 + 99) / 100 ))"
+THREADS="$CORES"
 [[ "$THREADS" -ge 1 ]] || THREADS=1
-CPU_QUOTA="$((CORES * 25))"
-echo "[UMN AI Worker] Runner AI budget: 50% total, split into 25% Qwen3-4B + 25% Gemma 4 E2B; each service quota=$CPU_QUOTA% ($THREADS threads)."
+sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$((CORES * 90))%"
+( while sleep 5; do
+    LOAD1="$(awk '{print $1}' /proc/loadavg)"
+    if awk -v load="$LOAD1" -v cores="$CORES" 'BEGIN{exit !(load/cores >= 0.30)}'; then TARGET=80; else TARGET=90; fi
+    sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$((CORES * TARGET))%" >/dev/null 2>&1 || true
+  done ) >/dev/null 2>&1 &
+echo $! > "$ROOT/runtime/umn-ai-cpu-budget.pid"
+echo "[UMN AI Worker] Dynamic shared runner budget: 80% busy / 90% idle."
 LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
 FLASH_ARGS=()
 if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
@@ -170,23 +184,27 @@ PY
 }
 QWEN_TOKEN="$ROOT/runtime/umn-ai-worker-qwen-api-key.txt"
 GEMMA_TOKEN="$ROOT/runtime/umn-ai-worker-gemma-api-key.txt"
+QWEN35_TOKEN="$ROOT/runtime/umn-ai-worker-qwen35-api-key.txt"
 make_token "$QWEN_TOKEN"
 if [[ -s "$GEMMA_FILE" ]]; then make_token "$GEMMA_TOKEN"; fi
+if [[ -s "$QWEN35_FILE" && -s "$QWEN35_MMPROJ" ]]; then make_token "$QWEN35_TOKEN"; fi
 
 start_worker_model() {
   local UNIT="$1" MODEL_FILE="$2" ALIAS="$3" PORT="$4" TOKEN_FILE="$5" LOG_FILE="$6" MODEL_GPU_LAYERS="$7"
+  local MODEL_MMPROJ="$8" MODEL_CTX="$9"
   local -a MODEL_ARGS=(
     --model "$MODEL_FILE" --alias "$ALIAS"
     --host "$TAILSCALE_IP" --port "$PORT"
-    --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS"
+    --ctx-size "${MODEL_CTX:-8192}" --threads "$THREADS" --threads-batch "$THREADS"
     --batch-size 1024 --ubatch-size 512 --parallel 1
     --cache-prompt --cache-reuse 128 --sse-ping-interval 2 --perf
     --n-gpu-layers "$MODEL_GPU_LAYERS" --jinja --reasoning off
     --cache-type-k q8_0 --cache-type-v q8_0 --metrics
     --api-key-file "$TOKEN_FILE"
   )
+  if [[ -n "$MODEL_MMPROJ" ]]; then MODEL_ARGS+=(--mmproj "$MODEL_MMPROJ"); fi
   sudo systemctl stop "$UNIT.service" >/dev/null 2>&1 || true
-  sudo systemd-run --unit="$UNIT" --property="CPUQuota=$CPU_QUOTA%" \
+  sudo systemd-run --unit="$UNIT" --slice=umn-ai.slice \
     --property="StandardOutput=append:$ROOT/$LOG_FILE" \
     --property="StandardError=append:$ROOT/$LOG_FILE" \
     --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
@@ -233,6 +251,15 @@ if [[ -s "$GEMMA_FILE" ]]; then
   fi
 else
   echo "::warning::Gemma 4 E2B model file is missing; Qwen3-4B remains available."
+fi
+
+QWEN35_STARTED=false
+if [[ -s "$QWEN35_FILE" && -s "$QWEN35_MMPROJ" ]]; then
+  if start_with_gpu_fallback umn-ai-worker-qwen35 "$QWEN35_FILE" qwen35:4b 11437 "$QWEN35_TOKEN" logs/umn-ai-worker-qwen35.log "$QWEN35_MMPROJ" 4096; then
+    QWEN35_STARTED=true
+  else
+    echo "::warning::Qwen3.5-4B failed to start; existing models remain available."
+  fi
 fi
 
 if [[ "$GEMMA_STARTED" != "true" ]]; then
@@ -293,4 +320,8 @@ if [[ "$GEMMA_STARTED" == "true" ]]; then
     > logs/umn-ai-worker-gemma-agent.log 2>&1 </dev/null &
   echo $! > runtime/umn-ai-worker-gemma-agent.pid
 fi
-echo "[UMN AI Worker] Qwen3-4B is registered on :11435; Gemma 4 E2B registration=$GEMMA_STARTED on :11436."
+if [[ "$QWEN35_STARTED" == "true" ]]; then
+  nohup .venv/bin/python scripts/umn_ai_worker.py --instance-id "$INSTANCE_ID" --admin-ip "$ADMIN_IP" --tailscale-ip "$TAILSCALE_IP" --token-file "$QWEN35_TOKEN" --model qwen35:4b --port 11437 --runner-cpu-budget-percent 90 --model-cpu-budget-percent 90 > logs/umn-ai-worker-qwen35-agent.log 2>&1 </dev/null &
+  echo $! > runtime/umn-ai-worker-qwen35-agent.pid
+fi
+echo "[UMN AI Worker] Qwen3-4B :11435; Gemma :11436=$GEMMA_STARTED; Qwen3.5 vision :11437=$QWEN35_STARTED. CPU budget 80% busy / 90% idle."
