@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "queued_at": "2026-12-14T18:05:19.662492+00:00",
+  "queued_at": "2026-12-14T18:11:15.318529+00:00",
   "attempts": 8,
   "last_error": "URLError: <urlopen error timed out>",
   "snapshot": {
     "schema_version": 1,
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "411259379ecf5ee01ef1f17655eae842a38f867c",
-    "captured_at": "2026-12-14T18:00:25.328748+00:00",
+    "server_repository_commit": "fa62ca094ad655a0d6b1eb8f403e5cad5eb35d6f",
+    "captured_at": "2026-12-14T18:06:21.003585+00:00",
     "instance_id": "umn-1473573546",
     "workflow": {
       "repository": "Iustin-dev2014/Minecraft-Hosting",
