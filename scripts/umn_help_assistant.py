@@ -107,6 +107,8 @@ button{border:0;border-radius:11px;padding:11px 16px;font:600 14px system-ui;cur
 .live-meter-head{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px;color:#b9d1e8}
 .live-track{height:9px;background:#263a55;border-radius:20px;overflow:hidden;margin:8px 0}
 .live-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d5bd,#6c8cff);transition:width .18s}
+.live-track.indeterminate i{width:32%;animation:umn-gpu-indeterminate 1.35s ease-in-out infinite}
+@keyframes umn-gpu-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
 .live-stats{font-size:11px;color:#9bb0c9;line-height:1.55;overflow-wrap:anywhere}
 .live-answer{white-space:pre-wrap;overflow-wrap:anywhere}
 .typing-dots{display:inline-flex;align-items:center;gap:5px;min-width:42px}
@@ -327,11 +329,13 @@ async function sendMessage(){
  let raw='',finalData=null,streamError=null;
  const liveStats={total:0,cache:0,processed:0,promptRate:0,generationRate:0,generationTokens:0,elapsed:0,ttft:null};
  function paintProgress(){
-  const pct=liveStats.total>0?Math.max(0,Math.min(100,Math.round((liveStats.cache+liveStats.processed)/liveStats.total*100))):0;
+  const hasPromptProgress=liveStats.total>0;
+  const pct=hasPromptProgress?Math.max(0,Math.min(100,Math.round((liveStats.cache+liveStats.processed)/liveStats.total*100))):0;
   percentEl.textContent=pct+'%';barEl.style.width=pct+'%';
-  const promptText=liveStats.total
+  barEl.parentElement.classList.toggle('indeterminate',!hasPromptProgress);
+  const promptText=hasPromptProgress
    ?'Prompt: '+pct+'% · '+fmt(liveStats.cache)+' tokenuri reutilizate din cache · '+fmt(liveStats.processed)+' procesate / '+fmt(liveStats.total)
-   :'Prompt: pregătire / conectare…';
+   :'Prompt: GPU lucrează · progresul tokenurilor nu este încă disponibil de la worker';
   const speedText=liveStats.promptRate?' · procesare prompt '+liveStats.promptRate.toFixed(1)+' tok/s':'';
   const genText=liveStats.generationRate?' · generare '+liveStats.generationRate.toFixed(1)+' tok/s'+(liveStats.generationTokens?' ('+fmt(liveStats.generationTokens)+' tokenuri estimate)':''):'';
   statsEl.textContent=promptText+speedText+genText;
@@ -344,8 +348,8 @@ async function sendMessage(){
    stageEl.textContent='Procesez promptul · KV cache / prefix';paintProgress();return;
   }
   if(name==='heartbeat'){
-   if(!liveStats.total)stageEl.textContent='Motorul procesează promptul… '+Number(data.elapsed_seconds||0).toFixed(0)+' sec';
-   return;
+   if(!liveStats.total)stageEl.textContent='GPU execută inferența… '+Number(data.elapsed_seconds||0).toFixed(0)+' sec';
+   paintProgress();return;
   }
   if(name==='metrics'){
    const t=data.llama_timings||{};
@@ -404,8 +408,10 @@ async function sendMessage(){
   if(streamError)throw streamError;
   if(!finalData||finalData.ok!==true)throw Error('Fluxul AI s-a închis fără un eveniment final valid.');
   if(finalData.usage)renderAiUsage(finalData.usage);
-  const reply=String(finalData.reply||'');
-  if(!reply)throw Error('Motorul AI a returnat un răspuns gol.');
+  const reply=String(finalData.reply||'').trim() || (finalData.action
+   ?'Am pregătit operațiunea solicitată. Verifică detaliile și aprobă explicit numai dacă sunt corecte.'
+   :'');
+  if(!reply)throw Error('Motorul AI a încheiat fără text, acțiune sau rezultat utilizabil.');
   const diag=finalData.diagnostics||{},tim=diag.llama_timings||{},cm=finalData.cache_metrics||{};
   if(Number(tim.prompt_per_second)>0)liveStats.promptRate=Number(tim.prompt_per_second);
   if(Number(tim.predicted_per_second)>0)liveStats.generationRate=Number(tim.predicted_per_second);
