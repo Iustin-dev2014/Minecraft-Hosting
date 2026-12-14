@@ -21,3 +21,4 @@ Final Hosting restart: deploy the plus-button Use Tool menu, 52 role-filtered UM
 Deploy final Secret Chat runtime tool-template gating: plus button enabled only for models whose active llama.cpp /props confirms tool use; preserve 52 role-filtered tools, approval workflow, Qwen3.5 prefill tuning and all data. 2026-12-13T13:40Z
 Restart Minecraft Hosting to load the 75% busy / 90% idle distributed AI CPU policy, five-second worker heartbeats, non-blocking CPU telemetry, and KV defragmentation probe. Preserve all server data, backups, Owner credentials and persistent state. 2026-12-13T14:01Z
 Restart Minecraft Hosting after DASHBIRD Admin API supervisor and large Admin Vault snapshot fixes; preserve all server data, backups, credentials and Tailscale identity. 2026-12-14T18:09Z
+Restart Minecraft Hosting after Admin Tailscale OAuth GPU pairing fix 2026-12-14T18:35:00Z
