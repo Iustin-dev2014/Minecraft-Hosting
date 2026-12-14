@@ -404,8 +404,10 @@ async function sendMessage(){
   if(streamError)throw streamError;
   if(!finalData||finalData.ok!==true)throw Error('Fluxul AI s-a închis fără un eveniment final valid.');
   if(finalData.usage)renderAiUsage(finalData.usage);
-  const reply=String(finalData.reply||'');
-  if(!reply)throw Error('Motorul AI a returnat un răspuns gol.');
+  const reply=String(finalData.reply||'').trim() || (finalData.action
+   ?'Am pregătit operațiunea solicitată. Verifică detaliile și aprobă explicit numai dacă sunt corecte.'
+   :'');
+  if(!reply)throw Error('Motorul AI a încheiat fără text, acțiune sau rezultat utilizabil.');
   const diag=finalData.diagnostics||{},tim=diag.llama_timings||{},cm=finalData.cache_metrics||{};
   if(Number(tim.prompt_per_second)>0)liveStats.promptRate=Number(tim.prompt_per_second);
   if(Number(tim.predicted_per_second)>0)liveStats.generationRate=Number(tim.predicted_per_second);
