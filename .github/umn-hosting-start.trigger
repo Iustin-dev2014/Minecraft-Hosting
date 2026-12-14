@@ -26,3 +26,5 @@ Restart Minecraft Hosting after Admin Tailscale OAuth GPU pairing fix 2026-12-14
 Restart after UMN GPU Root CA fix.
 
 Restart after effective Admin GPU Root CA route fix.
+
+Restart Minecraft Hosting after Admin GPU pairing tunnel and private API port correction; preserve all server data, backups, Owner credentials, AI workers and Tailscale identity. 2026-12-14T19:26Z
