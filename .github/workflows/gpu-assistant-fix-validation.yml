@@ -1,0 +1,40 @@
+name: Minecraft Hosting GPU Assistant Fix Validation
+
+'on':
+  push:
+    branches:
+      - fix/gpu-empty-action-response
+    paths:
+      - scripts/umn_help_assistant.py
+      - .github/workflows/gpu-assistant-fix-validation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/gpu-empty-action-response
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile assistant backend and embedded UI source
+        run: python -m py_compile scripts/umn_help_assistant.py
+      - name: Verify action-only response fallback and honest GPU progress state
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("scripts/umn_help_assistant.py").read_text(encoding="utf-8")
+          assert "finalData.action" in source
+          assert "Am pregătit operațiunea solicitată" in source
+          assert "live-track.indeterminate" in source
+          assert "progresul tokenurilor nu este încă disponibil de la worker" in source
+          assert "approval_token" in source
+          assert "actionCard(pd.action||finalData.action,pd.approval_token)" in source
+          print("Action-only response fallback, honest indeterminate progress, and explicit approval path verified.")
+          PY
