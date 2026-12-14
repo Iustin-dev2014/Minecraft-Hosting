@@ -30,3 +30,5 @@ Restart after effective Admin GPU Root CA route fix.
 Restart Minecraft Hosting after Admin GPU pairing tunnel and private API port correction; preserve all server data, backups, Owner credentials, AI workers and Tailscale identity. 2026-12-14T19:26Z
 
 Restart Minecraft Hosting after Admin GPU private DNS resolution and SOCKS5 routing fix 2.4.4; preserve server data, backups, Owner credentials, persistent Tailscale identity and AI workers. 2026-12-14T19:39Z
+
+Restart Minecraft Hosting after Admin GPU TLS CA trust fix 2.4.5; preserve server data, backups, Owner credentials, persistent Tailscale identity and AI workers. 2026-12-14T20:42Z
