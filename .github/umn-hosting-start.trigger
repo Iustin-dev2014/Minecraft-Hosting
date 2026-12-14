@@ -24,3 +24,5 @@ Restart Minecraft Hosting after DASHBIRD Admin API supervisor and large Admin Va
 Restart Minecraft Hosting after Admin Tailscale OAuth GPU pairing fix 2026-12-14T18:35:00Z
 
 Restart after UMN GPU Root CA fix.
+
+Restart after effective Admin GPU Root CA route fix.
