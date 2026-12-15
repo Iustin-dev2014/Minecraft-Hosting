@@ -1,1 +1,1 @@
-UMN Cloud Vault restore correction coordinated Minecraft Hosting restart
+Restart Minecraft Hosting after UMN Cloud mail validation correction
