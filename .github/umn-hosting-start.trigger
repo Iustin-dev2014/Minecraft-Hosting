@@ -1,1 +1,1 @@
-UMN Cloud foundation coordinated restart
+UMN Cloud beta platform update coordinated restart
