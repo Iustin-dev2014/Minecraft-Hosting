@@ -3,3 +3,5 @@ Restart Minecraft Hosting after UMN Cloud mail validation correction
 Restart Minecraft Hosting after UMN Mail HTTPS and JMAP repair.
 
 Restart Minecraft Hosting after UMN Cloud Manager fixes.
+
+Restart Minecraft Hosting after verified UMN Cloud manager deployment.
