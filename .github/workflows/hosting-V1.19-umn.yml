@@ -4706,9 +4706,24 @@ jobs:
         mkdir -p runtime logs
         exec > >(tee -a logs/umn-workflow.log) 2>&1
         .venv/bin/python - <<'PY'
-        import hashlib, json, os, re
+        import hashlib, json, os, re, time
         from pathlib import Path
         import requests
+
+        def admin_request(method, url, **kwargs):
+            last_error = "no response"
+            for attempt in range(1, 13):
+                try:
+                    response = requests.request(method, url, **kwargs)
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        return response
+                    last_error = f"HTTP {response.status_code}: {response.text[:240]}"
+                except requests.RequestException as exc:
+                    last_error = f"{type(exc).__name__}: {exc}"
+                if attempt < 12:
+                    print(f"UMN Admin API not ready ({attempt}/12): {last_error}; retrying in 5 seconds.", flush=True)
+                    time.sleep(5)
+            raise SystemExit("UMN HTTPS: Admin API remained unavailable after 12 attempts: " + last_error)
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
@@ -4720,8 +4735,8 @@ jobs:
             raise SystemExit("UMN HTTPS: registered instance identity is invalid.")
         if not re.fullmatch(r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3})\.(?:[0-9]{1,3})", admin_ip):
             raise SystemExit("UMN HTTPS: private Admin Tailscale address is unavailable.")
-        url_response = requests.get(
-            f"http://{admin_ip}:8787/api/v1/dashboard-url/{instance_id}", timeout=30
+        url_response = admin_request(
+            "GET", f"http://{admin_ip}:8787/api/v1/dashboard-url/{instance_id}", timeout=12
         )
         try:
             url_record = url_response.json()
@@ -4736,9 +4751,9 @@ jobs:
 
         # Request the exact published-site hostname set from Admin. The Admin
         # certificate endpoint checks the CSR SANs against this same registry.
-        host_response = requests.get(
-            f"http://{admin_ip}:8787/api/v1/websites/{instance_id}/hostnames",
-            timeout=20
+        host_response = admin_request(
+            "GET", f"http://{admin_ip}:8787/api/v1/websites/{instance_id}/hostnames",
+            timeout=12
         )
         try:
             host_data = host_response.json()
@@ -4768,9 +4783,9 @@ jobs:
             .sign(key, hashes.SHA256())
         )
         csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
-        response = requests.post(
-            f"http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue",
-            json={"csr_pem": csr_pem}, timeout=45
+        response = admin_request(
+            "POST", f"http://{admin_ip}:8787/api/v1/certificates/{instance_id}/issue",
+            json={"csr_pem": csr_pem}, timeout=20
         )
         try:
             result = response.json()
