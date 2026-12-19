@@ -7,3 +7,5 @@ Restart Minecraft Hosting after UMN Cloud Manager fixes.
 Restart Minecraft Hosting after verified UMN Cloud manager deployment.
 
 Restart Minecraft Hosting after current UMN Cloud integration deployment.
+
+Restart Minecraft Hosting for NEXORA prewarm, persistent-data protection and final post-start regression tests.
