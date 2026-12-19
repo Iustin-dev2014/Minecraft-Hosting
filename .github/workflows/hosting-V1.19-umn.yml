@@ -2061,7 +2061,7 @@ jobs:
                     fields = line.strip().split(None, 1)
                     if len(fields) != 2:
                         continue
-                    if re.search(r'(^|/)(?:java|bedrock_server)(?:\\s|$)', fields[1]):
+                    if re.search(r'(^|/)(?:java|bedrock_server)(?:\s|$)', fields[1]):
                         try:
                             return int(fields[0])
                         except ValueError:
@@ -5097,6 +5097,12 @@ jobs:
             -d '{"action":"end_session"}' >/tmp/umn-cleanup-stop.json 2>/dev/null || true
           echo "[UMN] Local controller received the final graceful end_session request."
         fi
+        # The pool containers contain only the disposable runtime; the world itself
+        # is bind-mounted from server-data and remains untouched by container removal.
+        for name in umn-minecraft-world-pool-0 umn-minecraft-world-pool-1; do
+          docker rm -f "$name" >/dev/null 2>&1 || true
+        done
+        echo "[UMN] Removed idle runtime pool containers; persistent server-data remains on the host for the final repository snapshot."
         if [ -f runtime/umn-gateway-agent.pid ]; then
           kill "$(cat runtime/umn-gateway-agent.pid)" 2>/dev/null || true
         fi
