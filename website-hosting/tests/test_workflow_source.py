@@ -90,7 +90,7 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertIn("target=/data", workflow)
         self.assertIn("def select_world_container():", workflow)
         self.assertIn("docker exec", workflow)
-        self.assertIn("docker top", workflow)
+        self.assertIn("['docker', 'top'", workflow)
         self.assertNotIn("process = subprocess.Popen(args, cwd=ROOT", workflow)
         self.assertIn("FROM eclipse-temurin:", dockerfile)
         self.assertIn('CMD ["tail", "-f", "/dev/null"]', dockerfile)
