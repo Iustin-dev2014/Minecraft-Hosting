@@ -79,6 +79,31 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertNotIn("if(!popup.closed)popup.close()", checkout)
         self.assertNotIn("prompt(", checkout)
 
+    def test_minecraft_worlds_use_a_prepared_isolated_container_pool(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        dockerfile = (root / "minecraft-runtime" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("Prewarm isolated Minecraft world container pool before runner registration", workflow)
+        self.assertIn("UMN_MINECRAFT_CONTAINER_POOL=umn-minecraft-world-pool-0,umn-minecraft-world-pool-1", workflow)
+        self.assertIn("docker create --name", workflow)
+        self.assertIn("--memory 12g", workflow)
+        self.assertIn("target=/data", workflow)
+        self.assertIn("def select_world_container():", workflow)
+        self.assertIn("docker exec", workflow)
+        self.assertIn("docker top", workflow)
+        self.assertNotIn("process = subprocess.Popen(args, cwd=ROOT", workflow)
+        self.assertIn("FROM eclipse-temurin:", dockerfile)
+        self.assertIn('CMD ["tail", "-f", "/dev/null"]', dockerfile)
+
+    def test_minecraft_pool_cleanup_never_removes_persistent_world_files(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        cleanup = workflow.split("name: Stop hosting services", 1)[1].split("name: Sync or purge private Owner credentials", 1)[0]
+        self.assertIn("docker rm -f \"$name\"", cleanup)
+        self.assertIn("persistent server-data remains", cleanup)
+        self.assertNotIn("docker rm -v", cleanup)
+        self.assertNotIn("rm -rf server-data", cleanup)
+
     def test_generated_flask_application_python_compiles(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
