@@ -17,18 +17,18 @@ class AddonWorkflowContractTests(unittest.TestCase):
         self.assertIn("100 * 1024 * 1024", self.source)
         self.assertIn("Only JAR files are accepted", self.source)
 
-    def test_delete_route_rejects_traversal_and_symlinks(self):
-        self.assertIn("Path(filename).name != filename", self.source)
-        self.assertIn("raw_target.is_symlink()", self.source)
-        self.assertIn("target.parent != folder", self.source)
+    def test_delete_route_is_disabled_by_persistent_data_protection(self):
+        self.assertIn("Persistent-data protection is enabled: installed Minecraft files cannot be deleted", self.source)
+        self.assertIn("), 403)", self.source)
+        self.assertNotIn("target.unlink()", self.source)
 
-    def test_dashboard_exposes_mobile_upload_and_delete_controls(self):
+    def test_dashboard_exposes_upload_controls_without_file_deletion(self):
         self.assertIn('id="pluginFile"', self.source)
         self.assertIn('id="modFile"', self.source)
         self.assertIn("uploadAddon('plugins')", self.source)
         self.assertIn("uploadAddon('mods')", self.source)
-        self.assertIn("async function deleteAddon", self.source)
-        self.assertIn("encodeURIComponent(filename)", self.source)
+        self.assertNotIn("remove.onclick=()=>deleteAddon", self.source)
+        self.assertIn("Persistent-data protection is enabled: Minecraft files cannot be deleted", self.source)
 
 
 if __name__ == "__main__":
