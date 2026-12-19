@@ -42,6 +42,13 @@ class AddonWorkflowContractTests(unittest.TestCase):
         purge = self.source.split("@app.post('/api/purge')", 1)[1].split("PAGE =", 1)[0]
         self.assertIn("data.get('confirmation') != 'PURGE SERVER'", purge)
         self.assertIn("RUNTIME.joinpath('purge.flag')", purge)
+        full_purge = self.source.split("name: FULL SERVER PURGE", 1)[1].split(
+            "name: Persist server data", 1
+        )[0]
+        self.assertIn("if [ ! -f runtime/purge.flag ]; then", full_purge)
+        self.assertIn("touch \"$RUNNER_TEMP/minecraft-hosting-full-purge\"", full_purge)
+        self.assertIn("shutil.rmtree(item)", full_purge)
+        self.assertIn("Full purge performed; skipping normal persistence.", self.source)
         self.assertIn("Force kill the server. World saving is NOT guaranteed.", self.source)
 
     def test_dashboard_exposes_upload_and_manual_delete_controls(self):
