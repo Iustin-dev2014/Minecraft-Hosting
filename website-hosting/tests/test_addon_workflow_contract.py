@@ -39,10 +39,15 @@ class AddonWorkflowContractTests(unittest.TestCase):
         restore = self.source.split("@app.post('/api/backups/restore')", 1)[1].split(
             "@app.get('/api/users')", 1
         )[0]
+        self.assertIn("@roles('Owner')", restore)
+        self.assertIn("if running():", restore)
         self.assertIn("data.get('confirmation') != 'RESTORE BACKUP'", restore)
         self.assertIn("shutil.rmtree(ROOT)", restore)
         purge = self.source.split("@app.post('/api/purge')", 1)[1].split("PAGE =", 1)[0]
+        self.assertIn("@roles('Owner')", purge)
         self.assertIn("data.get('confirmation') != 'PURGE SERVER'", purge)
+        emergency = self.source.split("@app.post('/api/emergency')", 1)[1].split("@app.post('/api/purge')", 1)[0]
+        self.assertIn("@roles('Owner')", emergency)
         self.assertIn("RUNTIME.joinpath('purge.flag')", purge)
         full_purge = self.source.split("name: FULL SERVER PURGE", 1)[1].split(
             "name: Persist server data", 1
