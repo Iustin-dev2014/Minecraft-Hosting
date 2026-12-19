@@ -79,6 +79,14 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertNotIn("if(!popup.closed)popup.close()", checkout)
         self.assertNotIn("prompt(", checkout)
 
+    def test_private_certificate_api_retries_during_coordinated_runner_restarts(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        self.assertIn("def admin_request(method, url, **kwargs):", workflow)
+        self.assertIn("for attempt in range(1, 13):", workflow)
+        self.assertIn("requests.request(method, url, **kwargs)", workflow)
+        self.assertIn("Admin API remained unavailable after 12 attempts", workflow)
+
     def test_complete_hosting_regression_suite_runs_after_infrastructure_startup(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
