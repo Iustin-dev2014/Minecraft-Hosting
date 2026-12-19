@@ -1306,6 +1306,7 @@ jobs:
         PENDING_2FA_LOGINS_LOCK = threading.RLock()
         USED_2FA_ASSERTIONS = {}
         process = None
+        active_container_name = None
         server_psutil = None
         server_ready_flag = False
         started_at = None
@@ -2047,8 +2048,58 @@ jobs:
                 install_log(f'INSTALARE EȘUATĂ: {type(exc).__name__}: {exc}')
                 install_state.update(running=False, done=True, stage='Installation failed', error=str(exc))
 
+        def minecraft_container_pool():
+            return [name.strip() for name in os.environ.get('UMN_MINECRAFT_CONTAINER_POOL', '').split(',') if name.strip()]
+
+        def minecraft_container_server_pid(name):
+            try:
+                result = subprocess.run(['docker', 'top', name, '-eo', 'pid,args'],
+                                        capture_output=True, text=True, timeout=5, check=False)
+                if result.returncode != 0:
+                    return None
+                for line in result.stdout.splitlines()[1:]:
+                    fields = line.strip().split(None, 1)
+                    if len(fields) != 2:
+                        continue
+                    if re.search(r'(^|/)(?:java|bedrock_server)(?:\\s|$)', fields[1]):
+                        try:
+                            return int(fields[0])
+                        except ValueError:
+                            pass
+            except Exception:
+                return None
+            return None
+
+        def select_world_container():
+            global active_container_name
+            pool = minecraft_container_pool()
+            if not pool:
+                raise RuntimeError('The prewarmed Minecraft world container pool is unavailable.')
+            occupied = []
+            available = []
+            for name in pool:
+                state = subprocess.run(['docker', 'inspect', '-f', '{{.State.Running}}', name],
+                                       capture_output=True, text=True, timeout=8, check=False)
+                if state.returncode != 0:
+                    continue
+                if state.stdout.strip().lower() != 'true':
+                    started = subprocess.run(['docker', 'start', name], capture_output=True,
+                                             text=True, timeout=20, check=False)
+                    if started.returncode != 0:
+                        continue
+                if minecraft_container_server_pid(name):
+                    occupied.append(name)
+                else:
+                    available.append(name)
+            if occupied:
+                raise RuntimeError('A Minecraft world is already running in prepared container: ' + ', '.join(occupied))
+            if not available:
+                raise RuntimeError('No prepared Minecraft world container is available; the pool must be rebuilt before START.')
+            active_container_name = available[0]
+            return active_container_name
+
         def start_server():
-            global process, server_psutil, server_ready_flag, started_at, run_log_start, expected_stop, exit_processed
+            global process, active_container_name, server_psutil, server_ready_flag, started_at, run_log_start, expected_stop, exit_processed
             global crash_event, last_tps_query, tps_log_offset, tps_value, tps_updated_at
             with lock:
                 if (RUNTIME / 'umn-access-denied.flag').exists() or (RUNTIME / 'umn-security-violation.flag').exists():
@@ -2062,25 +2113,44 @@ jobs:
                 memory = str(cfg.get('memory', '4G')).upper()
                 if memory not in ('2G', '3G', '4G', '5G', '6G', '8G', '10G', '12G'):
                     memory = '4G'
-                launch_env = None
                 if str(cfg.get('type', '')).lower() == 'bedrock':
                     args = command or ['./bedrock_server']
-                    launch_env = os.environ.copy()
-                    launch_env['LD_LIBRARY_PATH'] = str(ROOT) + (':' + launch_env['LD_LIBRARY_PATH'] if launch_env.get('LD_LIBRARY_PATH') else '')
                 else:
                     args = ['java', '-Xms1G', '-Xmx' + memory] + command
+                container_name = select_world_container()
+                docker_command = ['docker', 'exec', '-i', '--user', f'{os.getuid()}:{os.getgid()}',
+                                  '--workdir', '/data', '--env', 'HOME=/tmp']
+                if str(cfg.get('type', '')).lower() == 'bedrock':
+                    docker_command.extend(['--env', 'LD_LIBRARY_PATH=/data'])
+                docker_command.extend([container_name] + [str(item) for item in args])
                 handle = open(LOG, 'a', buffering=1)
                 run_log_start = LOG.stat().st_size if LOG.exists() else 0
-                process = subprocess.Popen(args, cwd=ROOT, env=launch_env, stdin=subprocess.PIPE, stdout=handle, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                process = subprocess.Popen(docker_command, cwd=ROOT, stdin=subprocess.PIPE,
+                                           stdout=handle, stderr=subprocess.STDOUT, text=True,
+                                           start_new_session=True)
                 handle.close()
                 (RUNTIME / 'server.pid').write_text(str(process.pid))
                 started_at = time.time()
                 server_ready_flag = False
-                try:
-                    server_psutil = psutil.Process(process.pid)
-                    server_psutil.cpu_percent(interval=None)
-                except (psutil.Error, OSError):
-                    server_psutil = None
+                server_psutil = None
+                for _ in range(20):
+                    host_pid = minecraft_container_server_pid(container_name)
+                    if host_pid:
+                        try:
+                            server_psutil = psutil.Process(host_pid)
+                            server_psutil.cpu_percent(interval=None)
+                            break
+                        except (psutil.Error, OSError):
+                            server_psutil = None
+                    if process.poll() is not None:
+                        break
+                    time.sleep(0.1)
+                if server_psutil is None:
+                    try:
+                        server_psutil = psutil.Process(process.pid)
+                        server_psutil.cpu_percent(interval=None)
+                    except (psutil.Error, OSError):
+                        server_psutil = None
                 expected_stop = False
                 exit_processed = False
                 crash_event = None
@@ -2088,7 +2158,8 @@ jobs:
                 tps_log_offset = run_log_start
                 tps_value = None
                 tps_updated_at = 0.0
-                return (True, 'Server starting')
+                app.logger.info('Minecraft world allocated from prewarmed container pool: %s', container_name)
+                return (True, 'Server starting in prepared container ' + container_name)
 
         def running():
             return process is not None and process.poll() is None
@@ -2142,7 +2213,7 @@ jobs:
             process.stdin.flush()
 
         def stop_server(force=False):
-            global expected_stop
+            global expected_stop, active_container_name, server_psutil
             with lock:
                 if not running():
                     observe_exit()
@@ -2151,22 +2222,40 @@ jobs:
                 expected_stop = True
                 try:
                     if force:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        if active_container_name:
+                            subprocess.run(['docker', 'kill', '--signal', 'KILL', active_container_name],
+                                           capture_output=True, text=True, timeout=15, check=False)
+                            process.wait(timeout=10)
+                            subprocess.run(['docker', 'start', active_container_name],
+                                           capture_output=True, text=True, timeout=20, check=False)
+                        else:
+                            os.killpg(process.pid, signal.SIGKILL)
                     else:
                         send_command('stop')
                         process.wait(timeout=60)
                 except Exception:
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                        process.wait(timeout=10)
-                    except Exception:
+                    if active_container_name:
+                        subprocess.run(['docker', 'kill', '--signal', 'KILL', active_container_name],
+                                       capture_output=True, text=True, timeout=15, check=False)
                         try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                            process.wait(timeout=5)
+                            process.wait(timeout=10)
                         except Exception:
                             pass
+                        subprocess.run(['docker', 'start', active_container_name],
+                                       capture_output=True, text=True, timeout=20, check=False)
+                    else:
+                        try:
+                            os.killpg(process.pid, signal.SIGTERM)
+                            process.wait(timeout=10)
+                        except Exception:
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                                process.wait(timeout=5)
+                            except Exception:
+                                pass
                 finally:
                     observe_exit()
+                    server_psutil = None
                     (RUNTIME / 'server.pid').unlink(missing_ok=True)
 
         def log_tail(lines=350):
