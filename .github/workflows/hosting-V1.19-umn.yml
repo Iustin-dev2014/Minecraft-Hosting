@@ -4967,7 +4967,7 @@ jobs:
           echo "::error::A legacy destructive purge request was detected. Purge is disabled; all server and cloud data remain untouched."
           exit 1
         fi
-        echo "[UMN] Persistent-data protection active: no full purge or destructive repository cleanup is permitted.
+        echo "[UMN] Persistent-data protection active: no full purge or destructive repository cleanup is permitted."
 
     - name: Persist server data
       if: always()
