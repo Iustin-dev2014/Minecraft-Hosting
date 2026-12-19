@@ -380,7 +380,12 @@ jobs:
             "$IMAGE" >/dev/null
           docker start "$name" >/dev/null
           docker exec "$name" java -version >/dev/null 2>&1
-          echo "[UMN Minecraft pool] Prepared container slot $slot ($name), 12 GiB RAM ceiling, persistent /data bind mount."
+          memory_bytes="$(docker inspect -f '{{.HostConfig.Memory}}' "$name")"
+          [ "$memory_bytes" = "12884901888" ]
+          mount_source="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$name")"
+          [ "$mount_source" = "$GITHUB_WORKSPACE/server-data" ]
+          printf 'UMN_POOL_READY\\n' | docker exec -i "$name" sh -c 'read marker; test "$marker" = UMN_POOL_READY'
+          echo "[UMN Minecraft pool] Verified slot $slot ($name): running, Java ready, 12 GiB limit, persistent /data bind mount and interactive stdin."
         done
         TAILSCALE_IP="$(tailscale ip -4 | head -n 1)"
         test -n "$TAILSCALE_IP"
