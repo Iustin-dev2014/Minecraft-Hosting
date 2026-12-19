@@ -22,6 +22,12 @@ class AddonWorkflowContractTests(unittest.TestCase):
         self.assertIn("), 403)", self.source)
         self.assertNotIn("target.unlink()", self.source)
 
+    def test_persistent_user_records_and_backup_data_cannot_be_deleted_or_replaced(self):
+        self.assertIn("Persistent-data protection is enabled: Hosting user records cannot be deleted", self.source)
+        self.assertNotIn("users_data.pop(username, None)", self.source)
+        self.assertIn("backup restore cannot replace or delete current server files", self.source)
+        self.assertIn("Permanent server purge is disabled", self.source)
+
     def test_dashboard_exposes_upload_controls_without_file_deletion(self):
         self.assertIn('id="pluginFile"', self.source)
         self.assertIn('id="modFile"', self.source)
