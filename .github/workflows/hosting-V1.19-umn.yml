@@ -42,6 +42,12 @@ jobs:
       with:
         path: ${{ runner.temp }}/umn-nexora-image.tar
         key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
+    - name: Restore prebuilt Minecraft world runtime image cache
+      id: minecraft-runtime-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/umn-minecraft-runtime.tar
+        key: umn-minecraft-runtime-${{ runner.os }}-${{ runner.arch }}-java${{ inputs.java_version || '21' }}-${{ hashFiles('minecraft-runtime/Dockerfile') }}
     - name: Restore newest committed server data from the user repository
       shell: bash
       run: |
@@ -347,6 +353,47 @@ jobs:
         docker run --rm --runtime=runsc --network=none hello-world >/dev/null
         docker image inspect umn-nexora:2026.12.19-r2 >/dev/null
         echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before this runner becomes discoverable."
+    - name: Prewarm isolated Minecraft world container pool before runner registration
+      id: minecraft-world-pool
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p server-data logs runtime
+        JAVA_VERSION="${UMN_JAVA_VERSION:-21}"
+        IMAGE="umn-minecraft-runtime:${JAVA_VERSION}"
+        if [ -s "${RUNNER_TEMP}/umn-minecraft-runtime.tar" ]; then
+          docker load -i "${RUNNER_TEMP}/umn-minecraft-runtime.tar"
+        else
+          docker build --pull --build-arg "JAVA_VERSION=${JAVA_VERSION}" -t "$IMAGE" -f minecraft-runtime/Dockerfile minecraft-runtime
+          docker save -o "${RUNNER_TEMP}/umn-minecraft-runtime.tar" "$IMAGE"
+        fi
+        RUNNER_UID="$(id -u)"
+        RUNNER_GID="$(id -g)"
+        for slot in 0 1; do
+          name="umn-minecraft-world-pool-${slot}"
+          docker rm -f "$name" >/dev/null 2>&1 || true
+          docker create --name "$name" --init --network host --memory 12g --cpus 4 --pids-limit 8192 \
+            --cap-drop=ALL --security-opt=no-new-privileges --read-only \
+            --tmpfs "/tmp:rw,nosuid,nodev,size=1g,uid=${RUNNER_UID},gid=${RUNNER_GID}" \
+            --tmpfs "/run:rw,nosuid,nodev,size=64m" \
+            --mount "type=bind,source=${GITHUB_WORKSPACE}/server-data,target=/data" \
+            "$IMAGE" >/dev/null
+          docker start "$name" >/dev/null
+          docker exec "$name" java -version >/dev/null 2>&1
+          echo "[UMN Minecraft pool] Prepared container slot $slot ($name), 12 GiB RAM ceiling, persistent /data bind mount."
+        done
+        TAILSCALE_IP="$(tailscale ip -4 | head -n 1)"
+        test -n "$TAILSCALE_IP"
+        echo "UMN_MINECRAFT_CONTAINER_POOL=umn-minecraft-world-pool-0,umn-minecraft-world-pool-1" >> "$GITHUB_ENV"
+        echo "UMN_MINECRAFT_CONTAINER_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        echo "UMN_TAILSCALE_IP=$TAILSCALE_IP" >> "$GITHUB_ENV"
+        echo "[UMN Minecraft pool] Two prewarmed isolated world containers are running and waiting for an explicit START request."
+    - name: Save prebuilt Minecraft world runtime image cache
+      if: ${{ success() && steps.minecraft-runtime-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/umn-minecraft-runtime.tar
+        key: umn-minecraft-runtime-${{ runner.os }}-${{ runner.arch }}-java${{ inputs.java_version || '21' }}-${{ hashFiles('minecraft-runtime/Dockerfile') }}
     - name: Save prebuilt NEXORA sandbox image cache
       if: ${{ success() && steps.nexora-image-cache.outputs.cache-hit != 'true' && hashFiles('nexora/Dockerfile') != '' }}
       uses: actions/cache/save@v4
