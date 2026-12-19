@@ -4864,6 +4864,18 @@ jobs:
         echo "[UMN] Live log relay launched in the background after hosting infrastructure is ready."
         echo "[UMN] Replaying logs/umn-workflow.log from byte zero, then streaming all new process logs."
         echo "[UMN] Relay acknowledgement is asynchronous and cannot delay or fail Minecraft startup."
+    - name: Run complete Minecraft Hosting regression suite after all services are ready
+      id: final-hosting-tests
+      if: ${{ success() }}
+      timeout-minutes: 30
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "[UMN Hosting tests] Dashboard, private routes, TLS and supporting services are ready; starting the complete sequential suite."
+        .venv/bin/python -m py_compile website-hosting/engine.py website-hosting/portal.py website-hosting/umn_financial.py website-hosting/tests/test_engine.py website-hosting/tests/test_umn_ai_actions.py scripts/umn_help_assistant.py website-hosting/tests/test_help_assistant.py
+        .venv/bin/python -m unittest discover -s website-hosting/tests -v
+        echo "[UMN Hosting tests] Complete regression suite passed."
+
     - name: Hosting session
       shell: bash
       run: |
