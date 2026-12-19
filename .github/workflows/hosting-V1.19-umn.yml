@@ -5195,28 +5195,60 @@ jobs:
         fi
 
 
-    - name: Enforce permanent protection of Minecraft and cloud data
+    - name: FULL SERVER PURGE
       id: full_purge
       if: always()
       shell: bash
       run: |
-        set -euo pipefail
-        echo "performed=false" >> "$GITHUB_OUTPUT"
-        if [ -e runtime/purge.flag ] || [ -e "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
-          echo "::error::A legacy destructive purge request was detected. Purge is disabled; all server and cloud data remain untouched."
-          exit 1
+        mkdir -p logs runtime
+        exec > >(tee -a logs/umn-workflow.log) 2>&1
+        if [ ! -f runtime/purge.flag ]; then
+          echo "performed=false" >> "$GITHUB_OUTPUT"
+          echo "Purge not requested."
+          exit 0
         fi
-        echo "[UMN] Persistent-data protection active: no full purge or destructive repository cleanup is permitted."
 
+        echo "performed=true" >> "$GITHUB_OUTPUT"
+        touch "$RUNNER_TEMP/minecraft-hosting-full-purge"
+        python - <<'PY'
+        from pathlib import Path
+        import shutil
+        root = Path.cwd()
+        # Preserve Git metadata, the complete .github folder, README files and LICENSE files.
+        for item in list(root.iterdir()):
+            upper = item.name.upper()
+            if item.name in ('.git', '.github', 'umn-gateway.json'):
+                continue
+            if upper.startswith('README') or upper == 'LICENSE' or upper.startswith('LICENSE.'):
+                continue
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink(missing_ok=True)
+        PY
+
+        git config user.name "Minecraft Hosting"
+        git config user.email "minecraft-hosting@users.noreply.github.com"
+        git add -A
+        if ! git diff --cached --quiet; then
+          git commit -m "FULL SERVER PURGE - preserve README, LICENSE and .github"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+        else
+          echo "Repository already contains only workflow files."
+        fi
     - name: Persist server data
       if: always()
       shell: bash
       run: |
         mkdir -p logs runtime
         exec > >(tee -a logs/umn-workflow.log) 2>&1
-        if [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ] || [ -f runtime/purge.flag ]; then
-          echo "::error::Destructive purge flags are disabled; refusing to continue without preserving server data."
-          exit 1
+        if [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
+          echo "Full purge performed; skipping normal persistence."
+          exit 0
+        fi
+        if [ -f runtime/purge.flag ]; then
+          echo "Purge performed; skipping normal persistence."
+          exit 0
         fi
         git config user.name "Minecraft Hosting"
         git config user.email "minecraft-hosting@users.noreply.github.com"
@@ -5271,8 +5303,8 @@ jobs:
       run: |
         mkdir -p logs runtime
         if [ -f runtime/purge.flag ] || [ -f "$RUNNER_TEMP/minecraft-hosting-full-purge" ]; then
-          echo "::error::Destructive purge flags are disabled; refusing to skip the Admin state snapshot."
-          exit 1
+          echo "[UMN] Explicit full purge requested; do not retain a state snapshot in Admin."
+          exit 0
         fi
         python3 scripts/umn-state-sync.py sync
         if [ -f runtime/umn-admin-state-outbox.json ]; then
