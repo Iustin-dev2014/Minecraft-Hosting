@@ -79,6 +79,15 @@ class HostingWorkflowSourceTests(unittest.TestCase):
         self.assertNotIn("if(!popup.closed)popup.close()", checkout)
         self.assertNotIn("prompt(", checkout)
 
+    def test_complete_hosting_regression_suite_runs_after_infrastructure_startup(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
+        names = [line.strip().split("- name:", 1)[1].strip() for line in workflow.splitlines() if "- name:" in line]
+        self.assertLess(names.index("Start dashboard"), names.index("Prepare hosting session without starting Minecraft"))
+        self.assertLess(names.index("Prepare hosting session without starting Minecraft"), names.index("Run complete Minecraft Hosting regression suite after all services are ready"))
+        self.assertLess(names.index("Start UMN live log relay after hosting infrastructure is ready"), names.index("Run complete Minecraft Hosting regression suite after all services are ready"))
+        self.assertLess(names.index("Run complete Minecraft Hosting regression suite after all services are ready"), names.index("Hosting session"))
+
     def test_minecraft_worlds_use_a_prepared_isolated_container_pool(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "hosting-V1.19-umn.yml").read_text(encoding="utf-8")
