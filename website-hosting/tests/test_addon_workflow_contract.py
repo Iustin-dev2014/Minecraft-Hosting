@@ -34,6 +34,8 @@ class AddonWorkflowContractTests(unittest.TestCase):
         self.assertIn("@roles('Owner')", user_delete)
         self.assertIn("users_data.pop(username, None)", user_delete)
         self.assertIn("username == current", user_delete)
+        self.assertIn("async function deleteUser(username)", self.source)
+        self.assertIn("remove.onclick=()=>deleteUser(item.username)", self.source)
         restore = self.source.split("@app.post('/api/backups/restore')", 1)[1].split(
             "@app.get('/api/users')", 1
         )[0]
