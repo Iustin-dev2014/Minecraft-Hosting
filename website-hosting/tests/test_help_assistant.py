@@ -205,6 +205,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         try:
             with patch.dict(MODULE.os.environ, {
                 "UMN_INSTANCE_ID": "umn-test-123",
+                "UMN_ACCOUNT_LOGIN": "owner",
                 "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10",
                 "UMN_BANK_DATA": str(bank_root),
             }), patch.object(MODULE, "_ai_http_request", side_effect=fake_request):
@@ -296,6 +297,7 @@ class NeedHelpAssistantTests(unittest.TestCase):
         try:
             with patch.dict(MODULE.os.environ, {
                 "UMN_INSTANCE_ID": "umn-test-123",
+                "UMN_ACCOUNT_LOGIN": "owner",
                 "UMN_ADMIN_TAILSCALE_IP": "100.64.0.10",
                 "UMN_BANK_DATA": str(bank_root),
             }), patch.object(MODULE, "_ai_http_request", side_effect=fake_request):
