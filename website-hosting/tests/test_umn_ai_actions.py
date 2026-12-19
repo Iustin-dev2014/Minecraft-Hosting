@@ -76,14 +76,14 @@ class UMNAIActionsTests(unittest.TestCase):
         self.assertIn("actions/runs/${run_id}/cancel", DISPATCH_WORKFLOW)
         self.assertIn("needs: cancel_previous", DISPATCH_WORKFLOW)
 
-    def test_hosting_user_record_deletion_is_disabled_by_persistent_data_policy(self):
+    def test_hosting_user_deletion_requires_owner_and_protects_current_owner(self):
         block = WORKFLOW.split("@app.delete('/api/users/<username>')", 1)[1].split(
             "@app.post('/api/shutdown')", 1
         )[0]
         self.assertIn("@roles('Owner')", block)
-        self.assertIn("Persistent-data protection is enabled: Hosting user records cannot be deleted", block)
-        self.assertIn("), 403)", block)
-        self.assertNotIn("users_data.pop(username, None)", block)
+        self.assertIn("username == current", block)
+        self.assertIn("target.get('role') == 'Owner'", block)
+        self.assertIn("users_data.pop(username, None)", block)
 
     def test_finance_2fa_popup_uses_exact_checkout_opener_origin(self):
         block = WORKFLOW.split("@app.post('/api/finance/reauth/start')", 1)[1].split(
