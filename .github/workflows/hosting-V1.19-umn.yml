@@ -36,6 +36,12 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 1
+    - name: Restore prebuilt NEXORA sandbox image cache
+      id: nexora-image-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/umn-nexora-image.tar
+        key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
     - name: Restore newest committed server data from the user repository
       shell: bash
       run: |
@@ -314,6 +320,37 @@ jobs:
         UMN_LOCAL_CONTROL_TOKEN="$(cat runtime/umn-local-control-token)"
         echo "::add-mask::$UMN_LOCAL_CONTROL_TOKEN"
         echo "UMN_LOCAL_CONTROL_TOKEN=$UMN_LOCAL_CONTROL_TOKEN" >> "$GITHUB_ENV"
+    - name: Prewarm NEXORA sandbox runtime and container image before runner registration
+      id: nexora-prewarm
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker info >/dev/null
+        if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl gnupg
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends runsc
+          sudo runsc install
+          sudo systemctl reload docker
+        fi
+        if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
+          docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
+        elif ! docker image inspect umn-nexora:2026.12.19-r2 >/dev/null 2>&1; then
+          docker build -t umn-nexora:2026.12.19-r2 -f nexora/Dockerfile nexora
+          docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r2
+        fi
+        docker run --rm --runtime=runsc --network=none hello-world >/dev/null
+        docker image inspect umn-nexora:2026.12.19-r2 >/dev/null
+        echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before this runner becomes discoverable."
+    - name: Save prebuilt NEXORA sandbox image cache
+      if: ${{ success() && steps.nexora-image-cache.outputs.cache-hit != 'true' && hashFiles('nexora/Dockerfile') != '' }}
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/umn-nexora-image.tar
+        key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
     - name: UMN - Register instance and keep background heartbeat active
       if: ${{ steps.umn-tailscale-config.outputs.configured == 'true' }}
       env:
