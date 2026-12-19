@@ -338,8 +338,10 @@ jobs:
         fi
         if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
           docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
-        elif ! docker image inspect umn-nexora:2026.12.19-r2 >/dev/null 2>&1; then
-          docker build -t umn-nexora:2026.12.19-r2 -f nexora/Dockerfile nexora
+        else
+          if ! docker image inspect umn-nexora:2026.12.19-r2 >/dev/null 2>&1; then
+            docker build -t umn-nexora:2026.12.19-r2 -f nexora/Dockerfile nexora
+          fi
           docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r2
         fi
         docker run --rm --runtime=runsc --network=none hello-world >/dev/null
